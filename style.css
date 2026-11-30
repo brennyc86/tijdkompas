@@ -891,3 +891,34 @@ h3.metknop{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 h3.metknop .knop{text-transform:none;letter-spacing:0;font-weight:600}
 .weekplan{border-left:3px solid var(--accent);display:flex;flex-direction:column;gap:2px}
 @media (max-width:860px){.dagplan{left:1px;top:1px;padding:2px 3px;font-size:10px}}
+
+/* Matrix-labels bij elke taak (klikbaar) en het venster met de matrix van één taak */
+button.tag{font:inherit;font-size:11px;line-height:inherit;cursor:pointer;color:inherit}
+button.tag.q{color:var(--qk)}
+.tag.mtag:hover,.tag.mtag:focus-visible{background:color-mix(in srgb,var(--qk) 16%,var(--kaart2))}
+.tag.mtag.nog{border-style:dashed;opacity:.75}
+.subtaken .item[data-sub]{cursor:pointer}
+.subtaken .item[data-sub]:hover{background:var(--kaart2)}
+dialog.mdlg{width:min(520px,calc(100vw - 16px));padding:14px;overflow:auto}
+.mdlg .mkop{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.mdlg .mkop b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mdlg .mkop .sluit{margin-left:auto;flex:none;background:none;border:0;font-size:24px;line-height:1;color:var(--meta);cursor:pointer;padding:2px 6px}
+.mdlg .mseg{display:flex;width:100%;margin-bottom:10px}
+.mdlg .mseg button{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;padding:8px 4px;font-size:13px}
+.mgrid{display:grid;grid-template-columns:18px 1fr 1fr;grid-template-rows:1fr 1fr 18px;gap:6px;aspect-ratio:1.25;min-height:260px}
+.mas{font-size:10px;color:var(--meta);display:flex;align-items:center;justify-content:center;white-space:nowrap}
+.mas-y1,.mas-y2{writing-mode:vertical-rl;transform:rotate(180deg);grid-column:1}
+.mas-y1{grid-row:1}.mas-y2{grid-row:2}
+.mas-x1,.mas-x2{grid-row:3}.mas-x1{grid-column:2}.mas-x2{grid-column:3}
+.mgrid .mvak:nth-of-type(1){grid-area:1/2}.mgrid .mvak:nth-of-type(2){grid-area:1/3}
+.mgrid .mvak:nth-of-type(3){grid-area:2/2}.mgrid .mvak:nth-of-type(4){grid-area:2/3}
+.mvak{font:inherit;color:var(--tekst);text-align:left;background:var(--bg2);border:1px solid var(--rand);border-top:3px solid var(--qk,var(--rand));border-radius:var(--r);padding:8px 10px;display:flex;flex-direction:column;gap:6px;cursor:pointer;min-width:0;transition:background .15s}
+.mvak:hover,.mvak.doel{background:color-mix(in srgb,var(--qk,var(--accent)) 14%,var(--bg2))}
+.mvak.doel{outline:2px dashed var(--qk,var(--accent));outline-offset:-4px}
+.mvak.hier{background:color-mix(in srgb,var(--qk,var(--accent)) 10%,var(--bg2))}
+.mvak .mnaam{font-weight:600;color:var(--qk,var(--tekst))}
+.mvak small{color:var(--meta);font-size:11px}
+.mvak.mnog{width:100%;margin-top:6px;flex-direction:row;align-items:center;flex-wrap:wrap;border-top-style:dashed}
+.mkaart{margin-top:auto;background:var(--paneel);border:1px solid var(--rand);border-left:4px solid var(--ok);border-radius:8px;padding:6px 8px;font-size:13px;box-shadow:var(--schaduw);cursor:grab;touch-action:none;user-select:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.mvak.mnog .mkaart{margin-top:0}
+.mkaart.sleept{cursor:grabbing;position:relative;z-index:5;opacity:.9}

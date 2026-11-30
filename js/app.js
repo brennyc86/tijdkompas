@@ -166,7 +166,92 @@ function datumTags(it) {
   }
   return uit.join("");
 }
-function qTag(it) { const q = kwadrant(it); return `<span class="tag q" style="--qk:${qKleur(q)}" title="${KWADRANTEN[q].sub}">${KWADRANTEN[q].naam}</span>${aiTag(it)}`; }
+// Beide matrixen als label bij elke taak/project; klikken opent de matrix met alleen dit item, om het te verplaatsen
+function qTag(it) {
+  const q = kwadrant(it), iv = impactVak(it), V = iv ? IMPACTVAKKEN[iv] : null, soort = it.type === "project" ? "project" : "taak";
+  return `<button type="button" class="tag q mtag" data-mfocus="${esc(it.id)}" data-mtype="${soort}" data-msoort="eisenhower" style="--qk:${qKleur(q)}" title="${KWADRANTEN[q].sub} — klik om te verplaatsen">${KWADRANTEN[q].naam}</button>`
+    + `<button type="button" class="tag q mtag${V ? "" : " nog"}" data-mfocus="${esc(it.id)}" data-mtype="${soort}" data-msoort="impact" style="--qk:${V ? V.kleur : "var(--meta)"}" title="${V ? V.sub : "Impact en inspanning nog niet ingedeeld"} — klik om te verplaatsen">${V ? `${V.icoon} ${V.naam}` : "＋ impact"}</button>${aiTag(it)}`;
+}
+// Het venster dat openstaat (taak/project-editor) laten bijwerken als er in de matrix iets verschuift
+let editorVerver = null;
+/** Matrix met alleen dit item: klik (of sleep) het naar een ander vak */
+function matrixVenster(it, soort = "eisenhower") {
+  let m = $("#mdlg");
+  if (!m) { m = document.createElement("dialog"); m.id = "mdlg"; m.className = "mdlg"; document.body.appendChild(m); }
+  // in een open venster moet dit venster erbovenop (de top-laag volgt de volgorde van openen)
+  if (m.open) m.close();
+  const vakken = () => soort === "impact"
+    ? [["quickwin", "groot"], ["opvul", "vermijd"]].flat().map(k => ({ k, naam: `${IMPACTVAKKEN[k].icoon} ${IMPACTVAKKEN[k].naam}`, sub: IMPACTVAKKEN[k].sub, kleur: IMPACTVAKKEN[k].kleur }))
+    : ["doen", "plannen", "delegeren", "schrappen"].map(k => ({ k, naam: KWADRANTEN[k].naam, sub: KWADRANTEN[k].sub, kleur: qKleur(k) }));
+  const nu = () => soort === "impact" ? impactVak(it) || "nog" : kwadrant(it);
+  const kaart = () => `<div class="mkaart" data-mkaart style="--ok:${ovKleur(it.overzicht)}" title="Sleep of klik op een ander vak">${it.type === "project" ? pIcoon(it) + " " : ""}${esc(it.titel)}</div>`;
+  const redToast = () => { const t = $("#toast"); if (t && m.contains(t)) document.body.appendChild(t); };   // niet mee weggooien
+  const teken = () => {
+    redToast();
+    const assen = soort === "impact" ? ["Veel impact", "Weinig impact", "Weinig inspanning", "Veel inspanning"] : ["Belangrijk", "Niet belangrijk", "Urgent", "Niet urgent"];
+    m.innerHTML = `<div class="mkop"><b>Waar staat „${esc(it.titel)}”?</b><button type="button" class="sluit" data-mdicht aria-label="Sluiten">×</button></div>
+      <div class="segment mseg"><button type="button" data-msw="eisenhower" aria-pressed="${soort === "eisenhower"}">Urgent · belangrijk</button><button type="button" data-msw="impact" aria-pressed="${soort === "impact"}">Impact · inspanning</button></div>
+      <div class="mgrid">
+        <div class="mas mas-y1">${assen[0]}</div><div class="mas mas-y2">${assen[1]}</div><div class="mas mas-x1">${assen[2]}</div><div class="mas mas-x2">${assen[3]}</div>
+        ${vakken().map(v => `<button type="button" class="mvak${v.k === nu() ? " hier" : ""}" data-mvak="${v.k}" style="--qk:${v.kleur}"><span class="mnaam">${v.naam}</span><small>${v.sub}</small>${v.k === nu() ? kaart() : ""}</button>`).join("")}
+      </div>
+      ${soort === "impact" ? `<button type="button" class="mvak mnog${nu() === "nog" ? " hier" : ""}" data-mvak="nog"><span class="mnaam">Nog niet ingedeeld</span>${nu() === "nog" ? kaart() : ""}</button>` : ""}
+      <p class="hint">Klik op een ander vak, of sleep de ${it.type === "project" ? "kaart" : "taak"} erheen.</p>`;
+  };
+  const zet = (k) => {
+    if (!k || k === nu()) return;
+    if (soort === "impact") {
+      werkBij(it, k === "nog" ? { impact: null, inspanning: null } : { impact: IMPACTVAKKEN[k].impact, inspanning: IMPACTVAKKEN[k].inspanning });
+      teken(); editorVerver?.();
+      toast(`„${it.titel}” → ${k === "nog" ? "nog niet ingedeeld" : IMPACTVAKKEN[k].icoon + " " + IMPACTVAKKEN[k].naam}`);
+    } else {
+      const wasDoen = kwadrant(it) === "doen";
+      werkBij(it, { urgent: KWADRANTEN[k].urgent, belangrijk: KWADRANTEN[k].belangrijk });
+      teken(); editorVerver?.();
+      toast(`„${it.titel}” → ${KWADRANTEN[k].naam}`);
+      naDoen(it, wasDoen);
+    }
+  };
+  m.onclick = (e) => {
+    if (e.target === m || e.target.closest("[data-mdicht]")) { m.close(); return; }
+    const sw = e.target.closest("[data-msw]"); if (sw) { soort = sw.dataset.msw; teken(); return; }
+    const v = e.target.closest("[data-mvak]"); if (v && !m.dataset.gesleept) zet(v.dataset.mvak);
+  };
+  // slepen (muis en touch): de kaart volgt de vinger, loslaten op een vak verplaatst hem
+  let sl = null;
+  m.onpointerdown = (e) => { const k = e.target.closest("[data-mkaart]"); if (!k) return; sl = { k, x: e.clientX, y: e.clientY, weg: false }; k.setPointerCapture?.(e.pointerId); delete m.dataset.gesleept; };
+  m.onpointermove = (e) => {
+    if (!sl) return; const dx = e.clientX - sl.x, dy = e.clientY - sl.y;
+    if (!sl.weg && Math.hypot(dx, dy) < 6) return;
+    sl.weg = true; sl.k.classList.add("sleept"); sl.k.style.transform = `translate(${dx}px,${dy}px)`;
+    $$(".mvak", m).forEach(v => v.classList.toggle("doel", v === document.elementsFromPoint(e.clientX, e.clientY).find(x => x.classList?.contains("mvak"))));
+  };
+  m.onpointerup = (e) => {
+    if (!sl) return; const s = sl; sl = null;
+    if (!s.weg) return;
+    m.dataset.gesleept = "1"; setTimeout(() => delete m.dataset.gesleept, 50);
+    const doel = document.elementsFromPoint(e.clientX, e.clientY).find(x => x.classList?.contains("mvak"));
+    s.k.style.transform = ""; s.k.classList.remove("sleept");
+    if (doel) zet(doel.dataset.mvak); else teken();
+  };
+  m.onpointercancel = () => { if (sl) { sl.k.style.transform = ""; sl = null; teken(); } };
+  m.onclose = () => { redToast(); m.onclick = m.onpointerdown = m.onpointermove = m.onpointerup = m.onpointercancel = null; };
+  teken();
+  m.showModal();
+}
+// Klik op een matrix-label, waar dan ook (lijst, project, editor): eerst afhandelen, zodat de taak zelf niet opengaat
+document.addEventListener("click", (e) => {
+  const t = e.target.closest?.("[data-mfocus]"); if (!t) return;
+  e.preventDefault(); e.stopPropagation();
+  const it = t.dataset.mtype === "project" ? project(t.dataset.mfocus) : taak(t.dataset.mfocus);
+  if (it) matrixVenster(it, t.dataset.msoort);
+}, true);
+// Wacht tot alle vensters dicht zijn (bijv. na afronden of inplannen vanuit een taak) en doe dan verder
+function alsAllesDicht(verder, n = 0) {
+  const open = document.querySelector("dialog[open]");
+  if (!open) { verder(); return; }
+  if (n < 10) open.addEventListener("close", () => setTimeout(() => alsAllesDicht(verder, n + 1), 0), { once: true });
+}
 function aiTag(it) {
   if (!isAi(it) || it.status === "klaar") return "";
   const st = aiStatus(it), n = (it.ai?.deeltaken || []).length, k = (it.ai?.deeltaken || []).filter(x => x.klaar).length;
@@ -244,7 +329,9 @@ function itemRij(t, { toonProject = true, toonOv = true } = {}) {
 
 function toast(tekst, actie) {
   const acties = Array.isArray(actie) ? actie.filter(Boolean) : actie ? [actie] : [];
-  const t = $("#toast"); t.textContent = tekst; t.classList.add("aan");
+  let t = $("#toast");
+  if (!t) { t = document.createElement("div"); t.id = "toast"; t.setAttribute("role", "status"); t.setAttribute("aria-live", "polite"); document.body.appendChild(t); }   // was mee weggeveegd met een venster dat opnieuw getekend werd
+  t.textContent = tekst; t.classList.add("aan");
   // staat er een venster open, dan de melding daarin tonen (anders valt hij erachter, wazig en onklikbaar)
   const open = [...document.querySelectorAll("dialog[open]")].pop() || document.body;
   if (t.parentNode !== open) open.appendChild(t);
@@ -256,7 +343,7 @@ function toast(tekst, actie) {
 }
 
 // gaat het venster met de melding erin dicht, dan de melding terug naar de pagina
-document.querySelectorAll("dialog").forEach(dl => dl.addEventListener("close", () => { const t = $("#toast"); if (t.parentNode === dl) document.body.appendChild(t); }));
+document.querySelectorAll("dialog").forEach(dl => dl.addEventListener("close", () => { const t = $("#toast"); if (t && t.parentNode === dl) document.body.appendChild(t); }));
 
 // ---------- kop: overzicht-chips ----------
 const CHIPTIP = "Klik: alleen deze · Ctrl+klik (telefoon: lang indrukken): erbij of eraf";
@@ -2261,7 +2348,7 @@ function looptijdBlok(c, item) {
       <button type="button" class="knop klein" data-actie="tussendoel" style="margin-top:6px">＋ Tussendoel</button></div>` : ""}
   </div>`;
 }
-function openEditor(item, standaard = {}) {
+function openEditor(item, standaard = {}, { terug = null } = {}) {
   const nieuw = !item;
   const type = item?.type || standaard.type || "taak";
   const c = structuredClone(item || {
@@ -2406,7 +2493,16 @@ function openEditor(item, standaard = {}) {
   };
 
   teken();
+  editorVerver = () => { lees(); teken(); };
   dlg.onclick = (e) => {
+    // klik op een taak in dit project (niet op het bolletje of een knop): die taak openen, en bij sluiten terug naar het project
+    const sub = e.target.closest("[data-sub]");
+    if (sub && isProj && !nieuw && !e.target.closest("button,a,input,select,textarea")) {
+      const t = taak(sub.dataset.sub); if (!t || !opslaan()) return;
+      const pid = item.id; dlg.returnValue = "";
+      naSluiten(dlg, () => openEditor(t, {}, { terug: () => { const p = project(pid); if (p) openEditor(p); } }));
+      return;
+    }
     const b = e.target.closest("button,[data-q]"); if (!b) return;
     if (b.dataset.pemoji !== undefined) { lees(); kiesEmoji(b, { naam: c.titel, soort: "project", huidig: c.icoon || "" }, (v) => { c.icoon = v; teken(); }); return; }
     if (b.dataset.pemojiweg !== undefined) { lees(); c.icoon = ""; teken(); return; }
@@ -2501,7 +2597,11 @@ function openEditor(item, standaard = {}) {
     else if (id === "deelMail") { e.preventDefault(); $('[data-actie="deelBij"]', dlg).click(); }
     else if (id === "subNieuw") { e.preventDefault(); $('[data-actie="subBij"]', dlg).click(); }
   };
-  dlg.onclose = () => { if (dlg.returnValue === "ok") opslaan(); dlg.onclose = null; dlg.onclick = null; dlg.onchange = null; dlg.oninput = null; };
+  dlg.onclose = () => {
+    if (dlg.returnValue === "ok") opslaan(); dlg.onclose = null; dlg.onclick = null; dlg.onchange = null; dlg.oninput = null; editorVerver = null;
+    // geopend vanuit een project: daarna terug naar dat project (ook na afronden of inplannen, zodra die vensters dicht zijn)
+    if (terug) setTimeout(() => alsAllesDicht(terug), 0);
+  };
   dlg.onsubmit = (e) => { if (e.submitter?.value === "ok") { lees(); if (!c.titel) { e.preventDefault(); return; } } };
   dlg.returnValue = "";
   dlg.showModal();
