@@ -40,6 +40,41 @@ const d = () => opslag.d;
 const verbindingen = () => alleVerbindingen().filter(v => heeft(v, "agenda"));   // agenda-koppelingen
 const main = $("#main"), dlg = $("#dlg"), dlg2 = $("#dlg2"), dlg3 = $("#dlg3");
 
+// ---------- blijven staan waar je was ----------
+// Na een wijziging (afvinken, toevoegen, een instelling) wordt een scherm of venster opnieuw getekend. Zonder dit sprong
+// een venster dan terug naar boven en klapten open onderdelen dicht. Per venster (en voor het hoofdscherm) onthouden we
+// hoe ver elk scrollend deel gescrold is en welke uitklapdelen open staan, en zetten dat na het opnieuw tekenen terug.
+// Een venster dat dichtgaat, begint de volgende keer gewoon bovenaan.
+const SCROLLERS = ".dlijf, .kwadrant, .aichat, .einhoud, form.bsdetail, .ovmenu";
+const sleutelVan = (el, root) => { const p = []; for (let x = el; x && x !== root; x = x.parentElement) p.push(x.tagName + (x.id ? "#" + x.id : "") + (x.classList[0] ? "." + x.classList[0] : "")); return p.reverse().join(">"); };
+const standen = new Map();   // root → { scroll: Map(sleutel → top), open: Map(sleutel → bool) }
+const standVan = (root) => { let m = standen.get(root); if (!m) standen.set(root, m = { scroll: new Map(), open: new Map() }); return m; };
+const rootVan = (el) => el.closest?.("dialog") || (main.contains(el) ? main : null);
+document.addEventListener("scroll", (e) => {
+  const el = e.target; if (!(el instanceof Element)) return;
+  const root = rootVan(el); if (root) standVan(root).scroll.set(el === root ? "" : sleutelVan(el, root), el.scrollTop);
+}, true);
+document.addEventListener("toggle", (e) => {
+  const el = e.target; if (el?.tagName !== "DETAILS") return;
+  const root = rootVan(el); if (root) standVan(root).open.set(sleutelVan(el, root) + "|" + (el.querySelector("summary")?.textContent || "").slice(0, 40), el.open);
+}, true);
+function zetTerug(root) {
+  const m = standen.get(root); if (!m) return;
+  if (m.open.size) for (const el of root.querySelectorAll("details")) {
+    const k = sleutelVan(el, root) + "|" + (el.querySelector("summary")?.textContent || "").slice(0, 40);
+    if (m.open.has(k) && el.open !== m.open.get(k)) el.open = m.open.get(k);
+  }
+  if (!m.scroll.size) return;
+  // alleen wat net nieuw (dus bovenaan) is: wie zelf bewust ergens heen scrolt (bijv. onderaan een gesprek), laten we zo
+  if (m.scroll.get("") && root.scrollTop === 0) root.scrollTop = m.scroll.get("");
+  for (const el of root.querySelectorAll(SCROLLERS)) { const y = m.scroll.get(sleutelVan(el, root)); if (y && el.scrollTop === 0) el.scrollTop = y; }
+}
+function bewaakScroll(root) {
+  new MutationObserver(() => zetTerug(root)).observe(root, { childList: true });
+  if (root.tagName === "DIALOG") root.addEventListener("close", () => standen.delete(root));
+}
+[main, dlg, dlg2, dlg3].forEach(r => r && bewaakScroll(r));
+
 // ---------- voorkeuren per kijker (geen gedeelde staat) ----------
 const voorkeur = {
   lees(k, std) { try { const v = localStorage.getItem("tk_" + k); return v == null ? std : JSON.parse(v); } catch { return std; } },
@@ -177,7 +212,7 @@ let editorVerver = null;
 /** Matrix met alleen dit item: klik (of sleep) het naar een ander vak */
 function matrixVenster(it, soort = "eisenhower") {
   let m = $("#mdlg");
-  if (!m) { m = document.createElement("dialog"); m.id = "mdlg"; m.className = "mdlg"; document.body.appendChild(m); }
+  if (!m) { m = document.createElement("dialog"); m.id = "mdlg"; m.className = "mdlg"; document.body.appendChild(m); bewaakScroll(m); }
   // in een open venster moet dit venster erbovenop (de top-laag volgt de volgorde van openen)
   if (m.open) m.close();
   const vakken = () => soort === "impact"
@@ -474,6 +509,7 @@ function render() {
   // half getypte antwoorden aan een AI-agent (op Vandaag) niet kwijtraken bij het verversen
   const antw = $$("[data-aiantwoord]", main).map(t => ({ id: t.dataset.aiantwoord, w: t.value, f: document.activeElement === t, p: t.selectionStart })).filter(x => x.w || x.f);
   main.innerHTML = sessieBanner() + weergaves[v]();
+  zetTerug(main);
   for (const a of antw) { const t = main.querySelector(`[data-aiantwoord="${CSS.escape(a.id)}"]`); if (t) { t.value = a.w; if (a.f) { t.focus(); try { t.setSelectionRange(a.p, a.p); } catch {} } } }
   if (v === "boodschappen" && inv) { const n = $("#bsInvoer"); if (n) { n.value = bsTekst; if (bsFocus) { n.focus(); try { n.setSelectionRange(bsPos, bsPos); } catch {} } } }
   markeerFocus(main);
@@ -488,7 +524,7 @@ function render() {
   zetThema();
   if (dlg3.open && instOpen) tekenInst();
 }
-window.addEventListener("hashchange", () => { render(); window.scrollTo(0, 0); });
+window.addEventListener("hashchange", () => { standen.delete(main); render(); window.scrollTo(0, 0); });
 opslag.luister(({ stil } = {}) => { if (!stil) planSchrijven(); feedsLater(); aiLater(); famAgendaLater(); render(); });
 // Een gelinkt account (jij in een andere rol) plande iets uit één van mijn lijsten: dat zet ik in mijn eigen agenda,
 // en ik werk het bij of haal het weg als dat account het verschuift of verwijdert.
@@ -2499,8 +2535,8 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
     const sub = e.target.closest("[data-sub]");
     if (sub && isProj && !nieuw && !e.target.closest("button,a,input,select,textarea")) {
       const t = taak(sub.dataset.sub); if (!t || !opslaan()) return;
-      const pid = item.id; dlg.returnValue = "";
-      naSluiten(dlg, () => openEditor(t, {}, { terug: () => { const p = project(pid); if (p) openEditor(p); } }));
+      const pid = item.id, y = $(".dlijf", dlg)?.scrollTop || 0; dlg.returnValue = "";
+      naSluiten(dlg, () => openEditor(t, {}, { terug: () => { const p = project(pid); if (!p) return; openEditor(p); const l = $(".dlijf", dlg); if (l) l.scrollTop = y; } }));
       return;
     }
     const b = e.target.closest("button,[data-q]"); if (!b) return;
