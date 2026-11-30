@@ -70,7 +70,10 @@ export async function cloudStart(test) {
     auth = a.getAuth(fb);
     try { db = f.initializeFirestore(fb, { localCache: f.persistentLocalCache({ tabManager: f.persistentMultipleTabManager() }) }); }
     catch { db = f.getFirestore(fb); }
-    a.onAuthStateChanged(auth, (u) => (u ? aangemeld(u) : afgemeld()).catch(e => { cloud.fout = e.message; meld(); }));
+    a.onAuthStateChanged(auth, (u) => {
+      if (u && gesloten) { herstelPagina(); return; }       // ingelogd na uitloggen zonder herladen: verse pagina
+      (u ? aangemeld(u) : afgemeld()).catch(e => { cloud.fout = foutTekst(e); meld(); });
+    });
     setTimeout(() => rondEmailLinkAf().catch(e => { cloud.fout = foutTekst(e); meld(); }), 0);
     // vooraf klaarzetten: de inlog-popup moet direct bij de klik openen
     try {
@@ -89,6 +92,7 @@ function aanbieder(soort) {
 }
 export function foutTekst(e) {
   const c = e?.code || "";
+  if (/already been terminated/i.test(e?.message || "")) { herstelPagina(); return "De verbinding met je account was gesloten — Tijdkompas wordt opnieuw geladen. Je gegevens staan veilig in je account."; }
   if (c.includes("popup-closed") || c.includes("cancelled-popup")) return "Inloggen afgebroken";
   if (c.includes("popup-blocked")) return "De browser blokkeerde het inlogvenster — sta pop-ups toe voor deze site";
   if (c.includes("account-exists-with-different-credential")) return "Dit e-mailadres hoort al bij een account met een andere inlogmethode. Log daarmee in en koppel dit account daarna.";
@@ -104,6 +108,7 @@ export function foutTekst(e) {
 }
 // Let op: de popup moet direct binnen de klik openen, daarom is alles vooraf geladen (cloudStart)
 export function login(soort) {
+  if (gesloten) { herstelPagina(); return Promise.reject(new Error("Even geduld, Tijdkompas wordt opnieuw geladen…")); }
   if (!auth) return Promise.reject(new Error(cloudIngesteld() ? "Even geduld, inloggen wordt nog geladen…" : "Inloggen is nog niet geactiveerd"));
   return A.signInWithPopup(auth, aanbieder(soort));
 }
@@ -160,11 +165,22 @@ export async function controleerBevestiging() {
 }
 const moetGeverifieerd = (wat) => { if (!cloud.gebruiker?.geverifieerd) throw new Error(`Bevestig eerst je e-mailadres (${cloud.gebruiker?.email || "?"}) om ${wat}: Account → „E-mailadres bevestigen”.`); };
 
+// Na uitloggen wordt de verbinding met Firestore gesloten; die is daarna onbruikbaar ("The client has already been
+// terminated"). Daarom: altijd herladen na uitloggen, en wie toch in dezelfde pagina weer inlogt krijgt een verse pagina.
+let gesloten = false;
+const binnen = (p, ms) => Promise.race([Promise.resolve(p).catch(() => {}), new Promise(r => setTimeout(r, ms))]);
+export const isGesloten = () => gesloten;
+export function herstelPagina() { if (!herstelPagina.bezig) { herstelPagina.bezig = true; setTimeout(() => location.reload(), 300); } }
 export async function uitloggen() {
   stop();
-  await A.signOut(auth);
-  vergeetSleutels();   // geen toegang tot je agenda's meer vanaf dit apparaat
-  try { await F.terminate?.(db); await F.clearIndexedDbPersistence?.(db); } catch {}
+  try { await A.signOut(auth); } finally {
+    vergeetSleutels();   // geen toegang tot je agenda's meer vanaf dit apparaat
+    // De lokale kopie wissen. Let op: dat blijft eeuwig hangen zolang Tijdkompas in een ander tabblad of als app open staat
+    // (IndexedDB wacht dan), dus nooit langer dan even wachten; de pagina wordt daarna hoe dan ook herladen.
+    gesloten = true;
+    await binnen(F.terminate?.(db), 1500);
+    await binnen(F.clearIndexedDbPersistence?.(db), 1500);
+  }
 }
 
 // ---------- staat ----------
@@ -318,7 +334,7 @@ function abonneer() {
     meld();
   }, () => {}));
 }
-function fout(e) { cloud.fout = e.message; meld(); }
+function fout(e) { cloud.fout = foutTekst(e); meld(); }
 // Koersafspraken die bij een lijst of map horen en voor iedereen daarin zijn
 function volgKoers(soort, id) {
   const k = soort + "/" + id;

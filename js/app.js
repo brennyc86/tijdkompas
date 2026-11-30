@@ -2092,7 +2092,7 @@ function accountActie(a, w, klaar) {
   } else if (a === "koppelStop") {
     stopKoppelcode(); render(); if (dlg.open) $("#accountKnop").click();
   } else if (a === "uitloggen") {
-    if (confirm("Uitloggen? Je planning blijft veilig in je account staan.\nOp dit apparaat worden je gegevens en de toegang tot je agenda's en takenlijsten gewist.")) uitloggen().then(() => { klaar?.(); toast("Uitgelogd"); setTimeout(() => location.reload(), 700); });   // schoon beginnen: niets van het account blijft in het geheugen
+    if (confirm("Uitloggen? Je planning blijft veilig in je account staan.\nOp dit apparaat worden je gegevens en de toegang tot je agenda's en takenlijsten gewist.")) uitloggen().catch(() => {}).finally(() => { try { klaar?.(); } catch {} toast("Uitgelogd"); setTimeout(() => location.reload(), 700); });   // schoon beginnen: niets van het account blijft in het geheugen
   } else return false;
   return true;
 }

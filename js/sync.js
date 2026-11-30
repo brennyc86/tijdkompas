@@ -49,14 +49,16 @@ export async function verversAgendas() {
         const k = agendaSleutel(v, c.id), oud = d().agendas[k];
         d().agendas[k] = { soort: c.info ? "negeer" : "bezet", lijst: "", ...oud, naam: c.naam, kleur: c.kleur, schrijf: c.schrijf, primair: c.primair, account: v.email, accountSoort: v.soort };
       }
-      // agenda's die niet meer bestaan opruimen
-      for (const k of Object.keys(d().agendas)) if (k.startsWith(v.id + "|") && !lijst.some(c => agendaSleutel(v, c.id) === k)) delete d().agendas[k];
+      // agenda's die niet meer bestaan opruimen (een lege lijst is eerder een storing dan "alles weg": dan niets opruimen)
+      if (lijst.length) for (const k of Object.keys(d().agendas)) if (k.startsWith(v.id + "|") && !lijst.some(c => agendaSleutel(v, c.id) === k)) delete d().agendas[k];
       for (const c of lijst) {
         const k = agendaSleutel(v, c.id);
-        d().bezet = d().bezet.filter(e => e.bron !== k);
-        if (d().agendas[k].soort === "negeer") continue;
-        const ev = await haalAfspraken(v, c.id, van, tot);
-        d().bezet.push(...ev.map(e => ({ id: k + "#" + e.extId, ...e, bron: k, eigen: e.eigen || eigenIds.has(e.extId) })));
+        if (d().agendas[k].soort === "negeer") { d().bezet = d().bezet.filter(e => e.bron !== k); continue; }
+        // eerst ophalen, pas bij succes vervangen: lukt het ophalen niet, dan blijven de afspraken die er al stonden staan
+        let ev;
+        try { ev = await haalAfspraken(v, c.id, van, tot); }
+        catch (e) { if (e instanceof VerlopenFout) throw e; fouten.push(`${v.email} (${c.naam}): ${e.message}`); continue; }
+        d().bezet = d().bezet.filter(e => e.bron !== k).concat(ev.map(e => ({ id: k + "#" + e.extId, ...e, bron: k, eigen: e.eigen || eigenIds.has(e.extId) })));
       }
     } catch (e) {
       if (e instanceof VerlopenFout) verlopen.push(v); else fouten.push(`${v.email}: ${e.message}`);
