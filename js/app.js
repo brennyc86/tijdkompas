@@ -152,6 +152,7 @@ function wieKeuze() {
 const DAG = ["zo", "ma", "di", "wo", "do", "vr", "za"];
 const DAGLANG = ["zondag", "maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag"];
 const MAAND = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
+const MAANDLANG = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
 
 export function fmtDuur(min) {
   min = Math.round(min || 0);
@@ -179,8 +180,9 @@ function fmtDatum(datum) {
   if (n === 0) return "vandaag";
   if (n === 1) return "morgen";
   if (n === -1) return "gisteren";
-  if (n > 1 && n < 7) return DAG[x.getDay()] + " " + x.getDate() + " " + MAAND[x.getMonth()];
-  return x.getDate() + " " + MAAND[x.getMonth()] + (x.getFullYear() !== new Date().getFullYear() ? " " + x.getFullYear() : "");
+  // deze week: de dag voluit met een korte datum ("woensdag 3-12"); verder weg: twee letters met de datum voluit ("wo 3 december")
+  if (n > 1 && n < 7) return DAGLANG[x.getDay()] + " " + x.getDate() + "-" + (x.getMonth() + 1);
+  return DAG[x.getDay()] + " " + x.getDate() + " " + MAANDLANG[x.getMonth()] + (x.getFullYear() !== new Date().getFullYear() ? " " + x.getFullYear() : "");
 }
 const fmtTijd = (iso) => { const x = new Date(iso); return String(x.getHours()).padStart(2, "0") + ":" + String(x.getMinutes()).padStart(2, "0"); };
 const ovKleur = (id) => esc(overzicht(id)?.kleur || "#888");
@@ -2880,7 +2882,7 @@ function projectRijPlan(p) {
   return `<div class="item${planKlasse(p)}" data-id="${p.id}" data-type="project" style="--ok:${ovKleur(p.overzicht)}"><span class="picoon" style="color:var(--ok)">${pIcoon(p)}</span>
     <div class="ibody"><div class="ititel">${esc(p.titel)}</div><div class="imeta">${planTag(p)}${qTag(p)}${datumTags(p)}</div></div>${duurTekst(p)}</div>`;
 }
-const dagKort = (x) => `${DAG[x.getDay()]} ${x.getDate()} ${MAAND[x.getMonth()]}`;
+const dagKort = (x) => fmtDatum(dagStr(x));
 function planTaak(it) {
   if (!it) return;
   let minDuur = null, aantal = 16, melding = "", aanpas = null;   // aanpas: {dag, van, tot} van een voorstel dat je bijstelt
@@ -3089,7 +3091,7 @@ function herplanBlok() {
 }
 // ---------- per dag inplannen ----------
 const dagVan = (ds) => { const [j, m, dd] = ds.split("-").map(Number); return new Date(j, m - 1, dd); };
-const dagNaamLang = (ds) => { const x = dagVan(ds); return ds === vandaagStr() ? "Vandaag" : `${DAG[x.getDay()]} ${x.getDate()} ${MAAND[x.getMonth()]}`; };
+const dagNaamLang = (ds) => { const t = fmtDatum(ds); return t.charAt(0).toUpperCase() + t.slice(1); };
 /** Eén dag vullen met het belangrijkste werk; de wijzigingen gaan meteen naar je agenda('s), met ongedaan maken */
 function planDagActie(ds) {
   const voor = d().planning.map(b => ({ ...b })), oud = new Set(voor.map(b => b.id));
@@ -4168,7 +4170,7 @@ function openBlok(id) {
   const it = b.type === "project" ? project(b.item) : taak(b.item);
   dlg2.innerHTML = `<form method="dialog"><div class="dkop"><span class="soort" style="color:${ovKleur(b.overzicht)}">Ingepland blok</span><button type="button" class="sluit" data-sluit aria-label="Sluiten">×</button></div>
     <div class="dlijf"><h2>${esc(b.titel)}</h2>
-      <div class="hint">${DAG[new Date(b.start).getDay()]} ${new Date(b.start).getDate()} ${MAAND[new Date(b.start).getMonth()]} · ${fmtTijd(b.start)}–${fmtTijd(b.eind)}${b.locatie && locatie(b.locatie) ? " · 📍 " + esc(locatie(b.locatie).naam) : ""}</div>
+      <div class="hint">${fmtDatum(dagStr(new Date(b.start)))} · ${fmtTijd(b.start)}–${fmtTijd(b.eind)}${b.locatie && locatie(b.locatie) ? " · 📍 " + esc(locatie(b.locatie).naam) : ""}</div>
       ${d().extern?.[b.id] ? `<div class="hint">✓ Staat in je agenda (${esc(agendaNaam(d().extern[b.id].bron) || d().agendas[d().extern[b.id].bron]?.naam || "")})</div>`
         : doelAgendaVan(b) ? `<div class="hint">Komt in ${esc(agendaNaam(doelAgendaVan(b)))} bij „📤 In mijn agenda zetten”.</div>`
         : viaEigenaar(b) ? `<div class="hint">🔗 Komt in de agenda van ${esc(viaEigenaar(b).email || "je andere account")}: dat account zet het erin zodra Tijdkompas daar open is.</div>` : ""}
