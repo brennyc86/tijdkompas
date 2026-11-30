@@ -35,7 +35,7 @@ const B = "https://www.gstatic.com/firebasejs/10.14.1/";
 let A = null, F = null, auth = null, db = null;
 let tweede = null;   // { auth, db }: een tweede Firebase-app om een extra account toe te voegen zonder jezelf uit te loggen
 
-export const cloud = { geladen: false, gebruiker: null, uitnodigingen: [], bezig: false, fout: "", melding: "", familieFout: new Map(),
+export const cloud = { geweigerd: [], geladen: false, gebruiker: null, uitnodigingen: [], bezig: false, fout: "", melding: "", familieFout: new Map(),
                        familie: [], aliasInfo: {}, hoofdInfo: null, hoofdUid: null };   // familie: alle gelinkte uid's (incl. jij)
 const familie = () => (cloud.familie.length ? cloud.familie : [sessie.ik]);
 const authUid = () => cloud.gebruiker?.uid || sessie.ik;
@@ -904,24 +904,55 @@ function schrijf(gewenst, oud, opruimen = false) {
   const klaar = [];
   // Gedeelde koersafspraken apart: wordt zo'n schrijfactie geweigerd, dan blijft de rest (taken, lijsten) gewoon bewaard
   const groepen = [ops.filter(o => !o[1].includes("/koers/")), ops.filter(o => o[1].includes("/koers/"))].filter(g => g.length);
+  const zet = (b, [soort, pad, obj]) => {
+    const ref = F.doc(db, pad);
+    if (soort === "set" && pad.startsWith("gebruikers/")) b.set(ref, obj, { mergeFields: Object.keys(obj).filter(k => !BESCHERMD.includes(k)) });
+    else if (soort === "set") b.set(ref, obj);
+    else if (soort === "del") b.delete(ref);
+    else b.update(ref, { leden: F.arrayRemove(...familie()), ...Object.fromEntries(familie().map(u => [`ledenInfo.${u}`, F.deleteField()])) });
+  };
+  const geweigerd = [];
   for (const g of groepen) for (let i = 0; i < g.length; i += 450) {
-    const b = F.writeBatch(db);
-    for (const [soort, pad, obj] of g.slice(i, i + 450)) {
-      const ref = F.doc(db, pad);
-      if (soort === "set" && pad.startsWith("gebruikers/")) b.set(ref, obj, { mergeFields: Object.keys(obj).filter(k => !BESCHERMD.includes(k)) });
-      else if (soort === "set") b.set(ref, obj);
-      else if (soort === "del") b.delete(ref);
-      else b.update(ref, { leden: F.arrayRemove(...familie()), ...Object.fromEntries(familie().map(u => [`ledenInfo.${u}`, F.deleteField()])) });
-    }
-    klaar.push(b.commit());
+    const deel = g.slice(i, i + 450), b = F.writeBatch(db);
+    deel.forEach(o => zet(b, o));
+    // Weigert Firebase één document, dan valt het hele pakket om. Dan alles los opnieuw, zodat de rest (je taken!)
+    // gewoon bewaard wordt, en we precies weten wélk document niet mag.
+    klaar.push(b.commit().catch(async (e) => {
+      if (deel.length === 1) { geweigerd.push([deel[0], e]); return; }
+      for (const o of deel) {
+        const los = F.writeBatch(db); zet(los, o);
+        try { await los.commit(); } catch (e2) { geweigerd.push([o, e2]); }
+      }
+    }));
   }
   // Verwijderde lijsten en mappen pas ná de rest, en dan met alles erin (taken, gedeelde koers): Firestore haalt
   // sub-verzamelingen niet vanzelf weg, en de regels willen dat de lijst nog bestaat zolang je de inhoud weghaalt.
-  Promise.all(klaar).then(() => Promise.all(metInhoud.map(verwijderMetInhoud))).then(() => { cloud.fout = ""; })
-    .catch(e => { cloud.fout = "Opslaan mislukt: " + e.message; })
+  Promise.all(klaar).then(() => Promise.all(metInhoud.map(verwijderMetInhoud))).then(() => {
+    // wat niet opgeslagen is, niet als "opgeslagen" onthouden: bij de volgende wijziging wordt het opnieuw geprobeerd
+    for (const [[, pad]] of geweigerd) bekend.delete(pad);
+    if (geweigerd.length) {
+      console.warn("Tijdkompas: niet opgeslagen", geweigerd.map(([[soort, pad, obj], e]) => ({ soort, pad, fout: e?.code || e?.message, obj })));
+      const [[, pad], e] = geweigerd[0];
+      const meer = geweigerd.length > 1 ? ` (en ${geweigerd.length - 1} ander${geweigerd.length > 2 ? "e" : ""})` : "";
+      cloud.fout = `Opslaan mislukt voor ${padNaam(pad)}${meer}: ${String(e?.message || e).replace(/\.$/, "")}. De rest is wel opgeslagen.`;
+      cloud.geweigerd = geweigerd.map(([[soort, pad], e]) => ({ soort, pad, naam: padNaam(pad), fout: e?.message || String(e) }));
+      return;
+    }
+    cloud.geweigerd = []; cloud.fout = "";
+  }).catch(e => { cloud.fout = "Opslaan mislukt: " + e.message; })
     .finally(() => { cloud.bezig = false; meld(); });
   if (oud !== bekend) return Promise.all(klaar).then(() => ops.length + metInhoud.length);
   return ops.length + metInhoud.length;
+}
+// Leesbare naam van een document, voor foutmeldingen
+function padNaam(pad) {
+  const [soort, id, sub, sid] = pad.split("/"), d = opslag.d;
+  if (soort === "gebruikers") return id === sessie.ik ? "je eigen instellingen en agenda" : `het account ${emailVan(id) || id}`;
+  const naam = soort === "lijsten" ? d.overzichten.find(o => o.id === id)?.naam : (d.mappen || []).find(m => m.id === id)?.naam;
+  const wat = `${soort === "lijsten" ? "lijst" : "map"} „${naam || id}”`;
+  if (sub === "items") { const x = [...d.taken, ...d.projecten].find(t => t.id === sid); return `${x?.type === "project" ? "project" : "taak"} „${x?.titel || sid}” in ${wat}`; }
+  if (sub === "koers") return `een koersafspraak in ${wat}`;
+  return wat;
 }
 async function verwijderMetInhoud(pad) {
   const [soort, id] = pad.split("/");
