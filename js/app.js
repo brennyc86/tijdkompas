@@ -180,9 +180,14 @@ function fmtDatum(datum) {
   if (n === 0) return "vandaag";
   if (n === 1) return "morgen";
   if (n === -1) return "gisteren";
-  // deze week: de dag voluit met een korte datum ("woensdag 3-12"); verder weg: twee letters met de datum voluit ("wo 3 december")
-  if (n > 1 && n < 7) return DAGLANG[x.getDay()] + " " + x.getDate() + "-" + (x.getMonth() + 1);
-  return DAG[x.getDay()] + " " + x.getDate() + " " + MAANDLANG[x.getMonth()] + (x.getFullYear() !== new Date().getFullYear() ? " " + x.getFullYear() : "");
+  return dagVol(x);
+}
+// Deze (kalender)week: de dag voluit met een korte datum ("donderdag 3-12"); andere weken: twee letters met de datum voluit ("do 3 december")
+function dagVol(x, hoofdletter = false) {
+  const n = dagenTot(dagStr(x)), wd = new Date().getDay(), sindsMaandag = (wd + 6) % 7, totZondag = (7 - wd) % 7;
+  const t = n >= -sindsMaandag && n <= totZondag ? DAGLANG[x.getDay()] + " " + x.getDate() + "-" + (x.getMonth() + 1)
+    : DAG[x.getDay()] + " " + x.getDate() + " " + MAANDLANG[x.getMonth()] + (x.getFullYear() !== new Date().getFullYear() ? " " + x.getFullYear() : "");
+  return hoofdletter ? t.charAt(0).toUpperCase() + t.slice(1) : t;
 }
 const fmtTijd = (iso) => { const x = new Date(iso); return String(x.getHours()).padStart(2, "0") + ":" + String(x.getMinutes()).padStart(2, "0"); };
 const ovKleur = (id) => esc(overzicht(id)?.kleur || "#888");
@@ -3331,7 +3336,7 @@ function verborgenVenster() {
   const l = weggedrukt(), bekend = l.filter(x => x.ev).sort((a, b) => a.ev.start.localeCompare(b.ev.start)), los = l.filter(x => !x.ev);
   dlg2.innerHTML = `<form method="dialog"><div class="dkop"><span class="soort">🙈 Weggedrukte afspraken</span><button type="button" class="sluit" data-sluit aria-label="Sluiten">×</button></div>
     <div class="dlijf">
-      ${bekend.length ? `<div class="lijst">${bekend.map(({ k, hier, ev }) => { const a = new Date(ev.start); return `<div class="linkrij"><span>📅</span><span><b>${esc(ev.titel || "Afspraak")}</b><br><small class="hint">${DAGLANG[a.getDay()]} ${a.getDate()} ${MAAND[a.getMonth()]} · ${fmtTijd(ev.start)}–${fmtTijd(ev.eind)}${plaatsVan(ev) ? " · " + esc(plaatsVan(ev)) : ""}${hier ? "" : " · weggedrukt in je andere inlog"}</small></span>
+      ${bekend.length ? `<div class="lijst">${bekend.map(({ k, hier, ev }) => { const a = new Date(ev.start); return `<div class="linkrij"><span>📅</span><span><b>${esc(ev.titel || "Afspraak")}</b><br><small class="hint">${dagVol(a, true)} · ${fmtTijd(ev.start)}–${fmtTijd(ev.eind)}${plaatsVan(ev) ? " · " + esc(plaatsVan(ev)) : ""}${hier ? "" : " · weggedrukt in je andere inlog"}</small></span>
         <button type="button" class="knop klein" data-vterug="${esc(k)}">↩ Terughalen</button></div>`; }).join("")}</div>` : `<div class="leeg" style="padding:12px">Geen weggedrukte afspraken in de agenda's die nu zijn opgehaald.</div>`}
       ${los.length ? `<p class="hint">Plus ${los.length} van afspraken die niet (meer) in je opgehaalde agenda's staan (voorbij, of verplaatst). <button type="button" class="knop klein" data-vterug="~los">Vergeten</button></p>` : ""}
     </div>
@@ -3619,7 +3624,7 @@ function afspraakVenster(ev) {
         return `<div class="paneel averborgen"><b>🙈 Deze afspraak is verborgen</b> <span class="hint">(${esc(rd)}): hij telt niet mee en staat normaal niet in je agenda.</span>
           <div class="rij" style="margin-top:6px;gap:6px"><button type="button" class="knop prim klein" data-akeuze="zichtbaar">↩ Weer zichtbaar maken</button>
           ${regel ? `<button type="button" class="knop klein" data-akeuze="altijd">↩ Alle „${esc(r.titel)}” weer altijd tonen</button>` : ""}</div></div>`; })()}
-      <div class="hint">${DAGLANG[a.getDay()]} ${a.getDate()} ${MAAND[a.getMonth()]} · ${fmtTijd(ev.start)}–${fmtTijd(ev.eind)}${plaatsVan(ev) ? " · 📍 " + esc(plaatsVan(ev)) : ""} · ${esc(bron)}</div>
+      <div class="hint">${dagVol(a, true)} · ${fmtTijd(ev.start)}–${fmtTijd(ev.eind)}${plaatsVan(ev) ? " · 📍 " + esc(plaatsVan(ev)) : ""} · ${esc(bron)}</div>
       ${reisUitleg(ev)}
       ${afspraakBewerk(ev)}
       ${r ? `<div class="planstand">🗓 Alle „${esc(r.titel)}” uit deze agenda tellen alleen op werkdagen van ${esc(overzicht(r.lijst)?.naam || "je werk")}.</div>` : ""}
@@ -3715,7 +3720,7 @@ function buitenVenster(c) {
   dlg2.innerHTML = `<form method="dialog"><div class="dkop"><span class="soort">🌙 Buiten je beschikbaarheid</span><button type="button" class="sluit" data-sluit aria-label="Sluiten">×</button></div>
     <div class="dlijf">
       <h2 style="margin:0">${esc(titel)}</h2>
-      <div class="planstand">${DAGLANG[a.getDay()]} ${a.getDate()} ${MAAND[a.getMonth()]} · ${fmtTijd(x.start)}–${fmtTijd(x.eind)} · ${c.weg ? "je bent die dag weg" : fmtDuur(c.min) + " buiten je " + (c.blok ? "tijden voor deze lijst" : "beschikbare uren")}</div>
+      <div class="planstand">${dagVol(a, true)} · ${fmtTijd(x.start)}–${fmtTijd(x.eind)} · ${c.weg ? "je bent die dag weg" : fmtDuur(c.min) + " buiten je " + (c.blok ? "tijden voor deze lijst" : "beschikbare uren")}</div>
       <div class="keuzes">
         ${c.blok ? `<button type="button" class="keuzeknop" data-bkeuze="blokverplaats"><b>🕘 Verplaatsen</b><small>Kies een ander moment binnen je beschikbaarheid.</small></button>`
         : `<button type="button" class="keuzeknop" data-bkeuze="herinnering"><b>🔔 Het is een herinnering</b><small>Blijft als belletje in je agenda, maar telt niet als bezet en wordt hier niet meer gemeld.</small></button>
@@ -3797,7 +3802,7 @@ function botsingVenster(c) {
   dlg2.innerHTML = `<form method="dialog"><div class="dkop"><span class="soort">⚖️ ${prive ? "Privé in je werktijd" : "Werk in je eigen tijd"}</span><button type="button" class="sluit" data-sluit aria-label="Sluiten">×</button></div>
     <div class="dlijf">
       <h2 style="margin:0">${esc(titel)}</h2>
-      <div class="planstand">${DAGLANG[a.getDay()]} ${a.getDate()} ${MAAND[a.getMonth()]} · ${ea}–${eb} · ${prive ? `${fmtDuur(c.min)} binnen je vaste tijden van ${esc(o.icoon)} ${esc(o.naam)} (${esc(tijdenTekst(dagTijden(o, c.ds), null) || "—")})` : `${fmtDuur(c.min)} buiten je vaste tijden van ${esc(o.icoon)} ${esc(o.naam)}`}</div>
+      <div class="planstand">${dagVol(a, true)} · ${ea}–${eb} · ${prive ? `${fmtDuur(c.min)} binnen je vaste tijden van ${esc(o.icoon)} ${esc(o.naam)} (${esc(tijdenTekst(dagTijden(o, c.ds), null) || "—")})` : `${fmtDuur(c.min)} buiten je vaste tijden van ${esc(o.icoon)} ${esc(o.naam)}`}</div>
       <div class="keuzes">
         ${prive ? `<button type="button" class="keuzeknop" data-keuze="medisch"><b>🩺 Medische afspraak (huisarts, tandarts…) — mag onder werktijd</b><small>Niets in te halen of in te korten; de reistijd vanaf kantoor en terug telt gewoon mee.</small></button>
         <button type="button" class="keuzeknop" data-keuze="inkorten"><b>⏱ Werktijd die dag inkorten</b><small>Je neemt die ${fmtDuur(c.min)} extra vrij.</small></button>
@@ -3921,7 +3926,7 @@ function dagBeeld(kijk, it, schuifMee, { zonderEv = null, label = null, wijkt: w
   const band = (a, b, cls, inh = "", titel = "", extra = "") => { const t = Math.max(0, y(a)), h = Math.min(hoogte, y(b)) - t; return h > 0 ? `<div class="${cls}" style="top:${t}px;height:${Math.max(h, 3)}px" title="${esc(titel)}" ${extra}>${inh}</div>` : ""; };
   const wijkt = (b) => schuifMee && kA && kB && b.item && b.item !== it.id && new Date(b.start) < kB && new Date(b.eind) > kA && (!wijktFn || wijktFn(b));
   const kort = (s) => esc(String(s || "").slice(0, 40));
-  return `<div class="dbkop"><b>${DAGLANG[dag.getDay()]} ${dag.getDate()} ${MAAND[dag.getMonth()]}</b>${I.weg ? " · ✈️ weg" : ""}<span class="hint"> · zo ziet die dag eruit${kA && kB ? " met het nieuwe blok" : ""}</span></div>
+  return `<div class="dbkop"><b>${dagVol(dag, true)}</b>${I.weg ? " · ✈️ weg" : ""}<span class="hint"> · zo ziet die dag eruit${kA && kB ? " met het nieuwe blok" : ""}</span></div>
   <div class="dagbeeld" data-van="${van}" data-tot="${tot}" style="height:${hoogte}px">
     ${Array.from({ length: tot - van + 1 }, (_, i) => `<div class="dbuur" style="top:${i * H}px">${String(van + i).padStart(2, "0")}:00</div>`).join("")}
     ${I.beschikbaar.map(([a, b]) => band(a, b, "dbbeschikb", "", "Beschikbaar")).join("")}
