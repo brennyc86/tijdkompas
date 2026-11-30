@@ -312,7 +312,9 @@ export async function zetAfspraak(v, agendaId, ev, bestaandId) {
       ...(ev.voorlopig ? { status: "tentative", transparency: "opaque", colorId: "8", guestsCanSeeOtherGuests: false,
         ...(ev.misschien && (agendaId === v.email || agendaId === "primary") ? { attendees: [{ email: v.email, responseStatus: "tentative" }] } : {}) } : {}) });
     if (bestaandId) {
-      const r = await api(v, `${G}/calendars/${enc(agendaId)}/events/${enc(bestaandId)}`, { method: "PATCH", body, weg: true });
+      // een eigen blok dat van voorlopig naar definitief gaat (weekplanning → dag ingepland): weer bevestigd, zonder grafietkleur
+      const patch = ev.tkId && !ev.voorlopig ? JSON.stringify({ ...JSON.parse(body), status: "confirmed", colorId: null }) : body;
+      const r = await api(v, `${G}/calendars/${enc(agendaId)}/events/${enc(bestaandId)}`, { method: "PATCH", body: patch, weg: true });
       if (r) return r.id;
     }
     return (await api(v, `${G}/calendars/${enc(agendaId)}/events`, { method: "POST", body })).id;
@@ -320,7 +322,7 @@ export async function zetAfspraak(v, agendaId, ev, bestaandId) {
   const utc = (iso) => new Date(iso).toISOString().slice(0, 19);
   const body = JSON.stringify({ subject: ev.titel, body: { contentType: "text", content: ev.omschrijving },
     start: { dateTime: utc(ev.start), timeZone: "UTC" }, end: { dateTime: utc(ev.eind), timeZone: "UTC" },
-    location: ev.plaats ? { displayName: ev.plaats } : undefined, ...(ev.tkId ? { categories: ["Tijdkompas"], isReminderOn: false } : {}), ...(ev.voorlopig ? { showAs: "tentative" } : {}) });   // zonder tkId: een gewone afspraak
+    location: ev.plaats ? { displayName: ev.plaats } : undefined, ...(ev.tkId ? { categories: ["Tijdkompas"], isReminderOn: false } : {}), ...(ev.voorlopig ? { showAs: "tentative" } : ev.tkId ? { showAs: "busy" } : {}) });   // zonder tkId: een gewone afspraak
   if (bestaandId) {
     const r = await api(v, `${M}/me/events/${enc(bestaandId)}`, { method: "PATCH", body, weg: true });
     if (r) return r.id;

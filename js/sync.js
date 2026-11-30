@@ -178,12 +178,12 @@ export async function zetNaarAgendas({ alleen = null } = {}) {   // alleen: Set 
     if (!v) { fouten.push(`Doelagenda van „${overzicht(b.overzicht)?.naam}” hoort bij een account dat hier niet gekoppeld is`); continue; }
     if (verlopen.has(v.id)) continue;
     const x = d().extern[b.id];
-    if (x && x.start === b.start && x.eind === b.eind && (x.th ? x.th === vingerafdruk(b.titel) : x.titel === b.titel)) continue;
+    if (x && x.start === b.start && x.eind === b.eind && !!x.vl === !!b.voorlopig && (x.th ? x.th === vingerafdruk(b.titel) : x.titel === b.titel)) continue;
     try {
       const eventId = await zetAfspraak(v, agendaIdVan(bron), {
         titel: (b.soort === "reis" ? "🚗 " : "") + b.titel, omschrijving: omschrijving(b), start: b.start, eind: b.eind,
-        plaats: b.locatie && b.locatie !== "thuis" ? locatie(b.locatie)?.adres || locatie(b.locatie)?.naam : "", tkId: b.id, voorlopig: b.soort === "reis" }, x?.eventId);
-      d().extern[b.id] = { bron, eventId, item: b.item, start: b.start, eind: b.eind, th: vingerafdruk(b.titel), ...(b.vanFamilie ? { fam: true } : {}) };
+        plaats: b.locatie && b.locatie !== "thuis" ? locatie(b.locatie)?.adres || locatie(b.locatie)?.naam : "", tkId: b.id, voorlopig: b.soort === "reis" || !!b.voorlopig }, x?.eventId);
+      d().extern[b.id] = { bron, eventId, item: b.item, start: b.start, eind: b.eind, th: vingerafdruk(b.titel), ...(b.voorlopig ? { vl: true } : {}), ...(b.vanFamilie ? { fam: true } : {}) };
       x?.eventId === eventId ? bij++ : nieuw++;
     } catch (e) { e instanceof VerlopenFout ? verlopen.set(v.id, v) : fouten.push(e.message); }
   }

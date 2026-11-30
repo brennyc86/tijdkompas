@@ -468,14 +468,27 @@ export function vrijeGaten(van, tot, bezet, R = raster(), buf = 0) {
  * Plant alle open taken (en projecten zonder taken) in. Vastgezette blokken en afspraken blijven staan.
  * @returns {{blokken:number, waarschuwingen:string[]}}
  */
-export function planAutomatisch(actieveOverzichten) {
+/**
+ * Automatisch inplannen. Zonder dag/week: alles over de komende `horizon` dagen (alle toekomstige niet-vaste blokken worden opnieuw gezet).
+ * Met { dag }: alleen die dag (vanaf nu) vullen met het belangrijkste werk dat erop past; andere dagen blijven zoals ze zijn
+ * (wat daar al voor een taak staat, telt als al ingepland). De blokken zijn definitief: zo plan je over de weekplanning heen.
+ * Met { week }: de hele week (ma–zo, vanaf nu) als vóórlopige planning (blok.voorlopig; in Google/Outlook als "voorlopig").
+ */
+export function planAutomatisch(actieveOverzichten, { dag = null, week = null } = {}) {
   const d = opslag.d, inst = d.instellingen, nu = new Date();
-  const R = raster(), start = rondOp(nu, R);
-  const eind = new Date(start.getTime() + inst.horizon * 864e5);
+  const R = raster();
+  const begin = (x) => new Date(new Date(x).getFullYear(), new Date(x).getMonth(), new Date(x).getDate());
+  let dagBegin = dag ? begin(dag) : null, dagen = 1;
+  if (week) { const x = begin(week); dagBegin = new Date(x.getFullYear(), x.getMonth(), x.getDate() - (x.getDay() + 6) % 7); dagen = 7; }
+  const start = rondOp(dagBegin && dagBegin > nu ? dagBegin : nu, R);
+  const eind = dagBegin ? new Date(dagBegin.getFullYear(), dagBegin.getMonth(), dagBegin.getDate() + dagen) : new Date(start.getTime() + inst.horizon * 864e5);
+  const laatsteDag = dagBegin ? dagStr(new Date(eind.getFullYear(), eind.getMonth(), eind.getDate() - 1)) : "";
   const buf = (inst.buffer || 0) * MIN;
+  if (start >= eind) return { blokken: 0, taken: 0, waarschuwingen: ["Deze dag is al voorbij."] };
 
-  // Toekomstige niet-vaste blokken van actieve lijsten vervallen; de rest blijft
-  d.planning = d.planning.filter(b => b.vast || new Date(b.eind) <= nu || !actieveOverzichten.includes(b.overzicht));
+  // Toekomstige niet-vaste blokken van actieve lijsten vervallen (bij één dag: alleen die op die dag); de rest blijft
+  d.planning = d.planning.filter(b => b.vast || new Date(b.eind) <= nu || !actieveOverzichten.includes(b.overzicht)
+    || (dagBegin && (new Date(b.start) < start || new Date(b.start) >= eind)));
 
   // Alles wat tijd bezet: {a, b, ref}
   const bezet = [
@@ -524,12 +537,12 @@ export function planAutomatisch(actieveOverzichten) {
   items.forEach(it => zet(it));
   const eindVan = {};                                                 // tot wanneer een taak in deze ronde is ingepland
 
-  const waarschuwingen = [];
+  const waarschuwingen = [], taken = new Set();
   let blokken = 0;
   const factorCache = {}, ruimte = {}, sessies = [];
 
   const nieuwBlok = (v) => {
-    const b = { id: uid(), vast: false, ...v, start: v.a.toISOString(), eind: v.b.toISOString() };
+    const b = { id: uid(), vast: false, ...v, ...(week ? { voorlopig: true } : {}), start: v.a.toISOString(), eind: v.b.toISOString() };
     delete b.a; delete b.b;
     d.planning.push(b); bezet.push({ a: v.a, b: v.b, ref: b.id, reis: b.soort === "reis" });
     return b;
@@ -547,8 +560,9 @@ export function planAutomatisch(actieveOverzichten) {
       if (!tot) { wachtOpOnbekend = v; break; }
       if (tot > vanaf) vanaf = rondOp(new Date(tot.getTime() + buf), R);
     }
-    if (wachtOpOnbekend) { eindVan[it.id] = null; waarschuwingen.push(`„${it.titel}” wacht op „${wachtOpOnbekend.titel}”, en die is nog niet ingepland — daarom nog niet ingepland.`); continue; }
-    const al = d.planning.filter(b => b.item === it.id && b.vast && b.soort !== "reis").reduce((s, b) => s + minuten(new Date(b.start), new Date(b.eind)), 0)
+    if (wachtOpOnbekend) { eindVan[it.id] = null; if (!dagBegin) waarschuwingen.push(`„${it.titel}” wacht op „${wachtOpOnbekend.titel}”, en die is nog niet ingepland — daarom nog niet ingepland.`); continue; }
+    if (vanaf >= eind) { eindVan[it.id] = null; continue; }
+    const al = d.planning.filter(b => b.item === it.id && b.soort !== "reis" && (b.vast || (dagBegin && new Date(b.eind) > nu))).reduce((s, b) => s + minuten(new Date(b.start), new Date(b.eind)), 0)
       + familieHaak.agenda().planning.filter(b => b.item === it.id && b.soort !== "reis" && new Date(b.eind) > nu).reduce((s, b) => s + minuten(new Date(b.start), new Date(b.eind)), 0);   // al ingepland door je gelinkte account
     factorCache[it.overzicht] ??= schatFactor(it.overzicht);
     let rest = Math.round(((it.schatting || 30) * factorCache[it.overzicht] - (it.werkelijk || 0) - al) / 5) * 5;
@@ -626,13 +640,15 @@ export function planAutomatisch(actieveOverzichten) {
       }
     }
     eindVan[it.id] = rest > 0 ? null : laatste ? new Date(laatste.eind) : (d.planning.filter(b => b.item === it.id && b.soort !== "reis").map(b => new Date(b.eind)).sort((a, b) => b - a)[0] || start);
-    if (rest > 0) waarschuwingen.push(`„${it.titel}”: nog ${rest} min die niet binnen ${inst.horizon} dagen past${ov.modus === "vast" ? ` in de vaste tijden van ${ov.naam}` : ""}.`);
+    if (laatste) taken.add(it.id);
+    if (dagBegin) { if (rest > 0 && deadline && deadline <= laatsteDag) waarschuwingen.push(`„${it.titel}” moet uiterlijk ${deadline} af, maar ${laatste ? "nog " + rest + " min past" : "past"} niet meer ${week ? "in deze week" : "op deze dag"}.`); }
+    else if (rest > 0) waarschuwingen.push(`„${it.titel}”: nog ${rest} min die niet binnen ${inst.horizon} dagen past${ov.modus === "vast" ? ` in de vaste tijden van ${ov.naam}` : ""}.`);
     else if (deadline && laatste && dagStr(new Date(laatste.eind)) > deadline)
       waarschuwingen.push(it.streef && it.streef > deadline ? `„${it.titel}”: gepland na de deadline (${deadline}), zoals je streefdatum (${it.streef}) aangeeft.`
                                                             : `„${it.titel}”: past pas na de deadline (${deadline}).`);
   }
   werkGeplandBij(actieveOverzichten);
-  return { blokken, waarschuwingen };
+  return { blokken, taken: taken.size, waarschuwingen };
 }
 
 /** Zet op je eigen open taken wanneer ze ingepland staan, zodat wie erop wacht dat kan zien (gaat mee met de gedeelde lijst) */

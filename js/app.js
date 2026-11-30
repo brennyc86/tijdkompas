@@ -491,6 +491,7 @@ function vandaag() {
   ${d().overzichten.length ? "" : `<div class="paneel welkom"><b>Welkom bij Tijdkompas!</b> Begin met je eerste lijst, bijvoorbeeld <i>Werk</i>, <i>Thuis</i> of je hobby.
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" class="knop prim" data-actie="eersteLijst">＋ Lijst maken</button>
     ${ids().google || ids().microsoft ? `<a class="knop" href="#instellingen" data-tab="koppelingen">✅ Takenlijst van Google of Microsoft gebruiken</a>` : ""}</div></div>`}
+  ${weekplanBlok()}
   ${herplanBlok()}
   ${botsingBlok()}
   ${aiBeoordelenBlok()}
@@ -498,7 +499,7 @@ function vandaag() {
   ${snelInvoer()}
   <div class="raster2">
     <section>
-      <h3>Vandaag gepland</h3>
+      <h3 class="metknop">Vandaag gepland <button type="button" class="knop klein prim" data-actie="planDag" data-w="${vd}" title="Vandaag vullen met je belangrijkste werk dat nog past">⚡ Vandaag inplannen</button></h3>
       <div class="lijst">${vandaagGepland.map(rij).join("") || `<div class="leeg">Voor vandaag staat er niets (meer) gepland.</div>`}</div>
       ${doenOpen.length ? `<h3 style="color:var(--q-doen)">⚡ Doen — nog niet ingepland</h3><div class="lijst">${doenOpen.map(rij).join("")}</div>` : ""}
       ${metGat.length ? `<h3>Als je vandaag tijd over hebt</h3>
@@ -954,7 +955,7 @@ function agenda() {
       const inAgenda = d().extern?.[b.id];
       // uit een lijst van je andere account: net als de rest van dat account licht en onopvallend (maar wel aan te klikken)
       const gel = doorGelinktIngepland({ overzicht: b.overzicht });
-      return `<div class="wblok ${b.soort === "reis" ? "reis" : b.soort === "uitloop" ? "uitloop" : ""} ${b.vast ? "vast" : ""}${gel ? " ander famblok mijnfam" : ""}" data-blok="${b.id}" style="--ok:${gel ? "var(--zacht)" : ovKleur(b.overzicht)};top:${t}px;height:${h - 2}px" title="${esc(b.titel)} ${fmtTijd(b.start)}–${fmtTijd(b.eind)}${gel ? " · lijst van je andere account" : ""}${inAgenda ? " · staat in je agenda" : ""}">
+      return `<div class="wblok ${b.soort === "reis" ? "reis" : b.soort === "uitloop" ? "uitloop" : ""} ${b.vast ? "vast" : ""}${b.voorlopig ? " voorlopig" : ""}${gel ? " ander famblok mijnfam" : ""}" data-blok="${b.id}" style="--ok:${gel ? "var(--zacht)" : ovKleur(b.overzicht)};top:${t}px;height:${h - 2}px" title="${esc(b.titel)} ${fmtTijd(b.start)}–${fmtTijd(b.eind)}${b.voorlopig ? " · voorlopig (weekplanning) — ⚡ boven de dag maakt hem definitief" : ""}${gel ? " · lijst van je andere account" : ""}${inAgenda ? " · staat in je agenda" : ""}">
         <b>${b.soort === "reis" ? "🚗 " : ""}${esc(b.titel)}</b>${h > 30 ? `<span class="btijd">${fmtTijd(b.start)}–${fmtTijd(b.eind)}${inAgenda ? " ✓" : ""}</span>` : ""}</div>`;
     }).join("");
     const nulijn = ds === dagStr(nu) && nu.getHours() >= UUR_VAN && nu.getHours() < UUR_TOT ? `<div class="nulijn" style="top:${y(nu)}px"></div>` : "";
@@ -969,7 +970,9 @@ function agenda() {
     <span class="chips"><button type="button" data-actie="week" data-w="-1">◀</button><button type="button" data-actie="week" data-w="0">Nu</button><button type="button" data-actie="week" data-w="1">▶</button></span>
     <span class="sub">${titel}</span>
     <div class="rechts">
-      <button class="knop prim" data-actie="plan" title="Automatisch inplannen">⚡ <span><span class="breed">Automatisch i</span><span class="smal">I</span>nplannen</span></button>
+      <button class="knop prim" data-actie="planDag" data-w="${dagStr(nu)}" title="Vandaag vullen met je belangrijkste werk (andere dagen blijven zoals ze zijn). Een andere dag? Klik op ⚡ boven die dag.">⚡ <span><span class="breed">Vandaag i</span><span class="smal">I</span>nplannen</span></button>
+      <button class="knop" data-actie="planWeek" data-w="${dagStr(dagen[0])}" title="De hele week (vanaf nu) voorlopig inplannen; per dag herzie je hem daarna met ⚡ (dan wordt die dag definitief)">🗓️ Week voorlopig</button>
+      <button class="knop" data-actie="wisReserveringen" ${toekomst.some(b => new Date(b.start) >= nu) ? "" : "disabled"} title="Alle ingeplande blokken vanaf nu weghalen, ook uit Google/Outlook — daarna plan je dag voor dag opnieuw">🧹 Reserveringen wissen</button>
       <button class="knop" data-actie="agendaAfspraak" title="Een afspraak in je agenda zetten (ook in Google/Outlook)">＋ Afspraak</button>
       <button class="knop" data-actie="werkweek" data-w="${dagStr(dagen[0])}" title="Vakantie, cursus, geruilde dag of dagdeel vrij voor deze week">🗓️ Week aanpassen</button>
       ${(() => { const n = weggedrukt().length, regels = (d().afspraakRegels || []).some(r => r.soort === "werkdag") || familieRegels().regels.some(r => r.soort === "werkdag"), aan = voorkeur.lees("toonVerborgen", false);
@@ -979,11 +982,11 @@ function agenda() {
       ${gekoppeld && metDoel ? `<button class="knop" data-actie="naarAgenda" ${toekomst.length || Object.keys(d().extern || {}).length ? "" : "disabled"}>📤 In mijn agenda zetten</button>` : ""}
       ${gekoppeld ? "" : `<a class="knop" href="#instellingen" data-tab="koppelingen">🔗 Google/Outlook koppelen</a>`}
       <details class="meer"><summary class="knop">⋯</summary><div class="menu">
+        <button class="knop" data-actie="plan" title="Alles over de komende ${d().instellingen.horizon} dagen in één keer inplannen (zoals vroeger)">⚡ Alles inplannen (${d().instellingen.horizon} dagen)</button>
         <button class="knop" data-actie="naarVoren" ${toekomst.length ? "" : "disabled"} title="Al het ingeplande werk in je vaste werktijden schuift (in dezelfde volgorde) naar de eerste lege werktijd, bijv. na een afgezegde afspraak">⏪ Werk naar voren halen</button>
         ${gekoppeld && reisNaarAgendaAan() ? `<button class="knop" data-actie="reisNuAgenda" title="De reistijden van de komende 2 weken als voorlopige afspraak in je agenda zetten">🚗 Reistijd in agenda zetten</button>` : ""}
         <button class="knop" data-actie="importIcs">📥 .ics importeren</button>
         <button class="knop" data-actie="exportIcs" ${toekomst.length ? "" : "disabled"}>📤 .ics downloaden</button>
-        <button class="knop gevaar" data-actie="wisPlanning" ${toekomst.length ? "" : "disabled"}>Planning wissen</button>
       </div></details>
     </div></div>
   ${gekoppeld && reisNaarAgendaAan() && reisStand.fout ? `<div class="waarsch">🚗 <b>Reistijd naar je agenda lukte niet:</b> ${esc(reisStand.fout)} <button type="button" class="knop klein" data-actie="reisNuAgenda">Opnieuw proberen</button></div>` : ""}
@@ -995,7 +998,7 @@ function agenda() {
   ${laatsteWaarschuwingen.length ? `<div class="waarsch"><b>Let op:</b><ul>${laatsteWaarschuwingen.map(w => `<li>${esc(w)}</li>`).join("")}</ul></div>` : ""}
   <div class="week" style="--dagen:${n}" id="weekRaster">
     <div class="wkop"></div>${dagen.map(dag => { const I = dagIndeling(dag), lab = dagLabel(I);
-      return `<div class="wkop ${dagStr(dag) === dagStr(nu) ? "vandaag" : ""}">${DAG[dag.getDay()]}<b>${dag.getDate()}</b>${lab ? `<button type="button" class="afwlabel" data-actie="werkweek" data-w="${dagStr(dag)}" title="${esc(lab.titel)}">${esc(lab.kort)}</button>` : ""}</div>`; }).join("")}
+      return `<div class="wkop ${dagStr(dag) === dagStr(nu) ? "vandaag" : ""}">${dagStr(dag) >= dagStr(nu) ? `<button type="button" class="dagplan" data-actie="planDag" data-w="${dagStr(dag)}" title="${DAG[dag.getDay()]} ${dag.getDate()} ${MAAND[dag.getMonth()]} inplannen: deze dag vullen met je belangrijkste werk">⚡</button>` : ""}${DAG[dag.getDay()]}<b>${dag.getDate()}</b>${lab ? `<button type="button" class="afwlabel" data-actie="werkweek" data-w="${dagStr(dag)}" title="${esc(lab.titel)}">${esc(lab.kort)}</button>` : ""}</div>`; }).join("")}
     <div class="uren" style="height:${hoogte}px">${Array.from({ length: UUR_TOT - UUR_VAN }, (_, i) => i ? `<div style="top:${i * UUR_H}px">${UUR_VAN + i}:00</div>` : "").join("")}</div>
     ${kolommen}
   </div>
@@ -2948,6 +2951,52 @@ function herplanBlok() {
     <p class="hint" style="margin:4px 0 8px">Deze zijn uit je agenda gehaald om ruimte te maken voor iets uit Doen. Plan ze opnieuw in, alles tegelijk of per taak.</p>
     <div class="lijst">${items.map(t => t.type === "taak" ? itemRij(t) : projectRijPlan(t)).join("")}</div></div>`;
 }
+// ---------- per dag inplannen ----------
+const dagVan = (ds) => { const [j, m, dd] = ds.split("-").map(Number); return new Date(j, m - 1, dd); };
+const dagNaamLang = (ds) => { const x = dagVan(ds); return ds === vandaagStr() ? "Vandaag" : `${DAG[x.getDay()]} ${x.getDate()} ${MAAND[x.getMonth()]}`; };
+/** Eén dag vullen met het belangrijkste werk; de wijzigingen gaan meteen naar je agenda('s), met ongedaan maken */
+function planDagActie(ds) {
+  const voor = d().planning.map(b => ({ ...b })), oud = new Set(voor.map(b => b.id));
+  const r = planAutomatisch(actieveOverzichten(), { dag: dagVan(ds) });
+  const nieuw = new Set(d().planning.map(b => b.id)), weg = [...oud].filter(id => !nieuw.has(id)), bij = [...nieuw].filter(id => !oud.has(id));
+  laatsteWaarschuwingen = r.waarschuwingen; bewaar(); agendaBij([...weg, ...bij]);
+  toast(r.blokken ? `⚡ ${dagNaamLang(ds)}: ${r.taken} ${r.taken === 1 ? "taak" : "taken"} ingepland${r.waarschuwingen.length ? " · " + r.waarschuwingen.length + " waarschuwing(en)" : ""}`
+                  : `${dagNaamLang(ds)}: er past niets (meer) bij${r.waarschuwingen.length ? " · zie de waarschuwing" : ""}`,
+    { label: "Ongedaan maken", f: () => { d().planning = voor; werkGeplandBij(d().overzichten.map(o => o.id)); laatsteWaarschuwingen = []; bewaar(); agendaBij([...weg, ...bij]); toast("Teruggezet zoals het was"); } });
+}
+const maandagStr = (ds) => { const x = dagVan(ds); x.setDate(x.getDate() - (x.getDay() + 6) % 7); return dagStr(x); };
+/** De hele week (vanaf nu) als voorlopige planning; per dag herzien maakt die dag definitief */
+function planWeekActie(ds) {
+  const voor = d().planning.map(b => ({ ...b })), oud = new Set(voor.map(b => b.id));
+  const r = planAutomatisch(actieveOverzichten(), { week: dagVan(ds) });
+  const nieuw = new Set(d().planning.map(b => b.id)), weg = [...oud].filter(id => !nieuw.has(id)), bij = [...nieuw].filter(id => !oud.has(id));
+  voorkeur.zet("weekplanGezien", maandagStr(ds));
+  laatsteWaarschuwingen = r.waarschuwingen; bewaar(); agendaBij([...weg, ...bij]);
+  toast(`🗓️ Voorlopige weekplanning: ${r.taken} ${r.taken === 1 ? "taak" : "taken"} ingepland — herzie elke dag met ⚡${r.waarschuwingen.length ? " · " + r.waarschuwingen.length + " waarschuwing(en)" : ""}`,
+    { label: "Ongedaan maken", f: () => { d().planning = voor; werkGeplandBij(d().overzichten.map(o => o.id)); laatsteWaarschuwingen = []; bewaar(); agendaBij([...weg, ...bij]); toast("Teruggezet zoals het was"); } });
+}
+/** Op maandag: herinnering om de week voorlopig te plannen (tot je dat doet of "niet nu" zegt) */
+function weekplanBlok() {
+  const vd = vandaagStr(), ma = maandagStr(vd);
+  if (dagVan(vd).getDay() !== 1 || voorkeur.lees("weekplanGezien", "") === ma) return "";
+  const nu = new Date(), al = d().planning.filter(b => new Date(b.start) >= nu && maandagStr(dagStr(new Date(b.start))) === ma && b.soort !== "reis").length;
+  return `<div class="paneel weekplan"><b>🗓️ Nieuwe week</b> <span class="hint">Maak een voorlopige planning voor de hele week; elke dag herzie je hem (bijv. ’s ochtends of na de lunch) met ⚡ Vandaag inplannen.${al ? ` Er staan al ${al} blokken deze week; die worden opnieuw verdeeld (vastgezette blijven).` : ""}</span>
+    <span style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button type="button" class="knop klein prim" data-actie="planWeek" data-w="${vd}">🗓️ Week voorlopig inplannen</button><button type="button" class="knop klein" data-actie="weekplanLater">Niet nu</button></span></div>`;
+}
+/** Alle reserveringen vanaf nu weg (ook uit Google/Outlook), zodat je per dag met een schone lei opnieuw kunt inplannen */
+function wisReserveringen() {
+  const nu = new Date(), toek = d().planning.filter(b => new Date(b.start) >= nu), vast = toek.filter(b => b.vast);
+  if (!toek.length) { toast("Er staan geen reserveringen meer in de toekomst"); return; }
+  const inAgenda = toek.filter(b => d().extern?.[b.id]).length;
+  if (!confirm(`Alle ${toek.length - vast.length} ingeplande ${toek.length - vast.length === 1 ? "reservering" : "reserveringen"} vanaf nu wissen?${inAgenda ? `\n\nOok uit je Google/Outlook-agenda (${inAgenda} ${inAgenda === 1 ? "staat" : "staan"} erin).` : ""}\nJe taken zelf blijven gewoon bestaan; daarna plan je dag voor dag opnieuw in met ⚡.`)) return;
+  const ookVast = vast.length ? confirm(`Ook de ${vast.length} vastgezette ${vast.length === 1 ? "blok" : "blokken"} wissen? (Annuleren = die blijven staan)`) : false;
+  const voor = d().planning.map(b => ({ ...b }));
+  const weg = toek.filter(b => ookVast || !b.vast).map(b => b.id), wegSet = new Set(weg);
+  d().planning = d().planning.filter(b => !wegSet.has(b.id));
+  werkGeplandBij(d().overzichten.map(o => o.id)); laatsteWaarschuwingen = []; bewaar(); agendaBij(weg);
+  toast(`🧹 ${weg.length} ${weg.length === 1 ? "reservering" : "reserveringen"} gewist${inAgenda ? " — ook uit je agenda" : ""}`,
+    { label: "Ongedaan maken", f: () => { d().planning = voor; werkGeplandBij(d().overzichten.map(o => o.id)); bewaar(); agendaBij(weg); toast("Teruggezet zoals het was"); } });
+}
 // Na een wijziging: blokken die in een agenda staan of moeten komen, meteen bijwerken (alleen die)
 function agendaBij(ids) {
   const set = new Set([...ids].filter(Boolean));
@@ -4170,6 +4219,10 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
       toast(n ? `⏪ ${n} ${n === 1 ? "taak" : "taken"} naar voren gehaald` : "Alles staat al zo vroeg als kan", n ? { label: "Ongedaan maken", f: () => {
         d().planning = voor; werkGeplandBij(d().overzichten.map(o => o.id)); bewaar(); agendaBij(r.gewijzigd); toast("Teruggezet zoals het was"); } } : undefined);
     }
+    else if (a === "planDag" && w) planDagActie(w);
+    else if (a === "planWeek") planWeekActie(w || vandaagStr());
+    else if (a === "weekplanLater") { voorkeur.zet("weekplanGezien", maandagStr(vandaagStr())); render(); }
+    else if (a === "wisReserveringen") wisReserveringen();
     else if (a === "wisPlanning") { if (confirm("Alle toekomstige, niet-vastgezette blokken wissen?")) { const nu = new Date(); d().planning = d().planning.filter(b => b.vast || new Date(b.eind) <= nu); werkGeplandBij(d().overzichten.map(o => o.id)); laatsteWaarschuwingen = []; bewaar(); } }
     else if (a === "exportIcs") {
       const bl = d().planning.filter(b => new Date(b.eind) > new Date() && actieveOverzichten().includes(b.overzicht));

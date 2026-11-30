@@ -881,3 +881,13 @@ textarea.omschrijving{min-height:110px;field-sizing:content;max-height:60vh}
 .aiwie{font-size:12px;color:var(--meta);margin-bottom:2px}
 .aiinvoer{display:flex;gap:6px;align-items:flex-end;width:100%;margin-top:4px}
 .aiinvoer textarea{flex:1;min-height:40px;field-sizing:content;max-height:200px}
+
+/* per dag / per week inplannen */
+.wkop{position:relative}
+.dagplan{position:absolute;left:3px;top:3px;border:1px solid var(--rand);background:var(--kaart);color:var(--accent);border-radius:7px;font-size:12px;line-height:1;padding:3px 5px;cursor:pointer}
+.dagplan:hover{border-color:var(--accent)}
+.wblok.voorlopig{opacity:.72;border-style:dashed;background:color-mix(in srgb,var(--ok) 10%,var(--kaart))}
+h3.metknop{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h3.metknop .knop{text-transform:none;letter-spacing:0;font-weight:600}
+.weekplan{border-left:3px solid var(--accent);display:flex;flex-direction:column;gap:2px}
+@media (max-width:860px){.dagplan{left:1px;top:1px;padding:2px 3px;font-size:10px}}
