@@ -70,7 +70,7 @@ function zetTerug(root) {
   for (const el of root.querySelectorAll(SCROLLERS)) { const y = m.scroll.get(sleutelVan(el, root)); if (y && el.scrollTop === 0) el.scrollTop = y; }
 }
 function bewaakScroll(root) {
-  new MutationObserver(() => zetTerug(root)).observe(root, { childList: true });
+  if (typeof MutationObserver === "function") new MutationObserver(() => zetTerug(root)).observe(root, { childList: true });
   if (root.tagName === "DIALOG") root.addEventListener("close", () => standen.delete(root));
 }
 [main, dlg, dlg2, dlg3].forEach(r => r && bewaakScroll(r));
