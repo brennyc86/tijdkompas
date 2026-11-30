@@ -152,6 +152,7 @@ label.veld{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(-
 .groepkop{display:flex;align-items:center;gap:8px;margin:18px 0 8px;cursor:pointer}
 .groepkop h2{font-size:16px}
 .groepkop .tel{color:var(--meta);font-size:13px}
+.groepkop .gtoevoeg{margin-left:auto;flex:none}
 
 /* ---------- agenda ---------- */
 .week{display:grid;grid-template-columns:48px repeat(7,minmax(0,1fr));border:1px solid var(--rand);border-radius:var(--r);overflow:hidden;background:var(--paneel)}

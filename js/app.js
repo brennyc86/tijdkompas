@@ -995,9 +995,11 @@ function taken() {
   if (f.groep === "project") {
     const losse = lijst.filter(t => !t.project);
     const volg = (p) => { const o = ouderVan(p); return o ? d().projecten.indexOf(o) + 0.5 + d().projecten.indexOf(p) / 1e6 : d().projecten.indexOf(p); };
-    const proj = d().projecten.filter(p => lijst.some(t => t.project === p.id)).sort((a, b) => volg(a) - volg(b));
-    inhoud = proj.map(p => `<div class="groep${ouderVan(p) ? " deelgroep" : ""}"><div class="groepkop" data-id="${p.id}" data-type="project"><span class="picoon" style="color:${ovKleur(p.overzicht)}">${pIcoon(p)}</span><h2>${ouderVan(p) ? `<small class="hint">${esc(ouderVan(p).titel)} › </small>` : ""}${esc(p.titel)}${isLang(p) ? ` <small class="hint">♾️</small>` : ""}</h2><span class="tel">${lijst.filter(t => t.project === p.id).length}</span></div>
-      <div class="lijst">${lijst.filter(t => t.project === p.id).map(t => itemRij(t, { toonProject: false })).join("")}</div></div>`).join("")
+    // ook open (deel)projecten zonder taken, zodat je er met ＋ Taak meteen de eerste in zet (niet bij zoeken of alleen afgerond)
+    const leegOok = !f.zoek && f.status !== "klaar";
+    const proj = d().projecten.filter(p => lijst.some(t => t.project === p.id) || (leegOok && p.status !== "klaar" && zichtbaar(p))).sort((a, b) => volg(a) - volg(b));
+    inhoud = proj.map(p => `<div class="groep${ouderVan(p) ? " deelgroep" : ""}"><div class="groepkop" data-id="${p.id}" data-type="project"><span class="picoon" style="color:${ovKleur(p.overzicht)}">${pIcoon(p)}</span><h2>${ouderVan(p) ? `<small class="hint">${esc(ouderVan(p).titel)} › </small>` : ""}${esc(p.titel)}${isLang(p) ? ` <small class="hint">♾️</small>` : ""}</h2><span class="tel">${lijst.filter(t => t.project === p.id).length}</span>${p.status === "klaar" ? "" : `<button type="button" class="knop klein gtoevoeg" data-taakin="${p.id}" title="Nieuwe taak in „${esc(p.titel)}”">＋ Taak</button>`}</div>
+      <div class="lijst">${lijst.filter(t => t.project === p.id).map(t => itemRij(t, { toonProject: false })).join("") || (deelprojecten(p.id).length ? "" : `<div class="hint">Nog geen ${f.status === "open" ? "open " : ""}taken</div>`)}</div></div>`).join("")
       + (losse.length ? `<div class="groep"><div class="groepkop"><span>○</span><h2>Losse taken</h2><span class="tel">${losse.length}</span></div><div class="lijst">${losse.map(t => itemRij(t)).join("")}</div></div>` : "");
   } else if (f.groep === "kwadrant") {
     inhoud = Object.keys(KWADRANTEN).map(q => { const l = lijst.filter(t => kwadrant(t) === q); return l.length ? `<div class="groep"><div class="groepkop"><h2 style="color:${qKleur(q)}">${KWADRANTEN[q].naam}</h2><span class="tel">${KWADRANTEN[q].sub} · ${l.length}</span></div><div class="lijst">${l.map(t => itemRij(t)).join("")}</div></div>` : ""; }).join("");
@@ -4266,6 +4268,12 @@ function kiesBestand(accept) {
 // ---------- event-delegatie in hoofdvenster ----------
 async function hoofdKlik(e) {
   if (e.target.closest(".bspagina")) return;            // boodschappen: eigen afhandeling (boodschappen.js)
+  const ti = e.target.closest("[data-taakin]");
+  if (ti) {                                             // Taken per project: direct een taak in dit (deel)project toevoegen
+    const p = project(ti.dataset.taakin);
+    if (p) openEditor(null, { project: p.id, overzicht: p.overzicht, urgent: !!p.urgent, belangrijk: p.belangrijk ?? true });
+    return;
+  }
   const wk = e.target.closest("[data-wketen],[data-wsoort]");
   if (wk) {                                             // winkel bij een locatie: welke supermarkten en soorten winkels er zitten
     const l = locatie(wk.closest("[data-loc]")?.dataset.loc); if (!l) return;
