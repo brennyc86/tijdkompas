@@ -788,6 +788,7 @@ function aiNieuw(t, m) {
 /** Agenten die al langer dan hun normale reactietijd niet reageren op iets dat op hen wacht (nieuwe taak, jouw antwoord,
  *  teruggestuurd) — dan is er misschien iets vastgelopen. [{ aid, naam, sinds, titel, minuten }] */
 function aiStiltes() {
+  if (!aiVerwerk.eenKeer) return [];
   const uit = [], nu = Date.now(), gezien = d().aiStilGezien || {};
   for (const t of alleAgenten()) {
     const items = [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && aiAgent(x) === t.aid && !(x.type === "taak" && wachtNogOp(x).length));
@@ -805,7 +806,7 @@ function aiStiltes() {
     }
     if (!oudste || laatst > oudste.sinds) continue;
     const min = Math.round((nu - oudste.sinds) / 60000);
-    if (min >= (t.reactie || 30) && gezien[t.aid] !== oudste.sinds) uit.push({ aid: t.aid, naam: t.naam, ...oudste, minuten: min });
+    if (min >= (t.reactie || 5) && gezien[t.aid] !== oudste.sinds) uit.push({ aid: t.aid, naam: t.naam, ...oudste, minuten: min });
   }
   return uit;
 }
@@ -866,6 +867,7 @@ async function aiVerwerk() {
       }
     }
     if (iets) { bewaar(); render(); }
+    if (!aiVerwerk.eenKeer) { aiVerwerk.eenKeer = true; if (!iets && huidige() === "vandaag") render(); }
   } finally { aiBezig = false; }
 }
 setInterval(() => aiVerwerk().catch(() => {}), 30000);
@@ -2054,7 +2056,7 @@ function aiToegangBlok() {
   const rij = (t) => { const st = aiStand.get(t.id) || {}, n = vanAgent(t.aid), bo = n.filter(x => aiStatus(x) === "beoordelen").length;
     return `<div class="paneel feedrij" data-aitoegang="${esc(t.id)}">
       <label class="veld">Naam van de agent <small class="hint">(bijv. Claude, ChatGPT, Copilot — zo kies je hem bij een taak)</small><input type="text" data-aiveld="naam" value="${esc(t.naam)}" maxlength="100"></label>
-      <label class="veld">Reageert normaal binnen <small class="hint">(minuten; reageert de agent langer niet op een nieuwe taak of jouw antwoord, dan zie je dat bovenaan Vandaag — misschien is hij vastgelopen)</small><input type="number" min="5" max="1440" step="5" data-aiveld="reactie" value="${t.reactie || 30}" style="max-width:110px"></label>
+      <label class="veld">Reageert normaal binnen <small class="hint">(minuten; reageert de agent langer niet op een nieuwe taak of jouw antwoord, dan zie je dat bovenaan Vandaag — misschien is hij vastgelopen)</small><input type="number" min="2" max="1440" step="1" data-aiveld="reactie" value="${t.reactie || 5}" style="max-width:110px"></label>
       <div class="feedurl"><input type="text" readonly value="${esc(aiUrl(t.id))}" aria-label="AI-link" data-aiurl>
         <button type="button" class="knop klein" data-actie="aiKopieLink">📋 Link</button>
         <button type="button" class="knop klein prim" data-actie="aiKopieOpdracht" title="Link plus uitleg, om in een chat met je AI te plakken">📋 Opdracht voor je AI</button></div>
@@ -4939,7 +4941,7 @@ function hoofdWijzig(e) {
       const v = e.target.value.trim();
       if (v && !/^https:\/\/[^\s<>"']{3,490}$/.test(v)) { toast("Een webhook-adres begint met https://"); return; }
       t.sein = v;
-    } else if (e.target.dataset.aiveld === "reactie") t.reactie = Math.max(5, Math.min(1440, Math.round(+e.target.value) || 30));
+    } else if (e.target.dataset.aiveld === "reactie") t.reactie = Math.max(2, Math.min(1440, Math.round(+e.target.value) || 5));
     else t.naam = e.target.value.trim().slice(0, 100) || "AI";
     bewaar(); aiBijwerken().then(render).catch(() => {}); return;
   }
