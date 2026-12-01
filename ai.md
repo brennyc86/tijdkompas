@@ -104,3 +104,17 @@ Werkt met o.a. ntfy.sh, n8n, Make, Zapier, Slack, Teams en Discord. Het seintje 
 - `403` / `error code: 1010` — stuur een eigen `User-Agent` mee.
 - Je melding staat nog in `wachtend` — normaal: hij wordt verwerkt zodra de eigenaar Tijdkompas opent.
 - `404 Onbekende of ingetrokken AI-link` — de eigenaar heeft een nieuwe link gemaakt; vraag hem om de nieuwe.
+
+## 6. Later: MCP (Model Context Protocol) — voorbereiding
+
+MCP is een standaard waarmee AI-assistenten (o.a. ChatGPT, Claude) functies van externe apps kunnen gebruiken. De agentlink
+past daar al goed bij, zonder dat de taakverwerking afhangt van één AI-aanbieder:
+
+| MCP-functie (tool) | bestaat al als | doet |
+|---|---|---|
+| `taken_lezen` | `GET /ai/<sleutel>` | taken, aandacht en gesprekken ophalen |
+| `melding` | `POST /ai/<sleutel>` (en intern `meldingOpslaan`) | status, tekst, deeltaken, vraag, bericht, nieuw, wacht |
+
+Een MCP-server wordt dan een dun laagje in hetzelfde doorgeefluik (bijv. `/ai/<sleutel>/mcp`, Streamable HTTP), dat deze twee
+functies aanbiedt en precies dezelfde controles gebruikt. De automatische OpenAI-koppeling gebruikt nu al exact deze `melding`-functie
+(function calling), dus de spelregels blijven overal gelijk. Nog niet gebouwd.

@@ -64,6 +64,7 @@ De geheime link gaat nooit mee in het seintje.</p>
   <tr><td><b>Agent Zero, OpenClaw</b> en andere zelf gehoste agents</td><td class="ja">ja</td><td class="ja">ja (via curl/HTTP)</td><td class="ja">ja, seintje naar hun webhook</td><td>zelfstandig werk op je eigen computer of server</td></tr>
   <tr><td><b>ChatGPT</b> (chatgpt.com)</td><td class="half">meestal, als hij webadressen mag openen</td><td class="half">niet in een gewone chat; wel met een eigen GPT met een <i>Action</i></td><td class="nee">nee</td><td>teksten en advies; jij plakt het resultaat terug</td></tr>
   <tr><td><b>Gemini</b> (gemini.google.com)</td><td class="half">soms</td><td class="nee">niet in een gewone chat</td><td class="half">nee — wel met <a href="#gemini-automatisch">Gemini automatisch</a></td><td>teksten en advies</td></tr>
+  <tr><td><b>OpenAI automatisch</b> (via het doorgeefluik)</td><td class="ja">ja</td><td class="ja">ja (function calling)</td><td class="ja">ja, met je eigen sleutel (betaald), max. 30 per dag</td><td>teksten, plannen, opknippen, vragen</td></tr>
   <tr><td><b>Gemini automatisch</b> (via het doorgeefluik)</td><td class="ja">ja</td><td class="ja">ja</td><td class="ja">ja, gratis met je eigen sleutel, max. 30 per dag</td><td>teksten, plannen, advies, opknippen</td></tr>
   <tr><td><b>Microsoft Copilot</b></td><td class="half">soms</td><td class="half">niet in een gewone chat; wel met een agent in Copilot Studio</td><td class="half">via Copilot Studio of Power Automate</td><td>werk binnen Microsoft 365</td></tr>
 </table>
@@ -97,6 +98,16 @@ Gemini knipt groot werk dan eerst op, stelt vragen als iets onduidelijk is, en z
 <p class="tip">Grenzen: hij antwoordt alleen als er iets voor hem is, niet twee keer op hetzelfde, en hooguit 30 keer per dag. Is het gratis tegoed even op, dan zie je dat bovenaan Vandaag en gaat hij later vanzelf verder.
 Let op: bij het gratis tegoed mag Google wat je naar Gemini stuurt gebruiken om zijn producten te verbeteren. Geef Gemini dus geen vertrouwelijke taken.</p>
 <p>Het doorgeefluik kan ook OpenAI of OpenRouter aanroepen (<code>ai=openai</code> of <code>ai=openrouter</code> in het seintje-adres, met je eigen sleutel); die kosten meestal wel geld. Een ander model kies je met <code>&amp;model=…</code>.</p>
+
+<h3 id="openai-automatisch">OpenAI / ChatGPT (automatisch)</h3>
+<p>Net als Gemini kan het doorgeefluik ook OpenAI zelf aanroepen. OpenAI gebruikt daarbij <i>function calling</i>: het model voert de acties zelf uit (bezig melden, deeltaken, vragen stellen, nieuwe taken, ter beoordeling zetten), en het doorgeefluik controleert elke actie voordat die in Tijdkompas komt. Per seintje maximaal 5 rondes en 12 acties.</p>
+<ol>
+  <li><b>Sleutel:</b> maak een API-sleutel op <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">platform.openai.com/api-keys</a>. Let op: OpenAI rekent per gebruik; er is geen gratis tegoed. Zet in je OpenAI-account een maandlimiet als je het zeker wilt weten.</li>
+  <li><b>Agent maken:</b> maak in Tijdkompas een agent, bijvoorbeeld <i>ChatGPT</i>.</li>
+  <li><b>Sleutel plakken:</b> plak hem bij die agent in het vak onder <b>⚡ Of: laat … automatisch antwoorden</b> en klik op <b>OpenAI automatisch</b>.</li>
+  <li>Klik op <b>▶ Nu proberen</b> nadat je hem een kleine taak hebt gegeven.</li>
+</ol>
+<p class="tip">Beheerder van Tijdkompas: wil je één centrale OpenAI-sleutel voor iedereen gebruiken (iedereen zonder eigen sleutel rekent dan op jouw kosten), zet dan in Cloudflare bij <i>tijdkompas-agenda</i> → Settings → Variables and Secrets: secret <code>OPENAI_API_KEY</code> en variabele <code>OPENAI_VOOR_IEDEREEN</code> = <code>ja</code>. Een ander model kies je met variabele <code>OPENAI_MODEL</code> (standaard <code>gpt-4.1-mini</code>).</p>
 
 <h3>Microsoft Copilot</h3>
 <p>In een gewone Copilot-chat werkt het zoals bij ChatGPT. Met <b>Copilot Studio</b> of <b>Power Automate</b> kun je een agent maken die een HTTP-aanroep doet: GET om te lezen, POST om te melden. Vul de trigger-URL van die flow in als seintje.</p>

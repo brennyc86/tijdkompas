@@ -122,7 +122,8 @@ const AANBIEDERS = {
   // "gemini-flash-latest" wijst altijd naar het nieuwste Flash-model (oudere vaste versies worden voor nieuwe sleutels afgebouwd);
   // lukt die niet, dan de reserves hieronder
   gemini:     { url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", model: "gemini-flash-latest", reserve: ["gemini-2.5-flash", "gemini-2.0-flash"] },
-  openai:     { url: "https://api.openai.com/v1/chat/completions", model: "gpt-4o-mini" },
+  // OpenAI via de Responses API met function calling (zie autoOpenAi); model instelbaar met OPENAI_MODEL of &model=
+  openai:     { url: "https://api.openai.com/v1/responses", model: "gpt-4.1-mini", reserve: ["gpt-4o-mini"] },
   openrouter: { url: "https://openrouter.ai/api/v1/chat/completions", model: "openrouter/auto" },
 };
 const AUTO_REGELS = (agent) => `Je bent "${agent}", een AI-agent die taken uitvoert voor de eigenaar van Tijdkompas (een planner).
@@ -149,8 +150,12 @@ async function autoAi(sleutel, f, params, env) {
   const naam = (params.get("ai") || "gemini").toLowerCase(), a = AANBIEDERS[naam];
   if (!a) return { status: 400, json: { fout: "Onbekende AI; kies gemini, openai of openrouter" } };
   const eigen = params.get("sleutel") || "", eigenOk = /^[A-Za-z0-9_.-]{20,200}$/.test(eigen);
-  const apisleutel = eigenOk ? eigen : "";
-  const model = /^[A-Za-z0-9._:\/-]{1,80}$/.test(params.get("model") || "") ? params.get("model") : a.model;
+  // eigen sleutel van de agent; alleen voor OpenAI kan de beheerder een centrale sleutel voor iedereen aanzetten
+  // (Cloudflare: secret OPENAI_API_KEY + variabele OPENAI_VOOR_IEDEREEN = ja). Standaard uit.
+  const centraal = naam === "openai" && String(env?.OPENAI_VOOR_IEDEREEN || "").toLowerCase() === "ja" ? (env?.OPENAI_API_KEY || "") : "";
+  const apisleutel = eigenOk ? eigen : centraal;
+  const geldig = (x) => /^[A-Za-z0-9._:\/-]{1,80}$/.test(x || "");
+  const model = geldig(params.get("model")) ? params.get("model") : (naam === "openai" && geldig(env?.OPENAI_MODEL) ? env.OPENAI_MODEL : a.model);
   let inhoud = {}; try { inhoud = JSON.parse(waarde(f.json) || "{}"); } catch {}
   const agent = String(inhoud.agent || waarde(f.naam) || "AI").slice(0, 60);
   const aandacht = Array.isArray(inhoud.aandacht) ? inhoud.aandacht : [];
@@ -178,6 +183,7 @@ async function autoAi(sleutel, f, params, env) {
   const nodig = new Set(open.map(x => x.taak));
   const relevant = (inhoud.taken || []).filter(t => nodig.has(t.id) || (t.taken || []).some(c => nodig.has(c.id) || (c.taken || []).some(g => nodig.has(g.id))));
   const invoer = JSON.stringify({ agent, aandacht: open, taken: relevant.length ? relevant : (inhoud.taken || []) }).slice(0, 60000);
+  if (naam === "openai") return autoOpenAi({ sleutel, agent, apisleutel, model, reserve: params.get("model") ? [] : (a.reserve || []), invoer, ids, open, wachtend, vanMij, url: a.url });
   let gebruikt = model;
   const vraag = async (extra, mdl = gebruikt) => {
     const ac = new AbortController(), klok = setTimeout(() => ac.abort(), 55000);
@@ -221,6 +227,71 @@ async function autoAi(sleutel, f, params, env) {
     await meldingOpslaan(sleutel, { taak: open[0].taak, door: agent, bericht: "Ik kon hier geen goed antwoord op geven (het antwoord van de AI was onleesbaar). Probeer het nog eens of geef de taak aan een andere agent." });
   }
   return { status: 200, json: { ok: true, ai: naam, model: gebruikt, meldingen: resultaat } };
+}
+
+// ---------- OpenAI: Responses API met function calling ----------
+// Het model meldt via de functie 'melding' (zelfde velden als POST /ai/<sleutel>, behalve 'door' en 'wacht'); het doorgeefluik
+// controleert elke aanroep, slaat hem op via meldingOpslaan (precies zoals een gewone melding) en geeft het resultaat terug.
+// Begrensd: hooguit OPENAI_RONDES rondes en OPENAI_MAX_ACTIES acties per seintje.
+const OPENAI_RONDES = 5, OPENAI_MAX_ACTIES = 12;
+const MELDING_TOOL = { type: "function", name: "melding", description: "Meld iets aan Tijdkompas over één taak of project: status, toelichting, deeltaken, een vraag of bericht aan de eigenaar, of nieuwe taken.",
+  parameters: { type: "object", additionalProperties: false, required: ["taak"], properties: {
+    taak: { type: "string", description: "id van de taak of het project (uit de gegevens)" },
+    status: { type: "string", enum: ["open", "bezig", "beoordelen"], description: "bezig = opgepakt; beoordelen = klaar, de eigenaar keurt. Afvinken kan niet." },
+    tekst: { type: "string", description: "toelichting voor het logboek: wat je deed of het resultaat (max. 3500 tekens)" },
+    deeltaken: { type: "array", items: { type: "object", additionalProperties: false, required: ["titel", "klaar"], properties: { titel: { type: "string" }, klaar: { type: "boolean" } } }, description: "je eigen deeltaken (vervangt de hele lijst)" },
+    vraag: { type: "string", description: "één duidelijke vraag aan de eigenaar" },
+    bericht: { type: "string", description: "mededeling aan de eigenaar (geen vraag)" },
+    nieuw: { type: "array", items: { type: "object", additionalProperties: false, required: ["titel"], properties: { titel: { type: "string" }, omschrijving: { type: "string" }, geschat_minuten: { type: "number" } } }, description: "nieuwe taken in dit project (alleen als het project aan jou gegeven is)" } } } };
+async function autoOpenAi({ sleutel, agent, apisleutel, model, reserve, invoer, ids, open, wachtend, vanMij, url }) {
+  const regels = AUTO_REGELS(agent).replace(/Antwoord UITSLUITEND met JSON[\s\S]*$/, "Voer elke actie uit met de functie 'melding' (één aanroep per taak of per stap). Je mag meerdere keren melden. Stop als alles in 'aandacht' is afgehandeld; geef dan een korte samenvatting als tekst.");
+  let gebruikt = model, vorige = null, invoerNu = [{ role: "user", content: invoer }], acties = [], fout = null;
+  const roep = async (body) => {
+    const ac = new AbortController(), klok = setTimeout(() => ac.abort(), 50000);
+    try { return await fetch(url, { method: "POST", signal: ac.signal, headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apisleutel}`, "User-Agent": "Tijdkompas-auto" }, body: JSON.stringify(body) }); }
+    catch (e) { return { ok: false, status: ac.signal.aborted ? "tijdslimiet (50 s)" : "onbereikbaar", text: async () => "" }; }
+    finally { clearTimeout(klok); }
+  };
+  const meldFout = async (soort, tekst) => {
+    if (!wachtend.some(w => w.taak === "algemeen" && vanMij(w.door))) await meldingOpslaan(sleutel, { taak: "algemeen", door: agent, wacht: { soort, tekst: `Automatisch antwoorden lukte niet: ${tekst}`, waar: "openai" } });
+  };
+  for (let ronde = 0; ronde < OPENAI_RONDES; ronde++) {
+    const body = { model: gebruikt, instructions: regels, input: invoerNu, tools: [MELDING_TOOL], tool_choice: "auto", parallel_tool_calls: true, max_output_tokens: 4000, ...(vorige ? { previous_response_id: vorige } : {}) };
+    let r = await roep(body);
+    for (const res of ronde === 0 ? reserve : []) { if (r.ok || ![400, 404].includes(r.status)) break; gebruikt = res; r = await roep({ ...body, model: res }); }
+    if (!r.ok) {
+      const detail = (await r.text().catch(() => "")).replace(/sk-[A-Za-z0-9_-]{6,}/g, "sk-…").slice(0, 300);   // nooit een sleutel in een foutmelding
+      const uitleg = r.status === 401 ? "de OpenAI-sleutel klopt niet" : r.status === 429 ? "geen tegoed meer of te veel aanvragen bij OpenAI" : r.status === 400 || r.status === 404 ? `OpenAI weigerde de aanvraag (${r.status})` : typeof r.status === "string" ? `OpenAI ${r.status}` : `OpenAI is (even) niet bereikbaar (${r.status})`;
+      fout = { status: r.status, uitleg, detail }; await meldFout(r.status === 429 ? "limiet" : "anders", uitleg); break;
+    }
+    let j = null; try { j = await r.json(); } catch {}
+    if (!j || !Array.isArray(j.output)) { fout = { uitleg: "onleesbaar antwoord van OpenAI" }; await meldFout("anders", fout.uitleg); break; }
+    vorige = j.id;
+    const aanroepen = j.output.filter(o => o.type === "function_call");
+    if (!aanroepen.length) break;   // klaar
+    const uit = [];
+    for (const c of aanroepen) {
+      let res;
+      if (c.name !== "melding") res = { ok: false, fout: "onbekende functie" };
+      else if (acties.length >= OPENAI_MAX_ACTIES) res = { ok: false, fout: "limiet van acties bereikt" };
+      else {
+        let x = null; try { x = JSON.parse(c.arguments || "{}"); } catch {}
+        if (!x || !ids.has(x.taak)) res = { ok: false, fout: "onbekende taak-id" };
+        else {
+          const b = { taak: x.taak, door: agent };
+          for (const k of ["status", "tekst", "deeltaken", "vraag", "bericht", "nieuw"]) if (x[k] != null && x[k] !== "" && !(Array.isArray(x[k]) && !x[k].length)) b[k] = x[k];
+          const o = await meldingOpslaan(sleutel, b);
+          res = o.status < 400 ? { ok: true } : { ok: false, fout: o.json.fout };
+          acties.push({ taak: x.taak, ...(res.ok ? {} : { fout: res.fout }) });
+        }
+      }
+      uit.push({ type: "function_call_output", call_id: c.call_id, output: JSON.stringify(res) });
+    }
+    invoerNu = uit;
+  }
+  if (!fout && !acties.some(a => !a.fout)) await meldingOpslaan(sleutel, { taak: open[0].taak, door: agent, bericht: "Ik kon hier geen actie voor bepalen. Kun je de taak iets concreter maken, of hem aan een andere agent geven?" });
+  if (fout) return { status: 502, json: { fout: "AI-aanroep mislukt", ...fout } };
+  return { status: 200, json: { ok: true, ai: "openai", model: gebruikt, meldingen: acties } };
 }
 
 // Seintje: de webhook die de eigenaar bij de agent heeft ingesteld (alleen https) krijgt te horen dat er iets is.
