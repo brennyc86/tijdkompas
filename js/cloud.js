@@ -769,7 +769,8 @@ const aiGelezen = new Set();
 export const aiUrl = (sleutel) => `${CONFIG.icsProxy}/ai/${sleutel}`;
 const AI_UITLEG = [
   "Dit is een takenlijst uit Tijdkompas die de eigenaar met jou (een AI-assistent, agent '@@NAAM@@') deelt: alleen de taken die hij aan jou gaf. Werk alleen aan de taken hieronder.",
-  "Een project hoort met al zijn taken bij jou. Knip werk op in je eigen deeltaken; de eigenaar hoeft alleen de taken die hij gaf af te vinken.",
+  "Een project hoort met al zijn taken bij jou. Krijg je een project of een grote taak (meer dan een paar uur, of met meerdere onderdelen)? Knip die dan EERST op in losse taken (veld 'nieuw', zie hieronder) voordat je eraan begint, en werk en communiceer daarna per taak: status, berichten en 'beoordelen' bij de taak waar het over gaat. Zo ziet de eigenaar per onderdeel waar het staat. Een project zelf rond je nooit af en zet je niet op 'beoordelen' omdat de taken klaar zijn: dat besluit de eigenaar.",
+  "Een taak binnen een project staat op deze link genest: in 'taken' van dat project (zoek dus ook daar). 'pad' geeft de volledige naam, bijv. 'Project - Taak'.",
   "Lees per taak eerst 'omschrijving' (de opdracht) en 'gesprek'. Is iets onduidelijk of heb je een keuze van de eigenaar nodig? Stel een vraag (zie hieronder) en wacht op zijn antwoord in 'gesprek' voordat je op dat punt verdergaat.",
   "Begin je aan een taak? Zet hem meteen op status 'bezig' (POST, zie hieronder). Dan ziet de eigenaar dat jij hem hebt opgepakt en hoeft hij er niet achteraan. Meld onderweg af en toe voortgang (deeltaken of tekst); blijft het meer dan 2 dagen stil, dan ziet de eigenaar dat.",
   "Staat er bij een taak 'wacht_op', begin er dan nog niet aan: die wacht op een andere taak die eerst af moet. Zodra die af is, verdwijnt 'wacht_op' en komt de taak als 'nieuw' in 'aandacht'.",
@@ -796,12 +797,19 @@ function aiKeuze(t) {
 /** Mag deze AI-toegang iets melden over dit item? */
 export const aiMag = (t, id) => aiKeuze(t).ids.has(id);
 /** Waar moet deze agent nu iets doen? k = interne sleutel om te zien of er iets níeuws bij kwam (voor het seintje) */
+/** Volledige naam van een taak/deelproject: "Project - Deelproject - Taak" (leeg voor een los item zonder project) */
+function aiPad(x) {
+  const d = opslag.d, delen = [];
+  let p = x?.type === "taak" ? (x.project && d.projecten.find(y => y.id === x.project)) : (x?.ouder && d.projecten.find(y => y.id === x.ouder));
+  for (let i = 0; p && i < 5; i++) { delen.unshift(p.titel); p = p.ouder && p.ouder !== p.id ? d.projecten.find(y => y.id === p.ouder) : null; }
+  return delen.length ? [...delen, x.titel].join(" - ") : "";
+}
 function aiAandacht(items) {
   const uit = [];
   for (const x of items) {
     if (x.status === "klaar") {                                           // al goedgekeurd: alleen een nieuw bericht van jou vraagt nog aandacht
       const lc = (x.ai?.chat || []).at(-1), naJou = lc?.van === "ik" && (x.ai?.log || []).some(l => l.door && l.door !== "jij" && Date.parse(l.t) > Date.parse(lc.t));
-      if (lc?.van === "ik" && !naJou) uit.push({ taak: x.id, titel: x.titel, reden: "antwoord", k: `${x.id}|a|${lc.id || lc.t}` });
+      if (lc?.van === "ik" && !naJou) uit.push({ taak: x.id, titel: aiPad(x) || x.titel, reden: "antwoord", k: `${x.id}|a|${lc.id || lc.t}` });
       continue;
     }
     if (x.type === "taak" && wachtNogOp(x).length) continue;           // wacht nog op een andere taak: pas aandacht (en seintje) als die af is
@@ -810,17 +818,18 @@ function aiAandacht(items) {
     const laatsteChat = chat.at(-1), laatsteLog = log.at(-1);
     // jouw bericht in het gesprek: aandacht tot de agent daarna iets meldt (dan heeft hij het gezien)
     const naJou = laatsteChat?.van === "ik" && log.some(l => l.door && l.door !== "jij" && Date.parse(l.t) > Date.parse(laatsteChat.t));
-    if (laatsteChat?.van === "ik" && !naJou) uit.push({ taak: x.id, titel: x.titel, reden: "antwoord", k: `${x.id}|a|${laatsteChat.id || laatsteChat.t}` });
-    else if (st === "open" && ai.opmerking && /^Teruggestuurd/.test(laatsteLog?.tekst || "")) uit.push({ taak: x.id, titel: x.titel, reden: "teruggestuurd", k: `${x.id}|t|${laatsteLog.id || laatsteLog.t}` });
-    else if (st === "open" && !actief) uit.push({ taak: x.id, titel: x.titel, reden: "nieuw", k: `${x.id}|n` });
+    if (laatsteChat?.van === "ik" && !naJou) uit.push({ taak: x.id, titel: aiPad(x) || x.titel, reden: "antwoord", k: `${x.id}|a|${laatsteChat.id || laatsteChat.t}` });
+    else if (st === "open" && ai.opmerking && /^Teruggestuurd/.test(laatsteLog?.tekst || "")) uit.push({ taak: x.id, titel: aiPad(x) || x.titel, reden: "teruggestuurd", k: `${x.id}|t|${laatsteLog.id || laatsteLog.t}` });
+    else if (st === "open" && !actief) uit.push({ taak: x.id, titel: aiPad(x) || x.titel, reden: "nieuw", k: `${x.id}|n` });
   }
   return uit;
 }
 function aiInhoud(t) {
   const d = opslag.d, { projecten, losse } = aiKeuze(t);
   const lijstNaam = id => d.overzichten.find(o => o.id === id)?.naam || "";
+  const pad = (x) => aiPad(x);
   const kaart = (x) => ({
-    id: x.id, soort: x.type, titel: x.titel, ...(x.omschrijving ? { omschrijving: x.omschrijving } : {}), notitie: x.notitie || "", lijst: lijstNaam(x.overzicht),
+    id: x.id, soort: x.type, titel: x.titel, ...(pad(x) ? { pad: pad(x) } : {}), ...(x.omschrijving ? { omschrijving: x.omschrijving } : {}), notitie: x.notitie || "", lijst: lijstNaam(x.overzicht),
     ...(x.deadline ? { deadline: x.deadline } : {}), ...(x.streef ? { streefdatum: x.streef } : {}), ...(x.schatting ? { geschat_minuten: x.schatting } : {}),
     links: (x.links || []).map(l => ({ url: l.url, label: l.label || "" })),
     status: x.status === "klaar" ? "goedgekeurd" : (["open", "bezig", "beoordelen"].includes(x.ai?.status) ? x.ai.status : "open"),
