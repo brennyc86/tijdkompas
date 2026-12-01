@@ -689,17 +689,18 @@ function vandaag() {
 /** Op Vandaag: waar je agenten nu aan werken en wat klaarstaat om opgepakt te worden. Wat nog op een andere taak wacht,
  *  komt pas als die af is; vragen en "ter beoordeling" staan al bovenaan (aiBeoordelenBlok). */
 function aiWerkBlok() {
-  const alle = [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && isAi(x) && zichtbaar(x) && !aiActie(x)
-    && !(x.type === "taak" && wachtNogOp(x).length));
+  // uit álle lijsten (ook die je bovenaan hebt uitgezet of van je gekoppelde account): wat niet in beeld is, licht
+  const alle = [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && isAi(x) && !aiActie(x)
+    && !(x.type === "taak" && wachtNogOp(x).length)).sort((a, b) => !zichtbaar(a) - !zichtbaar(b));
   const bezig = alle.filter(x => aiStatus(x) === "bezig"), klaar = alle.filter(x => aiStatus(x) !== "bezig");
   if (!alle.length) return "";
-  const rij = (x) => x.type === "taak" ? itemRij(x) : projectRij(x);
+  const rij = (x) => { const h = x.type === "taak" ? itemRij(x) : projectRij(x); return zichtbaar(x) ? h : h.replace('class="item', 'class="item buitenfilter'); };
   return `<h3>🤖 Je AI-agenten</h3>
     ${bezig.length ? `<div class="hint" style="margin:-2px 0 6px">Mee bezig</div><div class="lijst">${bezig.map(rij).join("")}</div>` : ""}
     ${klaar.length ? `<div class="hint" style="margin:${bezig.length ? 10 : -2}px 0 6px">Klaar om opgepakt te worden</div><div class="lijst">${klaar.map(rij).join("")}</div>` : ""}`;
 }
 function aiBeoordelenBlok() {
-  const vragen = [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && isAi(x) && aiVraagOpen(x) && zichtbaar(x));
+  const vragen = [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && isAi(x) && aiVraagOpen(x));   // uit alle lijsten: een agent die wacht, wil je zien
   return aiVragenBlok(vragen) + aiKlaarBlok();
 }
 function aiVragenBlok(lijst) {
@@ -711,7 +712,7 @@ function aiVragenBlok(lijst) {
         <div class="aiinvoer"><textarea data-aiantwoord="${x.id}" rows="2" placeholder="Je antwoord…"></textarea><button type="button" class="knop klein prim" data-aiantwoordstuur="${x.id}" data-aitype="${x.type}">Antwoorden</button></div></div></div>`; }).join("")}</div>`;
 }
 function aiKlaarBlok() {
-  const lijst = [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && isAi(x) && aiStatus(x) === "beoordelen" && zichtbaar(x));
+  const lijst = [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && isAi(x) && aiStatus(x) === "beoordelen");
   if (!lijst.length) return "";
   return `<div class="paneel aibeoordeel"><h3 style="margin-top:0">🤖 Ter beoordeling <small class="hint">${lijst.length === 1 ? "een agent is klaar met één taak" : `je agenten zijn klaar met ${lijst.length} taken`}</small></h3>
     ${lijst.map(x => { const laatste = (x.ai?.log || []).at(-1);

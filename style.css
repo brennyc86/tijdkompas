@@ -447,6 +447,8 @@ dialog #toast{position:fixed}
 .petknop{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--accent2);background:var(--kaart);color:var(--tekst);border-radius:999px;padding:4px 12px;cursor:pointer;flex:none;font-weight:600}
 .petknop:hover{background:var(--kaart2)}
 .elders{opacity:.5;filter:saturate(.35)}
+.buitenfilter{opacity:.55;filter:saturate(.4)}
+.buitenfilter:hover,.buitenfilter:focus-within{opacity:.9;filter:none}
 .elders:hover,.elders:focus-within{opacity:.9;filter:none}
 .ovchip.elders,.ovmap.elders{opacity:.55}
 .petrij{display:flex;flex-direction:column;gap:10px;margin-bottom:10px}
