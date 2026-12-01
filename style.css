@@ -510,6 +510,14 @@ a.koersitem{text-decoration:none;color:inherit}
 .koppelverzoek{border-color:var(--accent)}
 /* koers: voor wie */
 .kwie{display:flex;flex-wrap:wrap;gap:4px}
+.sluitcat{display:flex;flex-direction:column;gap:6px;margin:8px 0}
+.sluitkop{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between}
+.sluitkop select{min-width:200px;flex:0 1 260px}
+.sluititems{display:flex;flex-direction:column;gap:4px;margin-top:6px;max-height:260px;overflow:auto}
+.sluititem{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:4px 0;border-top:1px solid var(--rand)}
+.sluititem span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.sluititem select{flex:0 1 220px;min-width:140px}
+@media (max-width:600px){.sluititem{flex-wrap:wrap}.sluititem span{flex-basis:100%;white-space:normal}.sluititem select{flex:1 1 100%}.sluitkop select{flex:1 1 100%}}
 .keuzeregel{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--rand);border-radius:var(--r);margin:6px 0;cursor:pointer}
 .keuzeregel select,.keuzeregel input[type=text]{flex:1;min-width:160px}
 .keuzeregel.gevaar{border-color:color-mix(in srgb,var(--rood) 50%,var(--rand))}

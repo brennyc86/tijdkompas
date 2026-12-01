@@ -1643,7 +1643,7 @@ function instRij(r) {
     ${ander ? koptekstAnder(o) : `<button type="button" class="emojiknop" data-emoji="lijst" aria-label="Icoon kiezen" title="Icoon kiezen">${esc(o.icoon)}</button>
     <input type="color" value="${esc(o.kleur)}" data-veld="kleur" aria-label="Kleur">
     <input type="text" value="${esc(o.naam)}" data-veld="naam" aria-label="Naam" style="font-weight:600">`}
-    <button class="knop klein gevaar" data-actie="ovWeg">${o.eigenaar && ik && !isIk(o.eigenaar) ? "Verlaten" : "Verwijderen"}</button>
+    <button class="knop klein gevaar" data-actie="ovWeg">${o.eigenaar && ik && !isIk(o.eigenaar) ? "Verlaten" : "🗑 Lijst sluiten…"}</button>
     <div class="lijstopties">
       <div class="segment" role="group" aria-label="Soort lijst">
         <button type="button" data-actie="modus" data-w="vast" aria-pressed="${o.modus === "vast"}">🕘 Vaste tijden</button>
@@ -2821,66 +2821,108 @@ function verhuisd(x, naar, van) {
 const LIJSTKLEUREN = ["#d8a24e", "#6fb38a", "#6f9fd8", "#c48ed8", "#d87a6f", "#5fb8b0", "#b8b05f", "#8a978e"];
 // Een lijst verwijderen: eerst kiezen wat er met de inhoud gebeurt (naar een andere lijst, naar een nieuwe lijst, of weg).
 // In de cloud gaan daarna ook alle taken en gedeelde koersafspraken van die lijst echt weg (niets blijft zweven).
+// Lijst sluiten: overzicht van alles wat erin staat; per soort (projecten, taken, agenda, koers) verhuizen of verwijderen,
+// en per item een andere keuze. Daarna gaat de lijst weg.
 function lijstVerwijderen(o) {
-  const items = [...d().taken, ...d().projecten].filter(x => x.overzicht === o.id);
+  const projecten = d().projecten.filter(p => p.overzicht === o.id);
+  const taken = d().taken.filter(t => t.overzicht === o.id);
+  const nu = new Date().toISOString();
+  const blokken = d().planning.filter(b => b.overzicht === o.id && b.soort !== "reis" && b.eind > nu).sort((a, b) => a.start.localeCompare(b.start));
+  const oudeBlokken = d().planning.filter(b => b.overzicht === o.id && !blokken.includes(b));
+  const agendaKopp = Object.entries(d().agendas || {}).filter(([, a]) => a?.lijst === o.id);
   const koersHier = d().koers.filter(k => k.doel?.soort === "lijst" && k.doel.id === o.id);
-  const gedeeldK = koersHier.filter(k => k.gedeeld), eigenK = koersHier.filter(k => !k.gedeeld);
   const tl = takenlijstVan(o.id), tlx = tl && d().takenlijsten[tl], anderen = andereLeden(o).length;
   const doelen = d().overzichten.filter(x => x !== o && !x.slot && !(ingelogd() && gelinkteInfo(x)));
   const tlTekst = tlx ? `<p class="hint">De takenlijst „${esc(tlx.naam)}” in ${tlx.accountSoort === "ms" ? "Microsoft To Do" : "Google Taken"} blijft bestaan; hij wordt alleen losgekoppeld.</p>` : "";
-  const deelTekst = anderen ? `<p class="hint">⚠️ Deze lijst is gedeeld: ook ${anderen === 1 ? "het andere lid ziet" : `de ${anderen} andere leden zien`} hem en de taken erin daarna niet meer.</p>` : "";
-  const wegHalen = (naar) => {
+  const deelTekst = anderen ? `<p class="hint">⚠️ Deze lijst is gedeeld: ook ${anderen === 1 ? "het andere lid ziet" : `de ${anderen} andere leden zien`} hem en wat je verwijdert daarna niet meer.</p>` : "";
+
+  const sluitLijst = () => {
     if (tl) koppelTakenlijst(tl, "");          // eerst loskoppelen, zodat de taken in Google/Microsoft blijven staan
-    if (naar) {
-      for (const x of items) { x.overzicht = naar.id; delete x.ext; }
-      for (const b of d().planning) if (b.overzicht === o.id) b.overzicht = naar.id;
-      for (const k of koersHier) { k.doel = { soort: "lijst", id: naar.id }; if (k.gedeeld && naar.opslag) k.gedeeld = false; }
-    } else {
-      d().taken = d().taken.filter(t => t.overzicht !== o.id); d().projecten = d().projecten.filter(p => p.overzicht !== o.id);
-      d().planning = d().planning.filter(b => b.overzicht !== o.id);
-      d().koers = d().koers.filter(k => !gedeeldK.includes(k));      // afspraken van de groep gaan mee weg
-      for (const k of eigenK) k.doel = o.map ? { soort: "map", id: o.map } : { soort: "", id: "" };   // je eigen afspraken blijven
-    }
     lijstWeg(o.id);
     d().overzichten = d().overzichten.filter(x => x !== o);
     if (actief) { actief = actief.filter(x => x !== o.id); voorkeur.zet("actief", actief.length ? actief : null); if (!actief.length) actief = null; }
-    bewaar();
-    toast(naar ? `Lijst „${o.naam}” verwijderd — de inhoud staat nu in „${naar.naam}”` : `Lijst „${o.naam}” en alles erin verwijderd`);
     if (instOpen && instOpen === o.id) dlg3.close();
   };
-  if (!items.length && !koersHier.length) {
-    if (confirm(`Lijst „${o.naam}” verwijderen? Hij is leeg.${tlx ? `\nDe takenlijst „${tlx.naam}” blijft gewoon bestaan; hij wordt alleen losgekoppeld.` : ""}${anderen ? "\nDe andere leden zien hem daarna ook niet meer." : ""}`)) wegHalen(null);
+  if (!projecten.length && !taken.length && !blokken.length && !oudeBlokken.length && !koersHier.length && !agendaKopp.length) {
+    if (confirm(`Lijst „${o.naam}” sluiten? Hij is leeg.${tlx ? `\nDe takenlijst „${tlx.naam}” blijft gewoon bestaan; hij wordt alleen losgekoppeld.` : ""}${anderen ? "\nDe andere leden zien hem daarna ook niet meer." : ""}`)) {
+      sluitLijst(); bewaar(); toast(`Lijst „${o.naam}” gesloten`);
+    }
     return;
   }
-  const inhoud = [items.length ? `${items.length} ${items.length === 1 ? "taak/project" : "taken en projecten"}` : "", koersHier.length ? `${koersHier.length} ${koersHier.length === 1 ? "koersafspraak" : "koersafspraken"}` : ""].filter(Boolean).join(" en ");
-  dlg2.innerHTML = `<form method="dialog" id="wegForm"><div class="dkop"><h2>🗑 Lijst „${esc(o.naam)}” verwijderen</h2><button type="button" class="sluit" data-sluit aria-label="Sluiten">×</button></div>
+  const standaardDoel = doelen.find(x => inFocus(x.id)) || doelen[0];
+  const opties = (gekozen, extra = "") => `${extra}${doelen.map(x => `<option value="naar:${esc(x.id)}" ${gekozen === "naar:" + x.id ? "selected" : ""}>→ ${esc(x.icoon)} ${esc(x.naam)}</option>`).join("")}
+    <option value="nieuw" ${gekozen === "nieuw" ? "selected" : ""}>→ nieuwe lijst (naam hierboven)</option><option value="weg" ${gekozen === "weg" ? "selected" : ""}>🗑 verwijderen</option>`;
+  const basis = standaardDoel ? "naar:" + standaardDoel.id : "nieuw";
+  const wanneer = (b) => `${fmtDatum(dagStr(new Date(b.start)))} ${fmtTijd(b.start)}`;
+  const naamBlok = (b) => b.titel || taak(b.item)?.titel || project(b.item)?.titel || "Blok";
+  const inProject = (t) => t.project && projecten.some(p => p.id === t.project);
+  const CATS = [
+    ["projecten", "◆ Projecten", projecten, (p) => `${pIcoon(p)} ${esc(p.titel)}${p.status === "klaar" ? ` <small class="hint">(afgerond)</small>` : ""}`, () => "zoals hierboven"],
+    ["taken", "✓ Taken", taken, (t) => `${t.status === "klaar" ? "✓" : "○"} ${esc(t.titel)}${t.project ? ` <small class="hint">${esc(project(t.project)?.titel || "")}</small>` : ""}`,
+      (t) => inProject(t) ? "zoals het project" : "zoals hierboven"],
+    ["agenda", "📅 Agenda (ingepland, vanaf nu)", blokken, (b) => `${esc(wanneer(b))} · ${esc(naamBlok(b))}`, (b) => b.item && [...taken, ...projecten].some(x => x.id === b.item) ? "zoals de taak" : "zoals hierboven"],
+    ["koers", "🎯 Koersafspraken", koersHier, (k) => `${esc(k.titel)}${k.gedeeld ? ` <small class="hint">(gedeeld)</small>` : ""}`, () => "zoals hierboven"],
+  ].filter(c => c[2].length || (c[0] === "agenda" && (oudeBlokken.length || agendaKopp.length)));
+
+  dlg2.innerHTML = `<form method="dialog" id="wegForm"><div class="dkop"><h2>🗑 Lijst „${esc(o.naam)}” sluiten</h2><button type="button" class="sluit" data-sluit aria-label="Sluiten">×</button></div>
     <div class="dlijf">
-      <p>Er ${items.length + koersHier.length === 1 ? "staat" : "staan"} <b>${inhoud}</b> in deze lijst. Wat moet daarmee gebeuren?</p>
-      ${doelen.length ? `<label class="keuzeregel"><input type="radio" name="wat" value="naar" checked> Verplaatsen naar
-        <select name="naar">${doelen.map(x => `<option value="${esc(x.id)}">${esc(x.icoon)} ${esc(x.naam)}</option>`).join("")}</select></label>` : ""}
-      <label class="keuzeregel"><input type="radio" name="wat" value="nieuw" ${doelen.length ? "" : "checked"}> Verplaatsen naar een nieuwe lijst:
-        <input type="text" name="nieuwNaam" value="${esc(o.naam)} (bewaard)" maxlength="80"></label>
-      <label class="keuzeregel gevaar"><input type="radio" name="wat" value="weg"> Alles definitief verwijderen
-        <span class="hint">${gedeeldK.length ? `(ook ${gedeeldK.length} gedeelde koersafspraak${gedeeldK.length === 1 ? "" : "en"}; ` : "("}${eigenK.length ? `je ${eigenK.length} eigen koersafspraak${eigenK.length === 1 ? "" : "en"} blijven bestaan, zonder lijst)` : "kan niet ongedaan worden)"}</span></label>
+      <p class="hint" style="margin-top:0">Kies per soort wat ermee moet gebeuren. Klap een soort open om voor losse items iets anders te kiezen.</p>
+      <label class="veld">Naam van een nieuwe lijst <small class="hint">(alleen als je ergens „nieuwe lijst” kiest)</small><input type="text" name="nieuwNaam" value="${esc(o.naam)} (bewaard)" maxlength="80"></label>
+      ${CATS.map(([k, kop, lijst, label, volg]) => `<div class="sluitcat paneel">
+        <div class="sluitkop"><b>${kop} <span class="tel">${lijst.length}</span></b><select data-cat="${k}" aria-label="${esc(kop)}: wat ermee gebeurt">${opties(basis)}</select></div>
+        ${k === "agenda" && (oudeBlokken.length || agendaKopp.length) ? `<div class="hint">${[oudeBlokken.length ? `${oudeBlokken.length} ${oudeBlokken.length === 1 ? "blok" : "blokken"} uit het verleden` : "",
+            agendaKopp.length ? `${agendaKopp.length === 1 ? "de gekoppelde agenda" : agendaKopp.length + " gekoppelde agenda's"} (${agendaKopp.map(([, a]) => esc(a.naam || "")).join(", ")}) — bij verwijderen alleen losgekoppeld, de agenda zelf blijft` : ""].filter(Boolean).join(" en ")} volgen deze keuze.</div>` : ""}
+        ${lijst.length ? `<details><summary class="hint">Per item kiezen</summary><div class="sluititems">${lijst.map((x, i) => `<div class="sluititem"><span>${label(x)}</span>
+          <select data-item="${k}:${i}">${opties("", `<option value="" selected>${volg(x)}</option>`)}</select></div>`).join("")}</div></details>` : ""}
+      </div>`).join("")}
       ${tlTekst}${deelTekst}
     </div>
-    <div class="dvoet"><button class="knop" value="annuleer">Annuleren</button><div class="rechts"><button class="knop gevaar" value="ok">Lijst verwijderen</button></div></div></form>`;
+    <div class="dvoet"><button class="knop" value="annuleer">Annuleren</button><div class="rechts"><button class="knop gevaar" value="ok">Lijst sluiten</button></div></div></form>`;
   dlg2.onclose = () => {
     dlg2.onclose = null;
     if (dlg2.returnValue !== "ok") return;
-    const f = $("#wegForm"), wat = $("input[name=wat]:checked", f)?.value || "weg";
-    if (wat === "weg") { if (confirm(`Echt alles in „${o.naam}” verwijderen? Dit kan niet ongedaan worden.`)) wegHalen(null); return; }
-    let naar = null;
-    if (wat === "naar") { const sel = $("select[name=naar]", f); naar = overzicht(sel?.value || sel?.querySelector("option")?.getAttribute("value")); }
-    if (wat === "nieuw" || !naar) {
+    const f = $("#wegForm");
+    const cat = (k) => $(`select[data-cat="${k}"]`, f)?.value || basis;
+    const keuze = (k, i) => $(`select[data-item="${k}:${i}"]`, f)?.value || "";
+    // wat er per item gebeurt: "naar:<id>", "nieuw" of "weg"
+    const pKeus = new Map(projecten.map((p, i) => [p.id, keuze("projecten", i) || cat("projecten")]));
+    const tKeus = new Map(taken.map((t, i) => [t.id, keuze("taken", i) || (inProject(t) ? pKeus.get(t.project) : cat("taken"))]));
+    const itemKeus = (id) => tKeus.get(id) || pKeus.get(id);
+    const bKeus = new Map(blokken.map((b, i) => [b.id, keuze("agenda", i) || itemKeus(b.item) || cat("agenda")]));
+    for (const b of oudeBlokken) bKeus.set(b.id, itemKeus(b.item) || cat("agenda"));
+    const kKeus = new Map(koersHier.map((k, i) => [k.id, keuze("koers", i) || cat("koers")]));
+    const alles = [...pKeus.values(), ...tKeus.values(), ...bKeus.values(), ...kKeus.values(), ...(agendaKopp.length ? [cat("agenda")] : [])];
+    const nWeg = [...pKeus.values(), ...tKeus.values()].filter(x => x === "weg").length + [...kKeus.values()].filter(x => x === "weg").length;
+    if (nWeg && !confirm(`${nWeg} ${nWeg === 1 ? "item wordt" : "items worden"} definitief verwijderd (dit kan niet ongedaan worden). Lijst „${o.naam}” sluiten?`)) return;
+    let nieuweL = null;
+    if (alles.includes("nieuw")) {
       const naam = ($("input[name=nieuwNaam]", f)?.value || "").trim() || o.naam + " (bewaard)";
-      naar = { id: uid() + (sessie.ik ? uid() : ""), naam, kleur: o.kleur, icoon: o.icoon, map: isIk(o.eigenaar) || !o.eigenaar ? o.map || "" : "", mensen: [], verdeling: "samen",
-               modus: o.modus || "vrij", locatie: o.locatie || "", doelAgenda: o.doelAgenda ?? null, tijden: structuredClone(o.tijden || []) };
-      const deel = ingelogd() && naar.map ? deelVan(naar.map) : null; if (deel) erfDelen(naar, deel);
-      d().overzichten.push(naar);
-      if (actief) { actief = [...actief, naar.id]; voorkeur.zet("actief", actief); }
+      nieuweL = { id: uid() + (sessie.ik ? uid() : ""), naam, kleur: o.kleur, icoon: o.icoon, map: isIk(o.eigenaar) || !o.eigenaar ? o.map || "" : "", mensen: [], verdeling: "samen",
+                  modus: o.modus || "vrij", locatie: o.locatie || "", doelAgenda: o.doelAgenda ?? null, tijden: structuredClone(o.tijden || []) };
+      const deel = ingelogd() && nieuweL.map ? deelVan(nieuweL.map) : null; if (deel) erfDelen(nieuweL, deel);
+      d().overzichten.push(nieuweL);
+      if (actief) { actief = [...actief, nieuweL.id]; voorkeur.zet("actief", actief); }
     }
-    wegHalen(naar);
+    const doelVan = (k) => k === "nieuw" ? nieuweL : k?.startsWith("naar:") ? overzicht(k.slice(5)) : null;
+    const wegP = new Set(projecten.filter(p => pKeus.get(p.id) === "weg").map(p => p.id));
+    const wegT = new Set(taken.filter(t => tKeus.get(t.id) === "weg").map(t => t.id));
+    for (const p of projecten) { const n = doelVan(pKeus.get(p.id)); if (n) { p.overzicht = n.id; delete p.ext; } }
+    for (const t of taken) { const n = doelVan(tKeus.get(t.id)); if (n) { t.overzicht = n.id; delete t.ext; } }
+    d().projecten = d().projecten.filter(p => !wegP.has(p.id));
+    d().taken = d().taken.filter(t => !wegT.has(t.id));
+    for (const t of d().taken) if (wegP.has(t.project)) t.project = null;                       // project weg, taak blijft: losse taak
+    for (const p of d().projecten) if (wegP.has(p.ouder)) p.ouder = "";
+    d().taken.forEach(t => { if (t.wachtOp?.some(x => wegT.has(x))) t.wachtOp = t.wachtOp.filter(x => !wegT.has(x)); });
+    d().koers.forEach(a => { a.taken = a.taken.filter(x => !wegT.has(x)); });
+    for (const b of [...blokken, ...oudeBlokken]) { const n = doelVan(bKeus.get(b.id)); if (n) b.overzicht = n.id; }
+    d().planning = d().planning.filter(b => !(bKeus.get(b.id) === "weg" || wegT.has(b.item) || wegP.has(b.item)));
+    const ag = doelVan(cat("agenda")); for (const [, a] of agendaKopp) a.lijst = ag ? ag.id : "";
+    for (const k of koersHier) { const n = doelVan(kKeus.get(k.id)); if (n) { k.doel = { soort: "lijst", id: n.id }; if (k.gedeeld && n.opslag) k.gedeeld = false; } }
+    d().koers = d().koers.filter(k => kKeus.get(k.id) !== "weg");
+    sluitLijst();
+    bewaar();
+    const verhuisd = [...new Set([...pKeus.values(), ...tKeus.values(), ...bKeus.values(), ...kKeus.values()].filter(x => x !== "weg").map(x => doelVan(x)?.naam).filter(Boolean))];
+    toast(`Lijst „${o.naam}” gesloten${verhuisd.length ? ` — verhuisd naar ${verhuisd.map(n => "„" + n + "”").join(", ")}` : ""}${nWeg ? ` · ${nWeg} verwijderd` : ""}`);
   };
   dlg2.returnValue = ""; dlg2.showModal();
 }
