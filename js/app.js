@@ -2175,6 +2175,8 @@ function aiToegangBlok() {
         <button type="button" class="knop klein prim" data-actie="aiKopieOpdracht" title="Link plus uitleg, om in een chat met je AI te plakken">📋 Opdracht voor je AI</button></div>
       <label class="veld">🔔 Seintje als er iets voor ${esc(t.naam)} is <small class="hint">(optioneel: een webhook-adres, bijv. van n8n, Make, Zapier, Slack, Teams, Discord of ntfy.sh — die krijgt bericht bij een nieuwe taak, jouw antwoord of een teruggestuurde taak; de geheime link gaat niet mee)</small>
         <div class="feedurl"><input type="url" data-aiveld="sein" value="${esc(t.sein || "")}" placeholder="https://…" maxlength="500"><button type="button" class="knop klein" data-actie="aiSeinTest" ${t.sein ? "" : "disabled"}>Seintje testen</button></div></label>
+      <div class="hint">⚡ Of laat het doorgeefluik zelf een AI aanroepen bij elk seintje (gratis tegoed, max. 30 per dag): <button type="button" class="knop klein" data-actie="aiAutoGemini" title="Zet het seintje op de automatische Gemini van het doorgeefluik">Gemini automatisch</button>
+        <a href="ai-koppelen.html#gemini-automatisch" target="_blank" rel="noopener">eenmalige stappen</a>${/\/auto\?/.test(t.sein || "") ? " · <b>staat aan</b>" : ""}</div>
       <div class="hint">${n.length ? `${n.length} ${n.length === 1 ? "taak/project" : "taken/projecten"} gegeven${bo ? `, ${bo} ter beoordeling` : ""}` : "Nog niets aan deze agent gegeven"} · ${st.fout ? "" : st.bijgewerkt ? `✓ bijgewerkt ${esc(wanneer(st.bijgewerkt))}` : "nog niet gevuld"}</div>
       ${st.fout ? `<div class="waarsch" style="margin:0"><b>Deze AI-link werkt nog niet.</b> ${esc(st.fout)}${/permission|toestemming|rechten/i.test(st.fout) ? " — plak eerst de nieuwste Firebase-regels (zoals bij de abonneer-link)." : ""}</div>` : ""}
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="knop klein" data-actie="aiTest">🔍 Link testen</button>
@@ -2242,10 +2244,15 @@ async function aiToegangActie(a, el) {
     try { await aiBijwerken(); const r = await aiSein(t.id); toast(r.overgeslagen ? "Er ging net al een seintje uit; probeer het over een halve minuut nog eens" : `🔔 Seintje gestuurd naar de webhook van ${t.naam}`); }
     catch (e) { toast("Seintje mislukt: " + (e.message || e) + (/Onbekende|404/.test(String(e.message)) ? " — werk het doorgeefluik en de Firebase-regels bij" : "")); }
     finally { el.disabled = false; }
+  } else if (a === "aiAutoGemini") {
+    t.sein = aiUrl(t.id) + "/auto?ai=gemini"; bewaar(); await aiBijwerken().catch(() => {}); render();
+    toast(`⚡ ${t.naam} antwoordt nu automatisch via Gemini — mits de gratis API-sleutel in Cloudflare staat (zie 'eenmalige stappen')`);
   } else if (a === "aiNieuw") {
     if (!confirm("Een nieuwe AI-link maken? De oude werkt daarna niet meer; geef de nieuwe opnieuw aan je AI.")) return;
     try { await aiWeg(t.id); } catch (e) { toast("De oude link intrekken mislukte: " + foutTekst(e)); return; }
-    t.id = nieuweFeedSleutel(); bewaar(); await aiBijwerken(); render(); toast("Nieuwe AI-link gemaakt; de oude werkt niet meer");
+    const oud = t.id; t.id = nieuweFeedSleutel();
+    if (t.sein && t.sein.includes(`/ai/${oud}/auto`)) t.sein = t.sein.replace(`/ai/${oud}/auto`, `/ai/${t.id}/auto`);   // automatische AI loopt mee
+    bewaar(); await aiBijwerken(); render(); toast("Nieuwe AI-link gemaakt; de oude werkt niet meer");
   } else if (a === "aiIntrekken") {
     if (!confirm(`Agent „${t.naam}” verwijderen? Hij kan je taken dan niet meer zien of melden. De taken die je hem gaf blijven staan en worden weer gewoon jouw taken.`)) return;
     try { await aiWeg(t.id); } catch (e) { toast("Intrekken mislukt: " + foutTekst(e)); return; }

@@ -95,7 +95,7 @@ De eigenaar kan bij jouw agent een **webhook** instellen. Tijdkompas stuurt daar
   "agent": "Gemini", "aandacht": [{ "taak": "…", "titel": "…", "reden": "nieuw" }], "tijd": "2026-12-01T12:00:00Z" }
 ```
 
-Werkt met o.a. ntfy.sh, n8n, Make, Zapier, Slack, Teams en Discord. Heb je geen seintje, kijk dan zelf af en toe (bijv. elke 15 minuten) of `aandacht` iets bevat.
+Werkt met o.a. ntfy.sh, n8n, Make, Zapier, Slack, Teams en Discord. Het seintje kan ook naar het doorgeefluik zelf (`…/ai/<sleutel>/auto?ai=gemini`): dan roept het zelf een AI aan via de chat-API en zet het antwoord terug (zie de uitleg voor mensen). Heb je geen seintje, kijk dan zelf af en toe (bijv. elke 15 minuten) of `aandacht` iets bevat.
 
 ## 5. Veelgemaakte fouten
 
