@@ -859,24 +859,21 @@ export async function aiBijwerken() {
   // ook de agenten van je gekoppelde accounts: wat jij hun hier geeft, moet op hún link komen, ook als dat account nu niet open is
   for (const t of alleAgenten()) {
     const ref = F.doc(db, "ai", t.id);
-    const { _k, ...inhoud } = aiInhoud(t), json = JSON.stringify(inhoud), h = hash(json + "|" + (t.sein || ""));
+    // 'intern' = welke dingen op dit moment op de agent wachten; staat mee op de link, zodat élk venster/account/apparaat
+    // kan zien of er iets níeuws bij kwam (en dan het seintje stuurt) — niet afhankelijk van wat dít venster onthield
+    const { _k, ...inhoud } = aiInhoud(t), json = JSON.stringify({ ...inhoud, intern: _k }), h = hash(json + "|" + (t.sein || ""));
     try {
-      if (!aiGelezen.has(t.id)) {
-        aiGelezen.add(t.id);
-        const s = await F.getDoc(ref).catch(() => null);
-        if (s?.exists()) aiStand.set(t.id, { hash: s.data().hash, bijgewerkt: s.data().bijgewerkt, k: null });
-      }
-      if (aiStand.get(t.id)?.hash === h) { if (aiStand.get(t.id).k == null) aiStand.get(t.id).k = new Set(_k); continue; }
+      if (aiStand.get(t.id)?.hash === h) continue;
       if (json.length > 790000) throw new Error("te veel AI-taken voor één link (kies minder lijsten)");
-      // Staat precies dit er al (een ander tabblad, apparaat of je gekoppelde account was je voor)? Dan niet nog eens schrijven
-      // en ook geen tweede seintje sturen.
       const nu0 = await F.getDoc(ref).catch(() => null);
-      if (nu0?.exists() && nu0.data().hash === h) { aiStand.set(t.id, { hash: h, bijgewerkt: nu0.data().bijgewerkt, k: new Set(_k) }); continue; }
+      // staat precies dit er al (een ander tabblad, apparaat of je gekoppelde account was je voor)? Niet nog eens schrijven, geen tweede seintje
+      if (nu0?.exists() && nu0.data().hash === h) { aiStand.set(t.id, { hash: h, bijgewerkt: nu0.data().bijgewerkt }); continue; }
+      let oud = null;
+      if (nu0?.exists()) { try { oud = new Set(JSON.parse(nu0.data().json || "{}").intern || []); } catch { oud = new Set(); } }
       const bijgewerkt = new Date().toISOString();
       await F.setDoc(ref, { eigenaar: t.vanUid || sessie.ik, naam: String(t.naam || "AI").slice(0, 100), json, hash: h, bijgewerkt, ...(t.sein ? { sein: t.sein } : {}) });
-      // Seintje: alleen als er iets bij kwam waar de agent iets mee moet (niet bij elke wijziging), en niet bij het opstarten
-      const oud = aiStand.get(t.id)?.k, nu = new Set(_k);
-      aiStand.set(t.id, { hash: h, bijgewerkt, k: nu });
+      aiStand.set(t.id, { hash: h, bijgewerkt });
+      // Seintje: alleen als er iets bij kwam waar de agent iets mee moet (nieuwe taak, jouw bericht, teruggestuurd)
       if (t.sein && oud && _k.some(k => !oud.has(k))) aiSein(t.id).catch(() => {});
     } catch (e) { aiStand.set(t.id, { ...(aiStand.get(t.id) || {}), fout: foutTekst(e) }); }
   }
