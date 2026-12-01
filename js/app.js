@@ -94,7 +94,22 @@ const THEMAS = {
   herfst:         { naam: "Herfst",            bg: "#24170f", accent: "#e39b4a", accent2: "#c9604a" },
   grafiet:        { naam: "Grafiet",           bg: "#17191d", accent: "#7aa2f7", accent2: "#9ece6a" },
   lente:          { naam: "Lente (licht)",     bg: "#f3f7f0", accent: "#3f7d4f", accent2: "#d9668a" },
+  zeeLicht:       { naam: "Zeelicht", soort: "gewoon", bg: "#eef4f8", accent: "#1f5f8b", accent2: "#d08a1c" },
+  zand:           { naam: "Zand", soort: "gewoon", bg: "#f5eddc", accent: "#8a5a2b", accent2: "#2f7f7a" },
+  lavendel:       { naam: "Lavendel", soort: "gewoon", bg: "#f3f1fa", accent: "#5b4bb7", accent2: "#c2588a" },
+  wijn:           { naam: "Wijnrood", soort: "gewoon", bg: "#241016", accent: "#e8a5b5", accent2: "#d9b36c" },
+  hcGeel:         { naam: "Zwart & geel", soort: "contrast", bg: "#000000", accent: "#ffd600", accent2: "#ffffff" },
+  hcCyaan:        { naam: "Zwart & cyaan", soort: "contrast", bg: "#000000", accent: "#00e5ff", accent2: "#ffd600" },
+  hcBlauw:        { naam: "Wit & blauw", soort: "contrast", bg: "#ffffff", accent: "#0030b8", accent2: "#000000" },
+  hcRood:         { naam: "Wit & donkerrood", soort: "contrast", bg: "#ffffff", accent: "#9b0000", accent2: "#002f8f" },
+  zwLicht:        { naam: "Zwart-wit licht", soort: "zw", bg: "#ffffff", accent: "#000000", accent2: "#595959" },
+  zwDonker:       { naam: "Zwart-wit donker", soort: "zw", bg: "#0d0d0d", accent: "#ffffff", accent2: "#bfbfbf" },
+  kbNacht:        { naam: "Nachtblauw & geel", soort: "kleurenblind", bg: "#0b1a2e", accent: "#f0e442", accent2: "#56b4e9" },
+  kbKoffie:       { naam: "Koffie & hemelsblauw", soort: "kleurenblind", bg: "#221a12", accent: "#56b4e9", accent2: "#e69f00" },
+  kbZon:          { naam: "Zonnig & blauw", soort: "kleurenblind", bg: "#fbf5e3", accent: "#0060a0", accent2: "#b45a00" },
+  kbIjs:          { naam: "IJsblauw & oranje", soort: "kleurenblind", bg: "#edf4fa", accent: "#b04d00", accent2: "#0060a0" },
 };
+const THEMASOORT = { gewoon: ["", "Kleuren", ""], contrast: ["◐", "Hoog contrast", "extra sterk contrast en duidelijke randen, voor als je slechter ziet of in fel licht werkt"], zw: ["◑", "Zwart-wit", "zonder kleur: de kwadranten verschillen in grijstint en hebben hun naam erbij"], kleurenblind: ["👁", "Voor kleurenblinden", "kleuren die ook bij kleurenblindheid uit elkaar te houden zijn; de vier verschillen onderling in licht/donker en blauw/geel, dus je kunt per account een ander kiezen"] };
 /** Lijsten van een gelinkt account (privé ↔ werk) blijven zichtbaar maar vallen minder op; die van jou vallen op. */
 /** Eerst wat van het account is waarmee je bent ingelogd, daarna wat van je gekoppelde account(s) komt */
 const vanGekoppeld = (x) => inFocus(x?.overzicht) ? 0 : 1;
@@ -2093,9 +2108,10 @@ function instOverig() {
   </div>
   <h3>Kleuren</h3>
   <p class="hint">${ingelogd() ? `Deze kleuren horen bij ${esc(cloud.gebruiker.email)}. Kies voor je gelinkte account(s) andere kleuren, dan zie je meteen met welk account je kijkt.` : "Kies de kleuren van Tijdkompas."}</p>
-  <div class="themas" role="group" aria-label="Kleuren">${Object.entries(THEMAS).map(([k, t]) =>
-    `<button type="button" class="themaknop" data-actie="themaKies" data-w="${k}" aria-pressed="${huidigThema() === k}" title="${esc(t.naam)}"
-      style="--a:${t.bg};--b:${t.accent};--c:${t.accent2}"><span class="staal"></span>${esc(t.naam)}</button>`).join("")}</div>
+  ${Object.entries(THEMASOORT).map(([soort, [sym, kop, uitleg]]) => `${soort === "gewoon" ? "" : `<div class="themagroep">${sym} ${kop} <small>— ${uitleg}</small></div>`}
+  <div class="themas" role="group" aria-label="${esc(kop)}">${Object.entries(THEMAS).filter(([, t]) => (t.soort || "gewoon") === soort).map(([k, t]) =>
+    `<button type="button" class="themaknop" data-actie="themaKies" data-w="${k}" aria-pressed="${huidigThema() === k}" title="${esc(t.naam)}${sym ? " — " + esc(kop.toLowerCase()) : ""}"
+      style="--a:${t.bg};--b:${t.accent};--c:${t.accent2}"><span class="staal"></span>${sym ? sym + " " : ""}${esc(t.naam)}</button>`).join("")}</div>`).join("")}
   <h3>Gegevens</h3>
   <div style="display:flex;gap:8px;flex-wrap:wrap">
     <button class="knop" data-actie="exportJson">⬇ Back-up downloaden</button>
@@ -4747,6 +4763,7 @@ function zetThema() {
   let t = voorkeur.lees("thema", "donker");
   t = huidigThema();
   document.documentElement.dataset.theme = THEMAS[t] ? t : "donker";
+  document.documentElement.dataset.themasoort = THEMAS[t]?.soort || "gewoon";
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", THEMAS[t]?.bg || "#0f2419");
 }
 

@@ -416,6 +416,31 @@ dialog #toast{position:fixed}
   --q-doen:#c0503b;--q-plannen:#3f7d4f;--q-delegeren:#b07d1a;--q-schrappen:#8a958d;
   --schaduw:0 8px 30px rgba(30,50,30,.12);
 }
+/* ---------- extra thema's (v96): prettige extra's, ◐ hoog contrast, ◑ zwart-wit, 👁 voor kleurenblinden ---------- */
+:root[data-theme="zeeLicht"]{color-scheme:light;--bg:#eef4f8;--bg2:#e1ebf2;--paneel:#f7fafc;--kaart:#ffffff;--kaart2:#eaf1f6;--tekst:#14283a;--meta:#4c6275;--zacht:#8597a6;--rand:#cfdde8;--accent:#1f5f8b;--accentTekst:#ffffff;--accent2:#d08a1c;--rood:#b84a3a;--oranje:#9a6a12;--groen:#2c7a55;--q-doen:#b84a3a;--q-plannen:#1f6fa3;--q-delegeren:#9a6a12;--q-schrappen:#7f8d98;--schaduw:0 8px 30px rgba(20,30,40,.14)}
+:root[data-theme="zand"]{color-scheme:light;--bg:#f5eddc;--bg2:#ece0c8;--paneel:#fbf6ea;--kaart:#fffdf7;--kaart2:#f3ead6;--tekst:#33261a;--meta:#6b5a45;--zacht:#9c8a72;--rand:#e0d2b6;--accent:#8a5a2b;--accentTekst:#fffdf7;--accent2:#2f7f7a;--rood:#a8432e;--oranje:#8f6212;--groen:#3d7a46;--q-doen:#a8432e;--q-plannen:#2f7f7a;--q-delegeren:#8f6212;--q-schrappen:#948a7c;--schaduw:0 8px 30px rgba(20,30,40,.14)}
+:root[data-theme="lavendel"]{color-scheme:light;--bg:#f3f1fa;--bg2:#e8e4f4;--paneel:#faf9fd;--kaart:#ffffff;--kaart2:#efecf8;--tekst:#231d3a;--meta:#5d5677;--zacht:#928ca8;--rand:#dcd6ee;--accent:#5b4bb7;--accentTekst:#ffffff;--accent2:#c2588a;--rood:#b4463a;--oranje:#956a14;--groen:#2f7a5a;--q-doen:#b4463a;--q-plannen:#5b4bb7;--q-delegeren:#956a14;--q-schrappen:#8c879b;--schaduw:0 8px 30px rgba(20,30,40,.14)}
+:root[data-theme="wijn"]{color-scheme:dark;--bg:#241016;--bg2:#1b0b10;--paneel:#2d141c;--kaart:#361a23;--kaart2:#42202b;--tekst:#f5e9ec;--meta:#cdaab4;--zacht:#9a7883;--rand:#56303c;--accent:#e8a5b5;--accentTekst:#1b0b10;--accent2:#d9b36c;--rood:#f08a7a;--oranje:#e6c06c;--groen:#93cf9a;--q-doen:#f08a7a;--q-plannen:#93cf9a;--q-delegeren:#e6c06c;--q-schrappen:#9d8a90;--schaduw:0 8px 30px rgba(0,0,0,.45)}
+:root[data-theme="hcGeel"]{color-scheme:dark;--bg:#000000;--bg2:#000000;--paneel:#0a0a0a;--kaart:#111111;--kaart2:#1c1c1c;--tekst:#ffffff;--meta:#e6e6e6;--zacht:#c4c4c4;--rand:#bdbdbd;--accent:#ffd600;--accentTekst:#000000;--accent2:#ffffff;--rood:#ff7a6b;--oranje:#ffd600;--groen:#5dff8a;--q-doen:#ff7a6b;--q-plannen:#5dff8a;--q-delegeren:#ffd600;--q-schrappen:#cfcfcf;--schaduw:0 8px 30px rgba(0,0,0,.45)}
+:root[data-theme="hcCyaan"]{color-scheme:dark;--bg:#000000;--bg2:#000000;--paneel:#0a0a0a;--kaart:#0f1416;--kaart2:#18211f;--tekst:#ffffff;--meta:#e6e6e6;--zacht:#c4c4c4;--rand:#9fd8e0;--accent:#00e5ff;--accentTekst:#000000;--accent2:#ffd600;--rood:#ff8a80;--oranje:#ffd600;--groen:#69f0ae;--q-doen:#ff8a80;--q-plannen:#00e5ff;--q-delegeren:#ffd600;--q-schrappen:#cfcfcf;--schaduw:0 8px 30px rgba(0,0,0,.45)}
+:root[data-theme="hcBlauw"]{color-scheme:light;--bg:#ffffff;--bg2:#f2f2f2;--paneel:#ffffff;--kaart:#ffffff;--kaart2:#f0f0f0;--tekst:#000000;--meta:#1f1f1f;--zacht:#4a4a4a;--rand:#4a4a4a;--accent:#0030b8;--accentTekst:#ffffff;--accent2:#000000;--rood:#a30000;--oranje:#6b4700;--groen:#005a1f;--q-doen:#a30000;--q-plannen:#0030b8;--q-delegeren:#6b4700;--q-schrappen:#4a4a4a;--schaduw:0 8px 30px rgba(20,30,40,.14)}
+:root[data-theme="hcRood"]{color-scheme:light;--bg:#ffffff;--bg2:#f2f2f2;--paneel:#ffffff;--kaart:#ffffff;--kaart2:#f0f0f0;--tekst:#000000;--meta:#1f1f1f;--zacht:#4a4a4a;--rand:#4a4a4a;--accent:#9b0000;--accentTekst:#ffffff;--accent2:#002f8f;--rood:#9b0000;--oranje:#6b4700;--groen:#005a1f;--q-doen:#9b0000;--q-plannen:#002f8f;--q-delegeren:#6b4700;--q-schrappen:#4a4a4a;--schaduw:0 8px 30px rgba(20,30,40,.14)}
+:root[data-theme="zwLicht"]{color-scheme:light;--bg:#ffffff;--bg2:#f0f0f0;--paneel:#fafafa;--kaart:#ffffff;--kaart2:#f2f2f2;--tekst:#000000;--meta:#4d4d4d;--zacht:#808080;--rand:#cccccc;--accent:#000000;--accentTekst:#ffffff;--accent2:#595959;--rood:#000000;--oranje:#404040;--groen:#262626;--q-doen:#000000;--q-plannen:#333333;--q-delegeren:#595959;--q-schrappen:#8c8c8c;--schaduw:0 8px 30px rgba(20,30,40,.14)}
+:root[data-theme="zwDonker"]{color-scheme:dark;--bg:#0d0d0d;--bg2:#000000;--paneel:#141414;--kaart:#1a1a1a;--kaart2:#242424;--tekst:#f5f5f5;--meta:#bdbdbd;--zacht:#8c8c8c;--rand:#3d3d3d;--accent:#ffffff;--accentTekst:#000000;--accent2:#bfbfbf;--rood:#ffffff;--oranje:#d9d9d9;--groen:#e6e6e6;--q-doen:#ffffff;--q-plannen:#cccccc;--q-delegeren:#a6a6a6;--q-schrappen:#7a7a7a;--schaduw:0 8px 30px rgba(0,0,0,.45)}
+:root[data-theme="kbNacht"]{color-scheme:dark;--bg:#0b1a2e;--bg2:#071322;--paneel:#10233b;--kaart:#142a46;--kaart2:#1a3354;--tekst:#eef3fa;--meta:#aebfd6;--zacht:#7d90aa;--rand:#2b4466;--accent:#f0e442;--accentTekst:#071322;--accent2:#56b4e9;--rood:#ff9b4f;--oranje:#f0e442;--groen:#56b4e9;--q-doen:#ff9b4f;--q-plannen:#56b4e9;--q-delegeren:#f0e442;--q-schrappen:#8f9bab;--schaduw:0 8px 30px rgba(0,0,0,.45)}
+:root[data-theme="kbKoffie"]{color-scheme:dark;--bg:#221a12;--bg2:#19130d;--paneel:#2a2017;--kaart:#32271c;--kaart2:#3d3023;--tekst:#f6efe6;--meta:#cdbba5;--zacht:#9a8670;--rand:#54432f;--accent:#56b4e9;--accentTekst:#19130d;--accent2:#e69f00;--rood:#ff9b4f;--oranje:#e69f00;--groen:#56b4e9;--q-doen:#ff9b4f;--q-plannen:#56b4e9;--q-delegeren:#f0e442;--q-schrappen:#9c9184;--schaduw:0 8px 30px rgba(0,0,0,.45)}
+:root[data-theme="kbZon"]{color-scheme:light;--bg:#fbf5e3;--bg2:#f3e9cc;--paneel:#fffbef;--kaart:#fffdf6;--kaart2:#f7efd8;--tekst:#1f1a10;--meta:#5e5440;--zacht:#958a70;--rand:#e3d6b0;--accent:#0060a0;--accentTekst:#ffffff;--accent2:#b45a00;--rood:#d55e00;--oranje:#8a6200;--groen:#0060a0;--q-doen:#d55e00;--q-plannen:#0060a0;--q-delegeren:#6c1313;--q-schrappen:#857e70;--schaduw:0 8px 30px rgba(20,30,40,.14)}
+:root[data-theme="kbIjs"]{color-scheme:light;--bg:#edf4fa;--bg2:#dfeaf4;--paneel:#f7fbfe;--kaart:#ffffff;--kaart2:#e8f1f8;--tekst:#0e1f30;--meta:#45596d;--zacht:#8094a7;--rand:#c7d8e8;--accent:#b04d00;--accentTekst:#ffffff;--accent2:#0060a0;--rood:#d55e00;--oranje:#8a6200;--groen:#0060a0;--q-doen:#d55e00;--q-plannen:#0060a0;--q-delegeren:#6c1313;--q-schrappen:#7f8b97;--schaduw:0 8px 30px rgba(20,30,40,.14)}
+/* ◑ zwart-wit: ook de eigen kleuren van lijsten grijs (die staan als inline-stijl, vandaar !important) */
+:root[data-themasoort="zw"] [style*="--ok"]{--ok:var(--zacht)!important}
+:root[data-themasoort="zw"] [style*="--k:"]{--k:var(--zacht)!important}
+:root[data-themasoort="zw"] .kleurstip{filter:grayscale(1)}
+:root[data-themasoort="zw"] .picoon{color:var(--zacht)!important}
+/* ◐ hoog contrast: duidelijke randen en focus */
+:root[data-themasoort="contrast"] .item,:root[data-themasoort="contrast"] .pkaart,:root[data-themasoort="contrast"] .paneel{border-width:2px}
+:root[data-themasoort="contrast"] :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.themagroep{margin:10px 0 4px;font-size:13px;font-weight:600;color:var(--tekst)}
+.themagroep small{font-weight:400;color:var(--meta)}
 .nav a.actief{box-shadow:inset 3px 0 0 var(--accent2)}
 .kompas{border-color:var(--accent2)}
 /* petten */
@@ -868,7 +893,8 @@ a.koersitem{text-decoration:none;color:inherit}
 @media (prefers-reduced-motion:reduce){.aiwerkt{animation:none}}
 .tag.aitag.ai-beoordelen{border-color:var(--q-delegeren);color:var(--q-delegeren);font-weight:600}
 /* AI-agent wacht op jou (vraag of beoordelen): opvallende label, rij en blok bovenaan de taak */
-.tag.aitag.actie{background:var(--q-delegeren);border-color:var(--q-delegeren);color:#1b1405;font-weight:700}
+.tag.aitag.actie{background:var(--q-delegeren);border-color:var(--q-delegeren);color:var(--opDelegeren,#1b1405);font-weight:700}
+:root[data-theme="zeeLicht"],:root[data-theme="zand"],:root[data-theme="lavendel"],:root[data-theme="hcBlauw"],:root[data-theme="hcRood"],:root[data-theme="zwLicht"],:root[data-theme="kbZon"],:root[data-theme="kbIjs"]{--opDelegeren:#ffffff}
 .pkaart.actie{border-color:var(--q-delegeren);box-shadow:0 0 0 1px var(--q-delegeren)}
 .item.actie{border-color:var(--q-delegeren);box-shadow:0 0 0 1px var(--q-delegeren);background:color-mix(in srgb,var(--q-delegeren) 8%,var(--kaart))}
 .paneel.aiactie{border:1px solid var(--q-delegeren);background:color-mix(in srgb,var(--q-delegeren) 10%,var(--kaart));display:flex;flex-direction:column;gap:8px}
