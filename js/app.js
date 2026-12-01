@@ -137,6 +137,12 @@ function actieveOverzichten() {
   return a.length ? a : ids;
 }
 const zichtbaar = (it) => actieveOverzichten().includes(it.overzicht);
+/** Waar komt iets nieuws zonder project standaard terecht: in de lijst die je nu actief hebt (bij meerdere: de eerste van
+ *  je eigen account, niet van een gekoppeld account) */
+function standaardLijst() {
+  const a = actieveOverzichten().filter(id => !overzicht(id)?.slot);
+  return a.find(id => inFocus(id)) || a[0] || actieveOverzichten()[0];
+}
 
 // ---------- wie: mijn taken / het team / een collega / afhankelijkheden ----------
 const zichtbareLijsten = () => actieveOverzichten().map(overzicht).filter(Boolean);
@@ -2469,7 +2475,7 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
   const type = item?.type || standaard.type || "taak";
   const c = structuredClone(item || {
     type, titel: "", notitie: "", urgent: false, belangrijk: true, deadline: "", streef: "", schatting: 0, werkelijk: 0,
-    status: "open", links: [], gedeeldMet: [], project: null, overzicht: actieveOverzichten().find(id => !overzicht(id)?.slot) || actieveOverzichten()[0],
+    status: "open", links: [], gedeeldMet: [], project: null, overzicht: standaardLijst(),
     wie: [mijnId()], wachtOp: [], ...standaard,
   });
   if (type === "taak") { c.wie = [...wie(c)]; c.wachtOp ||= []; c.koersId = item ? koersVan(item)?.id || "" : standaard.koersId || ""; }
@@ -2574,7 +2580,6 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
       velden.icoon = c.icoon || ""; velden.kort = c.kort || ""; velden.looptijd = c.looptijd; velden.doel = c.doel || "";
       const o = c.looptijd === "kort" && c.ouder ? project(c.ouder) : null;
       velden.ouder = isLang(o) && o.id !== item?.id ? o.id : "";
-      if (velden.ouder) velden.overzicht = o.overzicht;                // een tussendoel hoort in dezelfde lijst als het grote project
       if (c.looptijd === "lang") { velden.deadline = ""; velden.streef = ""; }
     }
     if (!nieuw && c.status === "klaar" && c.klaarOp) velden.klaarOp = c.klaarOp;
@@ -2588,10 +2593,11 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
         toast(`Project „${p.titel}” aangemaakt`);
       } else { const t = nieuweTaak({ ...velden, project: c.project }); gemaakt = t; if (c.koersId) { koppelKoers(t, c.koersId); bewaar(); } toast("Taak toegevoegd"); if (!inplannenNa) naDoen(t, false); }
     } else {
-      if (!isProj) { velden.project = c.project; if (c.project) velden.overzicht = project(c.project)?.overzicht || c.overzicht; }
-      if (isProj && velden.overzicht !== item.overzicht) {
-        takenVan(item.id).forEach(t => t.overzicht = velden.overzicht);
-        deelprojecten(item.id).forEach(dp => { dp.overzicht = velden.overzicht; takenVan(dp.id).forEach(t => t.overzicht = velden.overzicht); });
+      if (!isProj) velden.project = c.project;                          // de lijst zoals gekozen (standaard die van het project)
+      if (isProj && velden.overzicht !== item.overzicht) {             // project verhuist: wat op dezelfde lijst stond gaat mee, bewuste uitzonderingen blijven
+        const oud = item.overzicht, mee = (x) => { if (x.overzicht === oud) x.overzicht = velden.overzicht; };
+        takenVan(item.id).forEach(mee);
+        deelprojecten(item.id).forEach(dp => { const volgde = dp.overzicht === oud; mee(dp); if (volgde) takenVan(dp.id).forEach(mee); });
       }
       if (isProj && velden.looptijd === "kort" && deelprojecten(item.id).length) {
         const n = deelprojecten(item.id).length; deelprojecten(item.id).forEach(dp => dp.ouder = "");
@@ -2706,6 +2712,9 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
   dlg.onchange = (e) => {
     if (e.target.name === "koers") { lees(); $("#koersTip").innerHTML = koersTip(c, item); }
     else if (e.target.name === "overzicht") { lees(); teken(); }
+    else if (e.target.name === "project" || e.target.name === "ouder") {           // standaard: dezelfde lijst als het (grote) project
+      lees(); const p = project(e.target.value); if (p && overzicht(p.overzicht) && !overzicht(p.overzicht).slot) c.overzicht = p.overzicht; teken();
+    }
     else if (e.target.id === "depKies" && e.target.value) { lees(); c.wachtOp = [...c.wachtOp, e.target.value]; teken(); }
   };
   dlg.onkeydown = (e) => {
@@ -4302,7 +4311,7 @@ function verwerkSnel(tekst) {
   const namen = [];
   neem(/\s@(\S+)/g, (_, x) => namen.push(x.toLowerCase()));
   v.titel = t.replace(/\s+/g, " ").trim();
-  if (!v.overzicht) v.overzicht = actieveOverzichten()[0];
+  if (!v.overzicht) v.overzicht = standaardLijst();
   if (namen.length) {
     const o = overzicht(v.overzicht), pers = personen(o), nieuw = [];
     if (namen.includes("team") || namen.includes("iedereen")) v.wie = [];
