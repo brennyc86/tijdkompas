@@ -195,9 +195,13 @@ export async function takenBesluit(k, kant, id, keuze) {
     bewaar(); return;
   }
   if (!info) throw new Error("Deze koppeling bestaat niet meer");
-  if (kant === "nieuw") {   // nieuw daar: binnenhalen (bij de volgende afstemming) of voorgoed overslaan
+  if (kant === "nieuw") {   // nieuw daar: binnenhalen (bij de volgende afstemming), voorgoed overslaan, of daar verwijderen
     if (keuze === "haal") info.binnenhalen = [...new Set([...(info.binnenhalen || []), id])].slice(-300);
-    else info.overslaan = [...new Set([...(info.overslaan || []), id])].slice(-1000);
+    else {
+      if (keuze === "verwijder") { const v = takenVerbindingVan(k); if (!v) throw new Error("Log opnieuw in bij je takenlijst (Instellingen → Agenda's & accounts)"); await verwijderTaak(v, idVan(k), id); }
+      info.overslaan = [...new Set([...(info.overslaan || []), id])].slice(-1000);
+      info.bekend = (info.bekend || []).filter(b => b !== id);
+    }
     bewaar(); return;
   }
   if (keuze === "terug") { info.bekend = (info.bekend || []).filter(b => b !== id); bewaar(); return; }   // komt bij de volgende afstemming binnen

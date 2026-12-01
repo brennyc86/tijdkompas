@@ -461,9 +461,16 @@ function meldDetails(m) {
       ${hier.map(x => rij(x, "hier", [["bewaar", "Bewaren", `Houden in Tijdkompas; komt opnieuw in ${daarNaam}`], ["voltooid", "✓ Voltooid", "Afvinken in Tijdkompas"], ["verwijder", "🗑 Verwijderen", "Ook uit Tijdkompas weghalen"]])).join("")}` : ""}
     ${daar.length ? `<div class="hint"><b>Staan in ${esc(daarNaam)}, maar zijn weg uit Tijdkompas (${daar.length})</b> — <button type="button" class="knop klein" data-meldbesluitalles="${m.id}|daar|terug">Alles terughalen</button></div>
       ${daar.map(x => rij(x, "daar", [["terug", "Terughalen", "Weer in Tijdkompas zetten"], ["voltooid", "✓ Voltooid", `Afvinken in ${daarNaam}`], ["verwijder", "🗑 Daar verwijderen", `Ook uit ${daarNaam} weghalen`]])).join("")}` : ""}
-    ${nieuw.length ? `<div class="hint"><b>Staan in ${esc(daarNaam)}, maar (nog) niet in Tijdkompas (${nieuw.length})</b> — <button type="button" class="knop klein" data-meldbesluitalles="${m.id}|nieuw|sla">Alles overslaan</button> <button type="button" class="knop klein" data-meldbesluitalles="${m.id}|nieuw|haal">Alles binnenhalen</button></div>
-      ${nieuw.map(x => rij(x, "nieuw", [["haal", "Binnenhalen", "Bij de volgende afstemming in Tijdkompas zetten"], ["sla", "Overslaan", "Niet binnenhalen (komt niet meer terug)"]])).join("")}` : ""}
+    ${nieuw.length ? `<div class="hint"><b>Staan in ${esc(daarNaam)}, maar (nog) niet in Tijdkompas (${nieuw.length})</b>${(() => { const n = nieuwDubbel(m).length; return n ? ` — <button type="button" class="knop klein prim" data-melddupdaar="${m.id}" title="Verwijdert uit ${esc(daarNaam)} de taken die al in Tijdkompas staan of er meer dan eens in staan">🗑 Duplicaten uit ${esc(daarNaam)} verwijderen (${n})</button>` : ""; })()} <button type="button" class="knop klein" data-meldbesluitalles="${m.id}|nieuw|sla">Alles overslaan</button> <button type="button" class="knop klein" data-meldbesluitalles="${m.id}|nieuw|haal">Alles binnenhalen</button></div>
+      ${nieuw.map(x => rij(x, "nieuw", [["haal", "Binnenhalen", "Bij de volgende afstemming in Tijdkompas zetten"], ["sla", "Overslaan", "Niet binnenhalen (komt niet meer terug)"], ["verwijder", `🗑 Uit ${daarNaam} verwijderen`, `Weghalen uit ${daarNaam}`]])).join("")}` : ""}
   </div>`;
+}
+/** Van de "nieuw daar"-taken: welke zijn eigenlijk dubbel (staan al open in Tijdkompas in die lijst, of komen meer dan eens voor)? */
+function nieuwDubbel(m) {
+  const dt = m.details || {}, lijst = d().takenlijsten?.[dt.k]?.lijst, norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const hier = new Set([...d().taken, ...d().projecten].filter(x => x.overzicht === lijst && x.status !== "klaar").map(x => norm(x.titel)));
+  const gezien = new Set();
+  return (dt.nieuw || []).filter(x => { const k = norm(x.titel); if (hier.has(k) || gezien.has(k)) return true; gezien.add(k); return false; });
 }
 async function meldBesluit(m, kant, id, keuze) {
   await takenBesluit(m.details.k, kant, id, keuze);
@@ -490,6 +497,20 @@ function meldingenVenster() {
   dlg3.onclick = (e) => {
     const zoek = (a) => (d().meldingen || []).find(m => m.id === e.target.closest(`[${a}]`)?.getAttribute(a));
     const weg = (m) => { d().meldingen = (d().meldingen || []).filter(x => x !== m); bewaar({ stil: true }); renderBel(); };
+    const md = e.target.closest("[data-melddupdaar]");
+    if (md) {
+      const m = (d().meldingen || []).find(x => x.id === md.dataset.melddupdaar); if (!m?.details) return;
+      const lijst = nieuwDubbel(m), naam = m.details.soort === "google" ? "Google Taken" : "To Do";
+      if (!lijst.length || !confirm(`${lijst.length} dubbele ${lijst.length === 1 ? "taak" : "taken"} verwijderen uit ${naam}?\n\n${[...new Set(lijst.map(x => x.titel))].slice(0, 10).map(t => "• " + t).join("\n")}\n\nTaken die écht nieuw zijn, blijven staan. In Tijdkompas verandert niets.`)) return;
+      dlg3.querySelectorAll("button").forEach(x => { x.disabled = true; });
+      (async () => {
+        let n = 0;
+        try { for (const x of lijst) { await meldBesluit(m, "nieuw", x.id, "verwijder"); n++; } toast(`🗑 ${n} dubbele taken verwijderd uit ${naam}`); }
+        catch (err) { toast("⚠️ Lukte niet helemaal (" + n + " gedaan): " + (err.message || err)); }
+        render(); meldingenVenster();
+      })();
+      return;
+    }
     const mb = e.target.closest("[data-meldbesluit],[data-meldbesluitalles]");
     if (mb) {
       const alles = !!mb.dataset.meldbesluitalles, [mid, kant, a, b] = (mb.dataset.meldbesluit || mb.dataset.meldbesluitalles).split("|");
