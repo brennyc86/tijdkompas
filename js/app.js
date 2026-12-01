@@ -828,6 +828,9 @@ async function aiVerwerk() {
           const delen = [nieuwTekst, m.status ? "Status: " + AISTATUS[m.status] : "", m.bericht ? (m.vraag ? "Vraag gesteld (zie gesprek)" : "Bericht (zie gesprek)") : "", typeof m.deeltaken === "string" ? `Deeltaken bijgewerkt (${ai.deeltaken.filter(y => y.klaar).length}/${ai.deeltaken.length} klaar)` : "", m.tekst ? String(m.tekst) : ""].filter(Boolean);
           ai.log = [...ai.log, { id: m.id, t: m.tijd?.toDate?.()?.toISOString?.() || new Date().toISOString(), door, tekst: delen.join(" — ").slice(0, 4000) }].slice(-30);
           x.ai = ai; iets = true;
+          // links die de agent noemt (resultaat, voorbeeld, pull request…) komen bij de taak te staan, zodat je ze daar terugvindt
+          const urls = [...new Set(String((m.tekst || "") + " " + (m.bericht || "")).match(/https:\/\/[^\s<>"'()]+/g) || [])].map(u => u.replace(/[.,;:!?]+$/, "")).filter(veiligeUrl).slice(0, 10);
+          if (urls.length) { x.links ||= []; for (const u of urls) if (!x.links.some(l => l.url === u)) x.links.push({ url: u, label: `${t.naam}: ${linkInfo(u).label || "link"}` }); }
           if (m.status === "beoordelen") toast(`🤖 „${x.titel}” staat ter beoordeling`);
         }
         try { await aiMeldingWeg(t.id, m.id); } catch {}
