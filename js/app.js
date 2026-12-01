@@ -2220,7 +2220,8 @@ function aiToegangBlok() {
           <div class="hint">Bij een nieuwe taak, jouw antwoord of een teruggestuurde taak roept het doorgeefluik ${esc(au.ai === "gemini" ? "Gemini" : au.ai)} aan (max. 30 keer per dag). Sleutel: ${au.sleutel ? `je eigen (…${esc(au.sleutel.slice(-4))})` : "<b>nog geen — plak hieronder je eigen sleutel</b>"}.</div>
           <label class="veld">${au.sleutel ? "Andere API-sleutel" : "Eigen API-sleutel"} <small class="hint">(uit <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>; zonder betaling = gratis)</small>
             <input type="password" data-aiveld="aisleutel" placeholder="Plak hier je sleutel (AIza…)" autocomplete="off" spellcheck="false" maxlength="200"></label>
-          <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="knop klein" data-actie="aiSeinTest">Seintje testen</button><button type="button" class="knop klein" data-actie="aiAutoUit">Automatisch uitzetten</button></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="knop klein prim" data-actie="aiAutoNu" title="Laat ${esc(t.naam)} nu meteen kijken of er iets voor hem is, en zie wat hij terugzegt">▶ Nu proberen</button><button type="button" class="knop klein" data-actie="aiAutoUit">Automatisch uitzetten</button></div>
+          ${aiStand.get(t.id)?.auto ? `<div class="${aiStand.get(t.id).auto.ok ? "hint" : "waarsch"}" style="margin:0">${aiStand.get(t.id).auto.html}</div>` : ""}
           <div class="hint">Je sleutel wordt bij deze agent bewaard. Wie de geheime link van deze agent heeft, zou hem kunnen lezen; bij een automatische agent geef je die link aan niemand. Twijfel? Maak in AI Studio een nieuwe sleutel en plak die hier.</div></div>`;
         return `<label class="veld">🔔 Seintje als er iets voor ${esc(t.naam)} is <small class="hint">(optioneel: een webhook-adres, bijv. van n8n, Make, Zapier, Slack, Teams, Discord of ntfy.sh — die krijgt bericht bij een nieuwe taak, jouw antwoord of een teruggestuurde taak; de geheime link gaat niet mee)</small>
           <div class="feedurl"><input type="url" data-aiveld="sein" value="${esc(t.sein || "")}" placeholder="https://…" maxlength="500"><button type="button" class="knop klein" data-actie="aiSeinTest" ${t.sein ? "" : "disabled"}>Seintje testen</button></div></label>
@@ -2304,6 +2305,18 @@ async function aiToegangActie(a, el) {
     if (sl && !/^[A-Za-z0-9_.-]{20,200}$/.test(sl)) { toast("Dat lijkt geen API-sleutel (alleen letters, cijfers, - en _)"); return; }
     t.sein = aiAutoUrl(t, "gemini", sl); bewaar(); await aiBijwerken().catch(() => {}); render();
     toast(sl ? `⚡ ${t.naam} antwoordt nu automatisch via Gemini, met je eigen sleutel` : `⚡ ${t.naam} staat op automatisch — plak nog je eigen Gemini-sleutel, anders kan hij niet antwoorden`);
+  } else if (a === "aiAutoNu") {
+    const zet = (ok, html) => { aiStand.set(t.id, { ...(aiStand.get(t.id) || {}), auto: { ok, html } }); render(); };
+    zet(true, `⏳ ${esc(t.naam)} kijkt nu of er iets voor hem is… (kan tot een minuut duren)`);
+    try {
+      await aiBijwerken();
+      const r = await fetch(t.sein, { method: "POST", cache: "no-store" }), j = await r.json().catch(() => ({}));
+      if (j.overgeslagen) zet(true, j.overgeslagen === "niets in aandacht" ? `Er staat niets voor ${esc(t.naam)} klaar: geef hem een taak (of stuur een bericht in een taak van hem).`
+        : j.overgeslagen === "daglimiet" ? "De daglimiet van 30 automatische antwoorden is bereikt; morgen gaat het verder."
+        : "Zijn vorige antwoord wacht nog op verwerking; dat gebeurt nu vanzelf.");
+      else if (r.ok) { const n = (j.meldingen || []).filter(m => !m.fout).length; zet(true, `✓ ${esc(t.naam)} antwoordde met ${n} ${n === 1 ? "melding" : "meldingen"}; die verschijnen zo bij de taken.`); setTimeout(() => aiVerwerk(), 1500); }
+      else zet(false, `<b>Lukte niet.</b> ${esc(j.uitleg || j.fout || ("fout " + r.status))}${j.detail ? `<br><small>${esc(String(j.detail).slice(0, 300))}</small>` : ""}${/Onbekende|404/.test(j.fout || "") ? " — werk het doorgeefluik bij." : ""}`);
+    } catch (e) { zet(false, "<b>Lukte niet:</b> " + esc(e.message || e) + " — staat het doorgeefluik op de nieuwste versie?"); }
   } else if (a === "aiAutoUit") {
     t.sein = ""; bewaar(); await aiBijwerken().catch(() => {}); render(); toast(`${t.naam} antwoordt niet meer automatisch`);
   } else if (a === "aiNieuw") {

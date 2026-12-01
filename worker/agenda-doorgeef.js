@@ -173,17 +173,26 @@ async function autoAi(sleutel, f, params, env) {
   const open = aandacht.filter(x => !wachtend.some(w => w.taak === x.taak && vanMij(w.door)));   // al beantwoord, wacht op verwerking
   if (!open.length) return { status: 200, json: { ok: true, overgeslagen: "antwoord wacht al op verwerking" } };
   const ids = new Set(alle.map(t => t.id));
-  const invoer = JSON.stringify({ agent, aandacht: open, taken: inhoud.taken || [] }).slice(0, 120000);
-  let r;
-  try {
-    r = await fetch(a.url, { method: "POST", headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apisleutel}`, "User-Agent": "Tijdkompas-auto" },
-      body: JSON.stringify({ model, temperature: 0.4, max_tokens: 6000, response_format: { type: "json_object" },
-        messages: [{ role: "system", content: AUTO_REGELS(agent) }, { role: "user", content: invoer }] }) });
-  } catch (e) { r = { ok: false, status: String(e?.message || e), text: async () => "" }; }
+  const nodig = new Set(open.map(x => x.taak));
+  const relevant = (inhoud.taken || []).filter(t => nodig.has(t.id) || (t.taken || []).some(c => nodig.has(c.id) || (c.taken || []).some(g => nodig.has(g.id))));
+  const invoer = JSON.stringify({ agent, aandacht: open, taken: relevant.length ? relevant : (inhoud.taken || []) }).slice(0, 60000);
+  const vraag = async (extra) => {
+    const ac = new AbortController(), klok = setTimeout(() => ac.abort(), 55000);
+    try {
+      return await fetch(a.url, { method: "POST", signal: ac.signal, headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apisleutel}`, "User-Agent": "Tijdkompas-auto" },
+        body: JSON.stringify({ model, temperature: 0.4, max_tokens: 4000, ...extra,
+          messages: [{ role: "system", content: AUTO_REGELS(agent) }, { role: "user", content: invoer }] }) });
+    } catch (e) { return { ok: false, status: ac.signal.aborted ? "tijdslimiet (55 s)" : String(e?.message || e), text: async () => "" }; }
+    finally { clearTimeout(klok); }
+  };
+  let r = await vraag({ response_format: { type: "json_object" }, ...(naam === "gemini" ? { reasoning_effort: "none" } : {}) });
+  if (r.status === 400) r = await vraag({});   // oudere/andere modellen kennen die opties niet
   if (!r.ok) {
-    const uitleg = r.status === 429 ? "het gratis tegoed van de AI is (even) op; later gaat het vanzelf verder" : `de AI gaf fout ${r.status}`;
+    const detail = (await r.text().catch(() => "")).slice(0, 300);
+    const uitleg = r.status === 429 ? "het gratis tegoed van de AI is (even) op; later gaat het vanzelf verder"
+      : r.status === 400 || r.status === 401 || r.status === 403 ? `de AI weigerde (${r.status}); klopt je API-sleutel?` : `de AI gaf fout ${r.status}`;
     if (!wachtend.some(w => w.taak === "algemeen" && vanMij(w.door))) await meldingOpslaan(sleutel, { taak: "algemeen", door: agent, wacht: { soort: r.status === 429 ? "limiet" : "anders", tekst: `Automatisch antwoorden lukte niet: ${uitleg}`, waar: naam } });
-    return { status: 502, json: { fout: `AI-aanroep mislukt (${r.status})`, detail: (await r.text().catch(() => "")).slice(0, 300) } };
+    return { status: 502, json: { fout: `AI-aanroep mislukt (${r.status})`, uitleg, detail } };
   }
   let tekst = "";
   try { tekst = (await r.json())?.choices?.[0]?.message?.content || ""; } catch {}
@@ -215,9 +224,10 @@ async function stuurSein(req, sleutel, f, env, ctx) {
   try {
     const u = new URL(url);
     if (u.host === new URL(req.url).host && u.pathname.replace(/\/$/, "") === `/ai/${sleutel}/auto`) {
-      const klus = autoAi(sleutel, f, u.searchParams, env).catch(() => null);
-      if (ctx?.waitUntil) ctx.waitUntil(klus); else await klus;
-      return aiJson({ ok: true, auto: true });
+      const klus = autoAi(sleutel, f, u.searchParams, env).catch(e => ({ status: 502, json: { fout: String(e?.message || e) } }));
+      if (ctx?.waitUntil) ctx.waitUntil(klus);   // loopt door als de app de verbinding sluit…
+      const r = await klus;                       // …maar normaal wachten we gewoon op het antwoord
+      return aiJson({ ok: r.status < 400, auto: true, ...r.json }, r.status < 400 ? 200 : r.status);
     }
   } catch {}
   let inhoud = {}; try { inhoud = JSON.parse(waarde(f.json) || "{}"); } catch {}
