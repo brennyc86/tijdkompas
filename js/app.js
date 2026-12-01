@@ -840,7 +840,10 @@ function aiWachtZet(t, m) {
 function aiNieuw(t, m) {
   let l = []; try { l = JSON.parse(m.nieuw) || []; } catch { return ""; }
   const p = project(m.taak) || project(taak(m.taak)?.project);
-  if (!p || !aiMag(t, p.id) || p.status === "klaar") return "";
+  // lukt het niet, zeg dan waarom (komt in het logboek, zodat de agent het ziet in plaats van dat het stil verdwijnt)
+  if (!p) return "Taken aanmaken lukte niet: deze taak hoort niet bij een project — knip hem op in deeltaken";
+  if (!aiMag(t, p.id)) return `Taken aanmaken lukte niet: het project „${p.titel}” is niet aan ${t.naam} gegeven (alleen deze taak) — knip hem op in deeltaken, of vraag de eigenaar het project te geven`;
+  if (p.status === "klaar") return `Taken aanmaken lukte niet: het project „${p.titel}” is al afgerond`;
   const gemaakt = [];
   for (const x of l.slice(0, 20)) {
     const titel = String(x?.titel || "").trim().slice(0, 200); if (!titel) continue;

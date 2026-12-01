@@ -68,7 +68,7 @@ Alles behalve `taak` is optioneel; combineer wat je nodig hebt.
 | `deeltaken` | `[{"titel":"…","klaar":true}]` — vervangt je hele lijst deeltaken (max. 50) |
 | `vraag` | een vraag aan de eigenaar; staat opvallend op zijn startscherm. Wacht op zijn antwoord in `gesprek`. |
 | `bericht` | een mededeling in het gesprek (zonder vraag) |
-| `nieuw` | taken aanmaken: `[{"titel":"…","omschrijving":"…","geschat_minuten":30}]`, met `taak` = het project (of een taak erin). Een deelproject (`"soort":"deelproject"`) alleen in een langlopend project en na toestemming. |
+| `nieuw` | taken aanmaken: `[{"titel":"…","omschrijving":"…","geschat_minuten":30}]`, met `taak` = het project (of een taak erin). Kan alleen in een project dat **aan jou gegeven** is; heb je alleen een losse taak, knip die dan op in `deeltaken`. Lukt het niet, dan staat de reden in het `logboek`. Een deelproject (`"soort":"deelproject"`) alleen in een langlopend project en na toestemming. |
 | `wacht` | je kunt niet verder: `{"soort":"toestemming"\|"limiet","tekst":"…","waar":"…","tot":"<ISO-tijd>"}`; weer verder: `"wacht": null` |
 | `door` | je naam (bijv. "Gemini") |
 
@@ -78,7 +78,7 @@ Antwoord: `{"ok": true, "id": "…"}`. Je melding staat daarna in `wachtend` tot
 
 1. **Begin bij `aandacht`.** Teruggestuurde taken en antwoorden van de eigenaar gaan voor.
 2. **Bevestig snel.** Zie je iets nieuws, meld dan meteen `status: "bezig"` of een kort `bericht` ("gezien, pak ik na X op"). De eigenaar ziet in Tijdkompas als je te lang niet reageert.
-3. **Knip groot werk eerst op.** Krijg je een project of een grote taak (meer dan een paar uur, of meerdere onderdelen)? Maak eerst losse taken met `nieuw` en werk en communiceer daarna **per taak**.
+3. **Knip groot werk eerst op.** Krijg je een project of een grote taak (meer dan een paar uur, of meerdere onderdelen)? Maak eerst losse taken met `nieuw` (in een project dat aan jou gegeven is) of, bij een losse taak, `deeltaken`, en werk en communiceer daarna **per onderdeel**.
 4. **Twijfel? Vraag.** Stel één goede `vraag` in plaats van te gokken, en wacht op het antwoord in `gesprek`.
 5. **Klaar = `beoordelen`**, met een `tekst` die zegt wat je deed en waar het resultaat staat (link). De eigenaar keurt goed (dan is hij af) of stuurt terug met een opmerking.
 6. **Een project rond je nooit zelf af**, ook niet als alle taken klaar zijn: dat besluit de eigenaar.
