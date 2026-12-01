@@ -2449,6 +2449,7 @@ function instOverig() {
   <div style="display:flex;gap:8px;flex-wrap:wrap">
     <button class="knop" data-actie="exportJson">⬇ Back-up downloaden</button>
     <button class="knop" data-actie="importJson">⬆ Back-up terugzetten</button>
+    <button class="knop prim" data-actie="dubbelOpruimen" title="Haalt taken en projecten weg die de takenlijst-koppeling de afgelopen 24 uur dubbel binnenhaalde; per lijst en titel blijft de oudste staan">🧹 Dubbele taken opruimen</button>
     <button class="knop prim" data-actie="herstelProjecten" title="Haalt verdwenen projecten terug en hangt losgeraakte taken weer aan hun project; wat er sindsdien bij kwam blijft staan">🛟 Projecten herstellen uit back-up</button>
     ${ingelogd() ? "" : `<button class="knop" data-actie="demo">Voorbeelddata laden</button>`}
     <button class="knop gevaar" data-actie="leeg">Alles wissen en opnieuw beginnen</button>
@@ -2636,7 +2637,9 @@ function sessieBanner() {
   const lijst = [...verlopenSessies.values()].filter(v => verbindingen().some(x => x.id === v.id));
   const schijfVerl = [...schijf.verlopen.values()].filter(v => !lijst.some(x => x.id === v.id));
   const laad = ingelogd() ? laadFouten() : [];
-  return (laad.length ? `<div class="banner">⚠️ <span><b>Niet al je lijsten konden worden geladen</b> (${esc(laad[0])}). Tot dat lukt, stemt Tijdkompas niets af met je takenlijsten en agenda's, zodat er niets dubbel of kwijt raakt. Herlaad de pagina of probeer het later nog eens.</span></div>` : "")
+  const dub = cloudGeladen() || !ingelogd() ? dubbelePlan().weg.length : 0;
+  return (dub >= 3 ? `<div class="banner">🧹 <span>Er staan <b>${dub} taken dubbel</b> in Tijdkompas: de koppeling met je takenlijst haalde ze opnieuw binnen.</span> <button class="knop klein prim" data-actie="dubbelOpruimen">Dubbele taken opruimen</button></div>` : "")
+    + (laad.length ? `<div class="banner">⚠️ <span><b>Niet al je lijsten konden worden geladen</b> (${esc(laad[0])}). Tot dat lukt, stemt Tijdkompas niets af met je takenlijsten en agenda's, zodat er niets dubbel of kwijt raakt. Herlaad de pagina of probeer het later nog eens.</span></div>` : "")
     + (cloud.melding ? `<div class="banner">⚠️ <span>${esc(cloud.melding)}</span></div>` : "") + koppelBanner() + uitnodigingBanner() + lijst.map(v => `<div class="banner">🔑 ${v.token ? `De koppeling met <b>${esc(v.email)}</b> is verlopen.` : `<span>De koppeling met <b>${esc(v.email)}</b> is op dit apparaat (nog) niet verbonden.</span>`}<button class="knop klein" data-actie="vernieuw" data-verbid="${esc(v.id)}">${v.token ? "Opnieuw verbinden" : "Verbinden"}</button></div>`).join("")
     + schijfVerl.map(v => `<div class="banner">🔑 De verbinding met je ${esc(naamVan(v.id))} is verlopen — wijzigingen staan veilig op dit apparaat en gaan mee zodra je opnieuw verbindt.<button class="knop klein" data-actie="vernieuw" data-verbid="${esc(v.id)}">Opnieuw verbinden</button></div>`).join("");
 }
@@ -4854,6 +4857,53 @@ function herstelProjecten(x, bron) {
   bewaar(); render();
   toast(`🛟 Hersteld: ${terug.length} projecten terug, ${taakLinks.length} taken weer bij hun project`);
 }
+/**
+ * Dubbelingen opruimen die de takenlijst-koppeling binnenhaalde toen een lijst (nog) niet geladen was. Per lijst + titel
+ * (+ soort) blijft de oudste staan (het origineel, met project en notities); alleen kopieën die de laatste 24 uur via de
+ * koppeling binnenkwamen (met 'ext') gaan weg. Taken die je zelf maakte, blijven altijd. De koppeling van een kopie gaat
+ * naar het origineel als dat er zelf geen had, zodat de koppeling niets opnieuw binnenhaalt of in Google weggooit.
+ */
+function dubbelePlan() {
+  const D = d(), grens = Date.now() - 24 * 36e5, norm = (x) => String(x || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const tijd = (x) => Date.parse(x.gemaakt || "") || 0, weg = [], overdracht = [];
+  for (const soort of ["projecten", "taken"]) {
+    const groepen = new Map();
+    for (const x of D[soort]) { if (x.status === "klaar") continue; const k = x.overzicht + "|" + norm(x.titel); if (!groepen.has(k)) groepen.set(k, []); groepen.get(k).push(x); }
+    for (const [k, g] of groepen) {
+      g.sort((a, b) => tijd(a) - tijd(b));
+      // een project dat als losse taak binnenkwam (Google/To Do kennen geen projecten): weg als het echte project er (ouder) nog is
+      const proj = soort === "taken" ? D.projecten.find(p => p.status !== "klaar" && p.overzicht + "|" + norm(p.titel) === k && tijd(p) < tijd(g[0]) && !weg.includes(p)) : null;
+      if (proj) {
+        const kopie = g.filter(x => x.ext && tijd(x) > grens);
+        if (!proj.ext) { const metExt = kopie.find(x => x.ext); if (metExt) overdracht.push([proj, metExt.ext]); }
+        weg.push(...kopie); continue;
+      }
+      if (g.length < 2) continue;
+      const houd = g[0], rest = g.slice(1).filter(x => x.ext && tijd(x) > grens);
+      if (!rest.length) continue;
+      if (!houd.ext) { const metExt = rest.find(x => x.ext); if (metExt) overdracht.push([houd, metExt.ext]); }
+      weg.push(...rest);
+    }
+  }
+  return { weg, overdracht };
+}
+async function dubbelOpruimen() {
+  const { weg, overdracht } = dubbelePlan();
+  if (!weg.length) { toast("Geen dubbel binnengehaalde taken gevonden"); return; }
+  const tel = new Map(); for (const x of weg) tel.set(x.titel, (tel.get(x.titel) || 0) + 1);
+  const voorbeeld = [...tel].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([t, n]) => `• ${t} (${n}× te veel)`).join("\n");
+  const P = weg.filter(x => x.type === "project").length;
+  if (!confirm(`${weg.length} dubbel binnengehaalde ${weg.length === 1 ? "item" : "items"} weghalen (${weg.length - P} taken, ${P} projecten)? Per titel blijft de oudste staan.\n\n${voorbeeld}${tel.size > 12 ? `\n… en nog ${tel.size - 12} titels` : ""}\n\nEerst wordt een herstelpunt gemaakt.`)) return;
+  doeTakenSync.bezig = true;   // niet tussendoor afstemmen
+  try {
+    await maakHerstelpunt("vóór dubbele taken opruimen");
+    for (const [houd, ext] of overdracht) houd.ext = { ...ext };
+    for (const x of weg.filter(x => x.type === "taak")) verwijder(x);
+    for (const x of weg.filter(x => x.type === "project")) verwijder(x);
+    bewaar(); render();
+    toast(`🧹 ${weg.length} dubbele items weggehaald`);
+  } finally { doeTakenSync.bezig = false; }
+}
 // ---------- herstelpunten: elke paar uur een kopie van je gegevens op dit apparaat (IndexedDB, laatste 12) ----------
 const HP_DB = "tijdkompas_herstel";
 function hpOpen() {
@@ -5046,6 +5096,7 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
     }
     else if (a === "wisBezet") { e.preventDefault(); d().bezet = d().bezet.filter(b => verbindingVanBron(b.bron)); bewaar(); }
     else if (a === "exportJson") download(`tijdkompas-backup-${vandaagStr()}.json`, JSON.stringify(d(), null, 1), "application/json");
+    else if (a === "dubbelOpruimen") await dubbelOpruimen();
     else if (a === "herstelProjecten") {
       const [b] = await kiesBestand(".json,application/json"); if (!b) return;
       let x; try { x = JSON.parse(b.tekst); if (!Array.isArray(x.taken) || !Array.isArray(x.projecten)) throw 0; } catch { toast("Dit is geen geldige Tijdkompas-back-up"); return; }
