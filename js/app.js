@@ -5446,16 +5446,27 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catc
 // meer en schrijft het de AI-link niet meer (een oud tabblad kon nieuwere gegevens overschrijven), en herlaadt het zodra dat
 // kan: als je terugkomt naar het tabblad, of na een minuut zonder dat je iets aan het typen bent of een venster open hebt.
 const leesVersie = () => fetch("sw.js", { cache: "no-store" }).then(r => r.ok ? r.text() : "").then(t => (t.match(/tijdkompas-v\d+/) || [""])[0]).catch(() => "");
-let mijnVersie = "";
-leesVersie().then(v => { mijnVersie = v; });
+let mijnVersie = "", nieuwsteVersie = "";
+const kort = (v) => String(v).replace("tijdkompas-", "");
+function toonVersie() {
+  const b = $("#versieLabel"); if (!b || !mijnVersie) return;
+  const nieuwer = nieuwsteVersie && nieuwsteVersie !== mijnVersie;
+  b.hidden = false; b.classList.toggle("nieuwer", !!nieuwer);
+  b.textContent = nieuwer ? `${kort(mijnVersie)} → ${kort(nieuwsteVersie)} ⟳` : kort(mijnVersie);
+  b.title = nieuwer ? `Je gebruikt ${kort(mijnVersie)}; ${kort(nieuwsteVersie)} staat klaar — klik om te herladen` : `Je gebruikt de nieuwste versie (${kort(mijnVersie)})`;
+}
+$("#versieLabel")?.addEventListener("click", () => { if (nieuwsteVersie && nieuwsteVersie !== mijnVersie) location.reload(); else { leesVersie().then(v => { nieuwsteVersie = v; toonVersie(); toast(v && v !== mijnVersie ? "Er staat een nieuwere versie klaar" : `Je gebruikt de nieuwste versie (${kort(mijnVersie)})`); }); } });
+leesVersie().then(v => { mijnVersie = v; toonVersie(); });
 function herlaadAlsHetKan() {
   if (document.activeElement?.matches?.("input,textarea,select") || document.querySelector("dialog[open]")) return false;
   location.reload(); return true;
 }
 setInterval(async () => {
-  if (!mijnVersie || appStaat.verouderd) return;
+  if (!mijnVersie) return;
   const v = await leesVersie();
-  if (v && v !== mijnVersie) {
+  if (!v || v === mijnVersie) return;
+  const opnieuw = v !== nieuwsteVersie; nieuwsteVersie = v; toonVersie();
+  if (opnieuw) {   // één keer per nieuwe versie: herstelpunt + melding
     appStaat.verouderd = true;
     maakHerstelpunt("vóór update naar " + v);   // eerst je gegevens veiligstellen
     if (document.visibilityState === "hidden") return;

@@ -1009,3 +1009,7 @@ dialog.mdlg{width:min(520px,calc(100vw - 16px));padding:14px;overflow:auto}
 .meldtaak{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 0;border-bottom:1px dashed var(--rand)}
 .meldtaak>span:first-child{overflow-wrap:anywhere}
 .herstelpunten summary{cursor:pointer;font-weight:600;margin:8px 0}
+
+/* versie bovenin (v130): direct zien welke versie je gebruikt en of er een nieuwere klaarstaat */
+.versielabel{flex:none;border:1px solid var(--rand);background:transparent;color:var(--meta);border-radius:999px;padding:2px 8px;font-size:12px;cursor:pointer;margin-left:-4px}
+.versielabel.nieuwer{border-color:var(--q-delegeren,#e0a000);color:var(--q-delegeren,#e0a000);font-weight:700}
