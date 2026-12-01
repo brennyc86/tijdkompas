@@ -861,6 +861,11 @@ a.koersitem{text-decoration:none;color:inherit}
 
 /* ---------- AI-taken ---------- */
 .tag.aitag{border-color:var(--accent);color:var(--accent)}
+.tag.aitag.ai-bezig{border-color:var(--groen);color:var(--groen);font-weight:600}
+.tag.aitag.ai-stil{border-color:var(--meta);color:var(--meta);border-style:dashed}
+.aiwerkt{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--groen);margin-right:2px;animation:aiwerkt 1.6s ease-in-out infinite}
+@keyframes aiwerkt{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.7)}}
+@media (prefers-reduced-motion:reduce){.aiwerkt{animation:none}}
 .tag.aitag.ai-beoordelen{border-color:var(--q-delegeren);color:var(--q-delegeren);font-weight:600}
 /* AI-agent wacht op jou (vraag of beoordelen): opvallende label, rij en blok bovenaan de taak */
 .tag.aitag.actie{background:var(--q-delegeren);border-color:var(--q-delegeren);color:#1b1405;font-weight:700}

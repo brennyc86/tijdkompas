@@ -303,7 +303,14 @@ function aiTag(it) {
   const naam = esc(agentNaam(aiAgent(it)));
   if (aiVraagOpen(it)) return `<span class="tag aitag actie" title="${naam} wacht op je antwoord — open de taak om te antwoorden">❓ Vraag van ${naam}</span>`;
   if (st === "beoordelen") return `<span class="tag aitag actie" title="${naam} is klaar — open de taak om goed te keuren of terug te sturen">👀 ${naam} is klaar · beoordelen</span>`;
-  return `<span class="tag aitag ai-${st}" title="${it.ai?.aan ? "Gegeven aan agent " + naam : "Hoort bij AI-project „" + esc(aiProject(it)?.titel || "") + "”"}: ${AISTATUS[st]}">🤖 ${naam}${st === "beoordelen" ? " · ter beoordeling" : st === "bezig" ? " · bezig" : ""}${n ? ` · ${k}/${n}` : ""}</span>`;
+  const deel = n ? ` · ${k}/${n}` : "", waar = it.ai?.aan ? "Gegeven aan agent " + naam : "Hoort bij AI-project „" + esc(aiProject(it)?.titel || "") + "”";
+  if (st === "bezig") {                                            // een agent heeft hem opgepakt: jij hoeft niets te doen
+    const laatst = Math.max(0, ...(it.ai?.log || []).map(l => Date.parse(l.t) || 0)), dagen = laatst ? Math.floor((Date.now() - laatst) / 864e5) : 0;
+    if (dagen >= 2) return `<span class="tag aitag ai-stil" title="${waar}. ${naam} heeft hem opgepakt, maar meldt al ${dagen} dagen niets — misschien even navragen in het gesprek">⏸ ${naam} · stil sinds ${dagen} dagen${deel}</span>`;
+    return `<span class="tag aitag ai-bezig" title="${waar}. ${naam} werkt eraan — je hoeft niets te doen${laatst ? "; laatste melding " + esc(fmtDatum(dagStr(new Date(laatst))) + " " + fmtTijd(new Date(laatst).toISOString())) : ""}"><i class="aiwerkt" aria-hidden="true"></i>${naam} werkt eraan${deel}</span>`;
+  }
+  if (it.ai?.opmerking) return `<span class="tag aitag ai-${st}" title="${waar}: teruggestuurd met jouw opmerking — wacht tot ${naam} hem weer oppakt">↩ Teruggestuurd naar ${naam}${deel}</span>`;
+  return `<span class="tag aitag ai-${st}" title="${waar}: ${AISTATUS[st]} — ${naam} heeft hem nog niet opgepakt">🤖 ${naam} · nog niet opgepakt${deel}</span>`;
 }
 function linkjes(it) {
   return (it.links || []).length ? `<span class="linkjes">${it.links.map(l => { const i = linkInfo(l.url);
@@ -352,6 +359,7 @@ const wanneer = (iso) => `${fmtDatum(dagStr(new Date(iso)))} ${fmtTijd(iso)}`;
 function planTag(t) {
   if (t.status === "klaar" || (t.type === "project" && d().taken.some(x => x.project === t.id && x.status !== "klaar"))) return "";
   const s = planStatus(t);
+  if (isAi(t) && s.soort === "niet") return "";              // een AI-taak wordt niet in jouw agenda ingepland: geen "nog niet ingepland"-oproep
   const door = isMijn(t) && !doorGelinktIngepland(t) ? "" : " door " + wieTekst(t);
   if (s.soort === "ja") return `<button type="button" class="plantag ja" data-plan="${t.id}" data-ptype="${t.type}" title="Ingepland${esc(door)}${s.blokken.length > 1 ? ` in ${s.blokken.length} blokken` : ""} — klik om te verplaatsen of bij te plannen">📅 ${wanneer(s.van)}${s.blokken.length > 1 ? ` <small>+${s.blokken.length - 1}</small>` : ""}</button>`;
   if (s.soort === "deels") return `<button type="button" class="plantag deels" data-plan="${t.id}" data-ptype="${t.type}" title="Deels ingepland: ${fmtDuur(s.min)} van ${fmtDuur(s.nodig)} — klik om de rest in te plannen">◐ ${wanneer(s.van)} · nog ${fmtDuur(s.rest)}</button>`;
@@ -722,6 +730,7 @@ async function aiVerwerk() {
         if (x && isAi(x) && aiMag(t, x.id) && x.status !== "klaar" && !(x.ai?.log || []).some(l => l.id === m.id)) {
           const ai = { aan: !!x.ai?.aan, agent: x.ai?.agent || "", status: aiStatus(x), deeltaken: x.ai?.deeltaken || [], log: x.ai?.log || [], opmerking: x.ai?.opmerking || "" };
           if (m.status && AISTATUS[m.status]) ai.status = m.status;
+          else if (ai.status === "open" && (typeof m.deeltaken === "string" || (m.tekst && !m.vraag) || (m.bericht && !m.vraag))) ai.status = "bezig";   // meldt voortgang → opgepakt (ook als de AI vergat 'bezig' te zetten)
           if (typeof m.deeltaken === "string") { try { const dl = JSON.parse(m.deeltaken);
             if (Array.isArray(dl)) ai.deeltaken = dl.filter(y => y && typeof y.titel === "string" && y.titel.trim()).slice(0, 50).map((y, i) => ({ id: "d" + i, titel: y.titel.trim().slice(0, 200), klaar: !!y.klaar })); } catch {} }
           if (typeof m.bericht === "string" && m.bericht.trim()) {
