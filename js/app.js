@@ -405,6 +405,7 @@ function itemRij(t, { toonProject = true, toonOv = true } = {}) {
 
 function toast(tekst, actie) {
   const acties = Array.isArray(actie) ? actie.filter(Boolean) : actie ? [actie] : [];
+  if (/^⚠️/.test(String(tekst)) && !toast.vast && !acties.length) { waarschuw(tekst); return; }   // elke waarschuwing ook bij 🔔
   let t = $("#toast");
   if (!t) { t = document.createElement("div"); t.id = "toast"; t.setAttribute("role", "status"); t.setAttribute("aria-live", "polite"); document.body.appendChild(t); }   // was mee weggeveegd met een venster dat opnieuw getekend werd
   t.textContent = tekst; t.classList.add("aan");
@@ -415,7 +416,68 @@ function toast(tekst, actie) {
     const b = document.createElement("button"); b.type = "button"; b.className = "knop klein"; b.textContent = a.label;
     b.onclick = () => { t.classList.remove("aan"); a.f(); }; t.append(" ", b);
   }
-  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("aan"), acties.length ? 8000 : 2600);
+  const vast = /^⚠️/.test(String(tekst)) || toast.vast;
+  if (vast) {                                       // een waarschuwing blijft staan tot je hem wegklikt, en is terug te zien bij 🔔
+    toast.vast = false; t.classList.add("vast");
+    if (!acties.length) { const b = document.createElement("button"); b.type = "button"; b.className = "knop klein"; b.textContent = "Details"; b.onclick = () => { t.classList.remove("aan"); meldingenVenster(); }; t.append(" ", b); }
+    const x = document.createElement("button"); x.type = "button"; x.className = "knop klein"; x.textContent = "✕"; x.title = "Wegklikken (blijft terug te zien bij 🔔)"; x.setAttribute("aria-label", "Melding sluiten");
+    x.onclick = () => t.classList.remove("aan"); t.append(" ", x);
+    clearTimeout(toast.h); return;
+  }
+  t.classList.remove("vast");
+  const duur = acties.length ? 9000 : 4500;
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("aan"), duur);
+  t.onmouseenter = () => clearTimeout(toast.h);    // aanwijzen = blijven staan; daarna nog even
+  t.onmouseleave = () => { if (!t.classList.contains("vast")) { clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("aan"), 2500); } };
+}
+// ---------- meldingen: waarschuwingen blijven bewaard (🔔 bovenin), met acties ----------
+// sleutel: zonder getallen, zodat "4 taken lijken weg" en "5 taken lijken weg" dezelfde melding zijn (voor 'niet meer tonen')
+const meldSleutel = (t) => String(t).replace(/^⚠️\s*/, "").replace(/\d+/g, "#").replace(/\s+/g, " ").trim().slice(0, 160);
+/** Waarschuwing: bewaren bij 🔔 en tonen tot je hem wegklikt — tenzij je eerder 'akkoord, niet meer tonen' koos. waar: tabblad in Instellingen */
+function waarschuw(tekst, { waar = "" } = {}) {
+  const k = meldSleutel(tekst), schoon = String(tekst).replace(/^⚠️\s*/, "");
+  if ((d().meldingNegeer || []).includes(k)) return;
+  d().meldingen = [{ id: uid(), k, t: new Date().toISOString(), tekst: schoon.slice(0, 800), waar, gelezen: false }, ...(d().meldingen || []).filter(m => m.k !== k)].slice(0, 40);
+  bewaar({ stil: true }); renderBel();
+  toast.vast = true; toast("⚠️ " + schoon);
+}
+function renderBel() {
+  const b = $("#belKnop"); if (!b) return;
+  const l = d().meldingen || [], n = l.filter(m => !m.gelezen).length;
+  b.hidden = !l.length; b.classList.toggle("nieuw", n > 0);
+  b.querySelector(".belteller").textContent = n ? String(n) : "";
+  b.title = n ? `${n} nieuwe ${n === 1 ? "melding" : "meldingen"}` : "Meldingen";
+}
+function meldingenVenster() {
+  const l = d().meldingen || [], negeer = d().meldingNegeer || [];
+  const tijd = (t) => new Date(t).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const WAAR = { koppelingen: "Agenda's & accounts" };
+  dlg3.innerHTML = `<form method="dialog" class="meldingen"><h2>🔔 Meldingen</h2>
+    ${l.length ? `<div class="meldlijst">${l.map(m => `<div class="meldrij${m.gelezen ? "" : " nieuw"}" data-meld="${m.id}">
+      <div class="hint">${esc(tijd(m.t))}${m.gelezen ? "" : " · nieuw"}</div><div class="meldtekst">⚠️ ${esc(m.tekst)}</div>
+      <div class="aiknoppen"><button type="button" class="knop klein prim" data-meldtaak="${m.id}" title="Maak er een taak van, dan plan je in wanneer je het oplost">📋 Taak van maken</button>
+        ${m.waar ? `<button type="button" class="knop klein" data-meldwaar="${esc(m.waar)}">➜ Naar ${esc(WAAR[m.waar] || "instellingen")}</button>` : ""}
+        <button type="button" class="knop klein" data-meldok="${m.id}" title="Deze melding komt niet meer terug (ook niet als hij opnieuw gebeurt)">✓ Akkoord, niet meer tonen</button>
+        <button type="button" class="knop klein" data-meldweg="${m.id}" title="Weghalen; komt terug als het opnieuw gebeurt">Weghalen</button></div></div>`).join("")}</div>`
+      : `<p class="hint">Geen meldingen.</p>`}
+    ${negeer.length ? `<p class="hint">${negeer.length} ${negeer.length === 1 ? "melding staat" : "meldingen staan"} op 'niet meer tonen'. <button type="button" class="knop klein" data-meldnegeerweg>Weer tonen</button></p>` : ""}
+    <div class="aiknoppen" style="justify-content:flex-end">${l.length ? `<button type="button" class="knop klein" data-meldallesweg>Alles weghalen</button>` : ""}<button class="knop prim" value="ok">Sluiten</button></div></form>`;
+  if (l.some(m => !m.gelezen)) { d().meldingen = l.map(m => ({ ...m, gelezen: true })); bewaar({ stil: true }); renderBel(); }
+  dlg3.onclick = (e) => {
+    const zoek = (a) => (d().meldingen || []).find(m => m.id === e.target.closest(`[${a}]`)?.getAttribute(a));
+    const weg = (m) => { d().meldingen = (d().meldingen || []).filter(x => x !== m); bewaar({ stil: true }); renderBel(); };
+    if (e.target.closest("[data-meldtaak]")) {
+      const m = zoek("data-meldtaak"); if (!m) return;
+      const t = nieuweTaak({ titel: "Oplossen: " + m.tekst.replace(/[„”]/g, "").slice(0, 90), notitie: "Melding van " + tijd(m.t) + ":\n" + m.tekst, overzicht: standaardLijst(), urgent: false, belangrijk: true });
+      weg(m); dlg3.close(); toast("Taak gemaakt — plan hem in wanneer het uitkomt"); render(); openEditor(t); return;
+    }
+    if (e.target.closest("[data-meldwaar]")) { dlg3.close(); location.hash = "#instellingen"; setTimeout(() => document.querySelector(`[data-tab="${e.target.closest("[data-meldwaar]").dataset.meldwaar}"]`)?.click(), 50); return; }
+    if (e.target.closest("[data-meldok]")) { const m = zoek("data-meldok"); if (!m) return; d().meldingNegeer = [...new Set([...(d().meldingNegeer || []), m.k])].slice(-100); weg(m); toast("Deze melding komt niet meer terug"); meldingenVenster(); return; }
+    if (e.target.closest("[data-meldweg]")) { const m = zoek("data-meldweg"); if (m) weg(m); meldingenVenster(); return; }
+    if (e.target.closest("[data-meldallesweg]")) { d().meldingen = []; bewaar({ stil: true }); renderBel(); meldingenVenster(); return; }
+    if (e.target.closest("[data-meldnegeerweg]")) { d().meldingNegeer = []; bewaar({ stil: true }); toast("Alle meldingen worden weer getoond"); meldingenVenster(); return; }
+  };
+  if (!dlg3.open) dlg3.showModal();
 }
 
 // gaat het venster met de melding erin dicht, dan de melding terug naar de pagina
@@ -561,7 +623,7 @@ function render() {
   if (takenVerbindingen().length && !doeTakenSync.bezig && Object.values(d().takenlijsten || {}).some(x => x.lijst)
       && Date.now() - new Date(d().takenSync || 0) > 2 * 60e3) setTimeout(() => doeTakenSync(true), 50);
   window.scrollTo(0, scroll);
-  renderAccount();
+  renderAccount(); renderBel();
   zetThema();
   if (dlg3.open && instOpen) tekenInst();
 }
@@ -2388,6 +2450,7 @@ function renderAccount() {
   k.querySelector(".avatar").innerHTML = g?.foto ? `<img src="${esc(g.foto)}" alt="" referrerpolicy="no-referrer">` : g ? esc(g.naam[0].toUpperCase()) : "⌂";
   k.title = g ? `${g.email}${cloud.fout ? " · " + cloud.fout : ""}` : "Inloggen";
 }
+$("#belKnop")?.addEventListener("click", () => meldingenVenster());
 $("#accountKnop").addEventListener("click", () => {
   const g = cloud.gebruiker;
   dlg.innerHTML = `<form method="dialog"><div class="dkop"><h2>${g ? "Je account" : "Inloggen bij Tijdkompas"}</h2><button type="button" class="sluit" data-sluit aria-label="Sluiten">×</button></div>
@@ -2523,7 +2586,7 @@ async function doeOphalen(stil = false) {
   if (links.length) { r.fouten.push(...await verversLinks()); d().agendaSync = new Date().toISOString(); bewaar(); }
   r.verlopen.forEach(v => verlopenSessies.set(v.id, v));
   reisStraks(3000);
-  if (r.fouten.length) toast(r.fouten[0]);
+  if (r.fouten.length) r.fouten.forEach(f => waarschuw(f, { waar: "koppelingen" }));
   else if (!stil) toast(`Agenda's opgehaald (${d().bezet.filter(b => verbindingVanBron(b.bron)).length} afspraken)`);
 }
 async function doeTakenSync(stil = true) {
@@ -2532,7 +2595,7 @@ async function doeTakenSync(stil = true) {
   try {
     const r = await syncTaken({ maakLijst: maakTakenLijst });
     r.verlopen.forEach(v => verlopenSessies.set(v.id, v));
-    if (r.fouten.length) toast(r.fouten[0]);
+    if (r.fouten.length) r.fouten.forEach(f => waarschuw(f, { waar: "koppelingen" }));
     else if (!stil || r.binnen || r.weg) toast(`Taken bijgewerkt: ${r.binnen} binnengehaald, ${r.naar + r.bij} gewijzigd, ${r.weg} weg`);
   } finally { doeTakenSync.bezig = false; takenLaatst = takenAfdruk(); }
   render();
@@ -2593,7 +2656,7 @@ document.addEventListener("visibilitychange", () => {
 async function doeNaarAgenda(alleen = null, { stil = false } = {}) {
   const r = await zetNaarAgendas({ alleen });
   r.verlopen.forEach(v => verlopenSessies.set(v.id, v));
-  if (r.fouten.length) toast(r.fouten[0]);
+  if (r.fouten.length) r.fouten.forEach(f => waarschuw(f, { waar: "koppelingen" }));
   else if (stil) { if (r.nieuw || r.weg) toast(`In je agenda gezet wat je vanuit een ander account inplande (${r.nieuw} nieuw${r.weg ? `, ${r.weg} weg` : ""})`); }
   else toast(`Agenda bijgewerkt: ${r.nieuw} nieuw, ${r.bij} gewijzigd, ${r.weg} verwijderd${r.verlopen.length ? " — log opnieuw in voor de rest" : ""}`);
   render();
