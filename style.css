@@ -985,3 +985,8 @@ dialog.mdlg{width:min(520px,calc(100vw - 16px));padding:14px;overflow:auto}
 .mkaart{margin-top:auto;background:var(--paneel);border:1px solid var(--rand);border-left:4px solid var(--ok);border-radius:8px;padding:6px 8px;font-size:13px;box-shadow:var(--schaduw);cursor:grab;touch-action:none;user-select:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
 .mvak.mnog .mkaart{margin-top:0}
 .mkaart.sleept{cursor:grabbing;position:relative;z-index:5;opacity:.9}
+/* nieuwe berichten van een agent: net zo opvallend als een vraag (v114) */
+.aiberichten{border-left-color:var(--accent)}
+.aiberichten .aiinvoer textarea{min-height:34px}
+.item.actie,.pkaart.actie{border-left-width:4px}
+.item.actie .ititel::before,.pkaart.actie h2::before{content:"● ";color:var(--q-delegeren)}

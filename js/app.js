@@ -323,7 +323,8 @@ function aiTag(it) {
   const st = aiStatus(it), n = (it.ai?.deeltaken || []).length, k = (it.ai?.deeltaken || []).filter(x => x.klaar).length;
   const naam = esc(agentNaam(aiAgent(it)));
   if (aiVraagOpen(it)) return `<span class="tag aitag actie" title="${naam} wacht op je antwoord — open de taak om te antwoorden">❓ Vraag van ${naam}</span>`;
-  if (st === "beoordelen") return `<span class="tag aitag actie" title="${naam} is klaar — open de taak om goed te keuren of terug te sturen">👀 ${naam} is klaar · beoordelen</span>`;
+  if (st === "beoordelen") return `<span class="tag aitag actie" title="${naam} is klaar — open de taak om goed te keuren of terug te sturen">👀 ${naam} is klaar · beoordelen</span>${aiBerichtNieuw(it) ? `<span class="tag aitag actie">💬 nieuw bericht</span>` : ""}`;
+  if (aiBerichtNieuw(it)) return `<span class="tag aitag actie" title="Open de taak om het bericht van ${naam} te lezen">💬 Nieuw bericht van ${naam}</span>`;
   const deel = n ? ` · ${k}/${n}` : "", waar = it.ai?.aan ? "Gegeven aan agent " + naam : "Hoort bij AI-project „" + esc(aiProject(it)?.titel || "") + "”";
   if (st === "bezig") {                                            // een agent heeft hem opgepakt: jij hoeft niets te doen
     const laatst = Math.max(0, ...(it.ai?.log || []).map(l => Date.parse(l.t) || 0)), dagen = laatst ? Math.floor((Date.now() - laatst) / 864e5) : 0;
@@ -710,7 +711,17 @@ function aiWerkBlok() {
 }
 function aiBeoordelenBlok() {
   const vragen = [...d().projecten, ...d().taken].filter(x => (x.status !== "klaar" || x.ai?.aan) && isAi(x) && aiVraagOpen(x));   // uit alle lijsten: een agent die wacht, wil je zien
-  return aiVragenBlok(vragen) + aiKlaarBlok();
+  const berichten = [...d().projecten, ...d().taken].filter(x => isAi(x) && aiBerichtNieuw(x)).sort((a, b) => String(b.ai.chat.at(-1).t).localeCompare(String(a.ai.chat.at(-1).t)));
+  return aiVragenBlok(vragen) + aiBerichtenBlok(berichten) + aiKlaarBlok();
+}
+function aiBerichtenBlok(lijst) {
+  if (!lijst.length) return "";
+  return `<div class="paneel aibeoordeel aiberichten"><h3 style="margin-top:0">💬 Nieuwe berichten van je agenten</h3>
+    ${lijst.map(x => { const v = x.ai.chat.at(-1);
+      return `<div class="airij"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">🤖 ${esc(v.naam || agentNaam(aiAgent(x)))} · ${esc(v.t ? fmtTijd(v.t) : "")}${x.status === "klaar" ? " · al goedgekeurd" : ""}</small>
+        <div class="aitekst">${esc(v.tekst)}</div>
+        <div class="aiinvoer"><textarea data-aiantwoord="${x.id}" rows="1" placeholder="Reageren (hoeft niet)…"></textarea><button type="button" class="knop klein" data-aiantwoordstuur="${x.id}" data-aitype="${x.type}">Reageren</button>
+        <button type="button" class="knop klein" data-aigelezen="${x.id}" data-aitype="${x.type}">✓ Gelezen</button></div></div></div>`; }).join("")}</div>`;
 }
 function aiVragenBlok(lijst) {
   if (!lijst.length) return "";
@@ -900,14 +911,33 @@ function aiEditorBlok(c, item, nieuw) {
 }
 /** Staat er een vraag van de agent open (laatste bericht is een vraag van hem)? */
 const aiVraagOpen = (x) => { const l = (x?.ai?.chat || []).at(-1); return !!(l && l.van === "ai" && l.vraag); };
-/** Moet jij iets doen voor deze AI-taak/project? "vraag" (de agent wacht op je antwoord), "beoordelen" (de agent is klaar) of "" */
-const aiActie = (x) => !x || x.status === "klaar" || !isAi(x) ? "" : aiVraagOpen(x) ? "vraag" : aiStatus(x) === "beoordelen" ? "beoordelen" : "";
+/** Een nieuw (ongelezen) bericht van de agent: het laatste in het gesprek is van hem, geen vraag, en je hebt de taak sindsdien niet geopend */
+const aiBerichtNieuw = (x) => { const l = (x?.ai?.chat || []).at(-1); return !!(l && l.van === "ai" && !l.vraag && String(l.t || "") > String(d().aiGelezen?.[x.id] || "")); };
+/** Bericht gelezen (taak geopend, beantwoord of 'gelezen' getikt) — op al je apparaten */
+function aiZetGelezen(x) {
+  const l = (x?.ai?.chat || []).at(-1); if (!l || !aiBerichtNieuw(x)) return;
+  const g = Object.entries({ ...(d().aiGelezen || {}), [x.id]: l.t }).sort((a, b) => String(b[1]).localeCompare(String(a[1]))).slice(0, 200);
+  d().aiGelezen = Object.fromEntries(g); bewaar();
+}
+/** Moet jij iets doen voor deze AI-taak/project? "vraag" (de agent wacht op je antwoord), "beoordelen" (de agent is klaar),
+ *  "bericht" (nieuw bericht van de agent) of "" */
+const aiActie = (x) => !x || x.status === "klaar" || !isAi(x) ? "" : aiVraagOpen(x) ? "vraag" : aiStatus(x) === "beoordelen" ? "beoordelen" : aiBerichtNieuw(x) ? "bericht" : "";
 /** Taken in een project (en zijn deelprojecten) waar een agent op jou wacht */
 const aiActiesIn = (p) => [p, ...deelprojecten(p.id)].flatMap(x => [...(x === p ? [] : [x]), ...takenVan(x.id)]).filter(aiActie);
 const actieKlasse = (x) => aiActie(x) ? " actie" : "";
 /** Bovenaan in de taak: de open vraag (met antwoordvak) of de beoordeling, zodat je niet hoeft te zoeken */
 function aiActieBlok(c) {
-  const a = aiActie(c); if (!a) return "";
+  const nieuwBer = isAi(c) && aiBerichtNieuw(c), a = aiActie(c);
+  if (nieuwBer) setTimeout(() => aiZetGelezen(c), 0);   // je hebt hem nu voor je
+  const ber = nieuwBer ? (() => { const v = c.ai.chat.at(-1);
+    return `<div class="paneel aiactie aiberichtnieuw"><b>💬 Nieuw bericht van ${esc(v.naam || agentNaam(aiAgent(c)))}</b> <small class="hint">${esc(v.t ? fmtDatum(dagStr(new Date(v.t))) + " " + fmtTijd(v.t) : "")}</small>
+      <div class="aitekst">${esc(v.tekst)}</div>
+      <div class="aiinvoer"><textarea data-aichattekst rows="2" placeholder="Reageren (hoeft niet)…"></textarea><button type="button" class="knop klein" data-aichatstuur="${c.id}" data-aitype="${c.type}">Reageren</button></div>
+      <a href="#" class="hint" data-naargesprek>Hele gesprek bekijken ↓</a></div>`; })() : "";
+  if (!a || a === "bericht") return ber;
+  return ber + aiActieBlok2(c, a);
+}
+function aiActieBlok2(c, a) {
   const naam = esc(agentNaam(aiAgent(c)));
   if (a === "vraag") { const v = c.ai.chat.at(-1);
     return `<div class="paneel aiactie"><b>❓ ${esc(v.naam || agentNaam(aiAgent(c)))} heeft een vraag</b> <small class="hint">${esc(v.t ? fmtDatum(dagStr(new Date(v.t))) + " " + fmtTijd(v.t) : "")}</small>
@@ -1114,7 +1144,7 @@ function kortKaart(p) {
       <div class="balk"><i style="width:${v.pct}%"></i></div>
       <div class="cijfers"><span>${v.klaar}/${v.totaal} taken klaar</span><span title="Bestede tijd / geschatte tijd">${fmtDuur(v.werkelijk) || "0"} / ${fmtDuur(schat) || "?"}</span></div>
       ${p.schatting && v.schatTaken && Math.abs(p.schatting - v.schatTaken) > 30 ? `<div class="vergelijk">Projectschatting ${fmtDuur(p.schatting)} · som van taken ${fmtDuur(v.schatTaken)}</div>` : ""}
-      ${open.length ? `<div class="lijst subtaken">${open.slice(0, 3).map(t => `<div class="imeta">${{ vraag: "❓", beoordelen: "👀" }[aiActie(t)] || "○"} ${esc(t.titel)} ${t.schatting ? "· " + fmtDuur(t.schatting) : ""}</div>`).join("")}${open.length > 3 ? `<div class="imeta">+ ${open.length - 3} meer</div>` : ""}</div>` : ""}
+      ${open.length ? `<div class="lijst subtaken">${open.slice(0, 3).map(t => `<div class="imeta">${{ vraag: "❓", beoordelen: "👀", bericht: "💬" }[aiActie(t)] || "○"} ${esc(t.titel)} ${t.schatting ? "· " + fmtDuur(t.schatting) : ""}</div>`).join("")}${open.length > 3 ? `<div class="imeta">+ ${open.length - 3} meer</div>` : ""}</div>` : ""}
       ${linkjes(p)}
     </article>`;
 }
@@ -3207,8 +3237,8 @@ function projectRijPlan(p) {
 /** Bij een project: hoeveel taken erin op jou wachten (vraag of beoordelen) */
 function aiWachtTag(l) {
   if (!l.length) return "";
-  const v = l.filter(x => aiActie(x) === "vraag").length, b = l.length - v;
-  return `<span class="tag aitag actie" title="${l.map(x => "„" + esc(x.titel) + "”").join(", ")}">${[v ? `❓ ${v} ${v === 1 ? "vraag" : "vragen"}` : "", b ? `👀 ${b} te beoordelen` : ""].filter(Boolean).join(" · ")}</span>`;
+  const v = l.filter(x => aiActie(x) === "vraag").length, b = l.filter(x => aiActie(x) === "beoordelen").length, m = l.filter(x => aiBerichtNieuw(x) && aiActie(x) !== "vraag").length;
+  return `<span class="tag aitag actie" title="${l.map(x => "„" + esc(x.titel) + "”").join(", ")}">${[v ? `❓ ${v} ${v === 1 ? "vraag" : "vragen"}` : "", m ? `💬 ${m} ${m === 1 ? "nieuw bericht" : "nieuwe berichten"}` : "", b ? `👀 ${b} te beoordelen` : ""].filter(Boolean).join(" · ")}</span>`;
 }
 const dagKort = (x) => fmtDatum(dagStr(x));
 function planTaak(it) {
@@ -4694,6 +4724,8 @@ async function hoofdKlik(e) {
     else { a.taken = a.taken.filter(x => x !== tid); bewaar(); }
     return;
   }
+  const aig = e.target.closest("[data-aigelezen]");
+  if (aig) { aiZetGelezen(aiItem(aig.dataset.aigelezen, aig.dataset.aitype)); render(); return; }
   const aia = e.target.closest("[data-aiantwoordstuur]");
   if (aia) {
     const x = aiItem(aia.dataset.aiantwoordstuur, aia.dataset.aitype), veld = aia.closest(".aiinvoer")?.querySelector("textarea");
