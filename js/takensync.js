@@ -134,7 +134,25 @@ export async function syncTaken({ maakLijst } = {}) {
           r.twijfel.push({ tekst, details: { k, naam: info.naam, soort: v.soort, weghier: [], wegdaar: zoekWeg.map(x => ({ id: x.id, titel: x.titel })).slice(0, 100) } });
         }
         // nieuw daar → hier (afgeronde taken van vroeger laten we liggen). Eerst het bovenste niveau, dan subtaken.
-        const nieuwDaar = [...daar.values()].filter(e => !e.klaar && !bekend.has(e.id));
+        // Slot 1: wat al ergens gekoppeld is (ook in een andere lijst), of wat je bewust oversloeg, nooit opnieuw binnenhalen
+        const norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
+        const alGekoppeld = new Set(alles().filter(x => x.ext?.id).map(x => x.ext.id)), daarIds = new Set(ext.map(e => e.id));
+        let nieuwDaar = [...daar.values()].filter(e => !e.klaar && !bekend.has(e.id) && !alGekoppeld.has(e.id) && !(info.overslaan || []).includes(e.id));
+        // Slot 2: staat er hier al een open item met dezelfde titel dat (nog) nergens daar aan hangt, dan dát koppelen i.p.v. een kopie maken
+        nieuwDaar = nieuwDaar.filter(e => {
+          const x = alles().find(x => x.overzicht === ov && x.status !== "klaar" && norm(x.titel) === norm(e.titel) && (!x.ext || (x.ext.bron === k && !daarIds.has(x.ext.id))));
+          if (!x) return true;
+          x.ext = { bron: k, id: e.id, h: staat(hier(x, k, v.soort)) }; r.bij++; return false;
+        });
+        // Slot 3: een plotselinge stortvloed van nieuwe taken is nooit normaal — dan niets binnenhalen en het jou laten kiezen
+        const mag = new Set(info.binnenhalen || []), twijfelNieuw = nieuwDaar.filter(e => !mag.has(e.id));
+        if (twijfelNieuw.length > 10) {
+          const tekst = `„${info.naam}”: ${twijfelNieuw.length} taken staan in ${v.soort === "google" ? "Google Taken" : "To Do"} maar niet in Tijdkompas; voor de zekerheid niets binnengehaald. Kies per taak (Details).`;
+          r.fouten.push(tekst);
+          r.twijfel.push({ tekst, details: { k, naam: info.naam, soort: v.soort, weghier: [], wegdaar: [], nieuw: twijfelNieuw.map(e => ({ id: e.id, titel: e.titel || "(zonder titel)" })).slice(0, 150) } });
+          nieuwDaar = nieuwDaar.filter(e => mag.has(e.id));
+        }
+        if (info.binnenhalen) info.binnenhalen = info.binnenhalen.filter(id => !nieuwDaar.some(e => e.id === id));
         for (const e of [...nieuwDaar.filter(e => !e.parent), ...nieuwDaar.filter(e => e.parent)]) {
           const basis = { overzicht: ov, titel: e.titel || "(zonder titel)", notitie: e.notitie, deadline: e.deadline,
                           ...(e.ster ? { urgent: true, belangrijk: true } : {}) };
@@ -177,6 +195,11 @@ export async function takenBesluit(k, kant, id, keuze) {
     bewaar(); return;
   }
   if (!info) throw new Error("Deze koppeling bestaat niet meer");
+  if (kant === "nieuw") {   // nieuw daar: binnenhalen (bij de volgende afstemming) of voorgoed overslaan
+    if (keuze === "haal") info.binnenhalen = [...new Set([...(info.binnenhalen || []), id])].slice(-300);
+    else info.overslaan = [...new Set([...(info.overslaan || []), id])].slice(-1000);
+    bewaar(); return;
+  }
   if (keuze === "terug") { info.bekend = (info.bekend || []).filter(b => b !== id); bewaar(); return; }   // komt bij de volgende afstemming binnen
   const v = takenVerbindingVan(k); if (!v) throw new Error("Log opnieuw in bij je takenlijst (Instellingen → Agenda's & accounts)");
   const lijstId = idVan(k);
@@ -188,4 +211,46 @@ export async function takenBesluit(k, kant, id, keuze) {
   // terug (en na verwijderen/voltooien): niet meer als "bekend" tellen → een open taak komt bij de volgende afstemming binnen
   info.bekend = (info.bekend || []).filter(b => b !== id);
   bewaar();
+}
+
+/**
+ * Dubbelingen in Google Taken / To Do opruimen (per gekoppelde lijst). Per titel (+ bovenliggende taak bij Google) blijft
+ * één open exemplaar: bij voorkeur dat aan een item in Tijdkompas hangt. Items hier die aan een weggehaald exemplaar
+ * hingen, gaan naar het exemplaar dat blijft. Eerst plan() (alleen kijken), dan uitvoeren(plan).
+ */
+export async function dubbelDaar() {
+  const D = d(), plan = [];
+  for (const [k, info] of Object.entries(D.takenlijsten || {})) {
+    const v = takenVerbindingVan(k); if (!v || !info.lijst) continue;
+    const ext = (await haalTaken(v, idVan(k))).map(e => extVan(e, v.soort)).filter(e => !e.klaar);
+    const hier = new Set(alles().filter(x => x.ext?.bron === k).map(x => x.ext.id));
+    const groepen = new Map(), norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
+    for (const e of ext) { const g = norm(e.titel) + "|" + (e.parent || ""); if (!groepen.has(g)) groepen.set(g, []); groepen.get(g).push(e); }
+    const weg = [], naar = new Map(), heeftKind = new Set(ext.map(e => e.parent).filter(Boolean));
+    for (const g of groepen.values()) {
+      if (g.length < 2) continue;
+      const houd = g.find(e => hier.has(e.id)) || g[0];
+      // alleen kopieën die hier nergens aan hangen en geen subtaken hebben: zo raakt hier nooit iets los
+      for (const e of g) if (e !== houd && !hier.has(e.id) && !heeftKind.has(e.id)) { weg.push({ id: e.id, titel: e.titel }); naar.set(e.id, houd.id); }
+    }
+    if (weg.length) plan.push({ k, naam: info.naam, soort: v.soort, weg, naar });
+  }
+  return plan;
+}
+export async function dubbelDaarUitvoeren(plan) {
+  let n = 0;
+  for (const p of plan) {
+    const v = takenVerbindingVan(p.k); if (!v) continue;
+    const info = d().takenlijsten?.[p.k];
+    // eerst hier omhangen, dan daar weghalen (zo raakt hier niets 'weg')
+    for (const x of alles().filter(x => x.ext?.bron === p.k && p.naar.has(x.ext.id))) x.ext.id = p.naar.get(x.ext.id);
+    bewaar();
+    for (const e of p.weg) {
+      // kinderen van een weg te halen ouder eerst los hangen (Google gooit ze anders mee weg)
+      await verwijderTaak(v, idVan(p.k), e.id); n++;
+      if (info) info.bekend = (info.bekend || []).filter(b => b !== e.id);
+    }
+    bewaar();
+  }
+  return n;
 }

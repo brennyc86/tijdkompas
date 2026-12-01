@@ -8,7 +8,7 @@ import { familieHaak, planAutomatisch, werkGeplandBij, doelDatum, harde, priorit
 import { ids, verbindingen as alleVerbindingen, heeft, isVerlopen, voorbereiden, koppelGoogle, koppelMs, vernieuw, ontkoppel, zonderDoel, koppelHaak, neemGedeeldeOver } from "./koppeling.js";
 import { schijf, opSchijf, startSchijf, schijfVerbindingen, verplaats, synchroniseerAlles, naamVan, lijstWeg } from "./schijf.js";
 import { verversAgendas, zetNaarAgendas, verversLinks, linkBron, doelAgendaVan, standaardAgenda, agendaNaam, AGENDA_STANDAARD, eigenAgenda, viaEigenaar, vingerafdruk, kanVerplaatsen, verplaatsAgendaAfspraak, schrijfAgendas, maakAfspraak, verwijderAgendaAfspraak, kanVerwijderen, wijzigAgendaAfspraak, zetReisNaarAgendas, reisNaarAgendaAan, haalReisUitAgendas, reisStand, reisSleutel, reisDoel } from "./sync.js";
-import { syncTaken, takenVerbindingen, koppelTakenlijst, takenlijstVan, takenVerbindingVan, takenBesluit } from "./takensync.js";
+import { syncTaken, takenVerbindingen, koppelTakenlijst, takenlijstVan, takenVerbindingVan, takenBesluit, dubbelDaar, dubbelDaarUitvoeren } from "./takensync.js";
 import { kiesEmoji, voorstellen } from "./emoji.js";
 import { boodschappenWeergave, initBoodschappen, focusInvoer, winkelVelden, winkelOpen, boodschappenVandaag } from "./boodschappen.js";
 import { veiligeUrl, veiligeFoto } from "./veilig.js";
@@ -452,8 +452,8 @@ function renderBel() {
 function meldDetails(m) {
   const dt = m.details; if (!dt) return "";
   const daarNaam = dt.soort === "google" ? "Google Taken" : "To Do";
-  const hier = (dt.wegdaar || []).filter(x => taak(x.id) || project(x.id)), daar = dt.weghier || [];
-  if (!hier.length && !daar.length) return `<div class="hint">Alles is afgehandeld.</div>`;
+  const hier = (dt.wegdaar || []).filter(x => taak(x.id) || project(x.id)), daar = dt.weghier || [], nieuw = dt.nieuw || [];
+  if (!hier.length && !daar.length && !nieuw.length) return `<div class="hint">Alles is afgehandeld.</div>`;
   const rij = (x, kant, knoppen) => `<div class="meldtaak"><span>${esc(kant === "hier" ? (taak(x.id) || project(x.id)).titel : x.titel)}</span><span class="aiknoppen">${knoppen.map(([k, l, t]) =>
     `<button type="button" class="knop klein" data-meldbesluit="${m.id}|${kant}|${esc(x.id)}|${k}" title="${esc(t)}">${l}</button>`).join("")}</span></div>`;
   return `<div class="melddetails">
@@ -461,13 +461,15 @@ function meldDetails(m) {
       ${hier.map(x => rij(x, "hier", [["bewaar", "Bewaren", `Houden in Tijdkompas; komt opnieuw in ${daarNaam}`], ["voltooid", "✓ Voltooid", "Afvinken in Tijdkompas"], ["verwijder", "🗑 Verwijderen", "Ook uit Tijdkompas weghalen"]])).join("")}` : ""}
     ${daar.length ? `<div class="hint"><b>Staan in ${esc(daarNaam)}, maar zijn weg uit Tijdkompas (${daar.length})</b> — <button type="button" class="knop klein" data-meldbesluitalles="${m.id}|daar|terug">Alles terughalen</button></div>
       ${daar.map(x => rij(x, "daar", [["terug", "Terughalen", "Weer in Tijdkompas zetten"], ["voltooid", "✓ Voltooid", `Afvinken in ${daarNaam}`], ["verwijder", "🗑 Daar verwijderen", `Ook uit ${daarNaam} weghalen`]])).join("")}` : ""}
+    ${nieuw.length ? `<div class="hint"><b>Staan in ${esc(daarNaam)}, maar (nog) niet in Tijdkompas (${nieuw.length})</b> — <button type="button" class="knop klein" data-meldbesluitalles="${m.id}|nieuw|sla">Alles overslaan</button> <button type="button" class="knop klein" data-meldbesluitalles="${m.id}|nieuw|haal">Alles binnenhalen</button></div>
+      ${nieuw.map(x => rij(x, "nieuw", [["haal", "Binnenhalen", "Bij de volgende afstemming in Tijdkompas zetten"], ["sla", "Overslaan", "Niet binnenhalen (komt niet meer terug)"]])).join("")}` : ""}
   </div>`;
 }
 async function meldBesluit(m, kant, id, keuze) {
   await takenBesluit(m.details.k, kant, id, keuze);
-  const dt = m.details, sleutel = kant === "hier" ? "wegdaar" : "weghier";
+  const dt = m.details, sleutel = kant === "hier" ? "wegdaar" : kant === "nieuw" ? "nieuw" : "weghier";
   dt[sleutel] = (dt[sleutel] || []).filter(x => x.id !== id);
-  if (!(dt.wegdaar || []).some(x => taak(x.id) || project(x.id)) && !(dt.weghier || []).length) d().meldingen = (d().meldingen || []).filter(x => x !== m);
+  if (!(dt.wegdaar || []).some(x => taak(x.id) || project(x.id)) && !(dt.weghier || []).length && !(dt.nieuw || []).length) d().meldingen = (d().meldingen || []).filter(x => x !== m);
   bewaar({ stil: true }); renderBel();
 }
 function meldingenVenster() {
@@ -492,7 +494,7 @@ function meldingenVenster() {
     if (mb) {
       const alles = !!mb.dataset.meldbesluitalles, [mid, kant, a, b] = (mb.dataset.meldbesluit || mb.dataset.meldbesluitalles).split("|");
       const m = (d().meldingen || []).find(x => x.id === mid); if (!m?.details) return;
-      const lijst = alles ? (kant === "hier" ? m.details.wegdaar : m.details.weghier).map(x => [x.id, a]) : [[a, b]];
+      const lijst = alles ? (kant === "hier" ? m.details.wegdaar : kant === "nieuw" ? m.details.nieuw : m.details.weghier).map(x => [x.id, a]) : [[a, b]];
       dlg3.querySelectorAll("button").forEach(x => { x.disabled = true; });
       (async () => {
         let n = 0;
@@ -2694,8 +2696,17 @@ async function doeOphalen(stil = false) {
   if (r.fouten.length) r.fouten.forEach(f => waarschuw(f, { waar: "koppelingen" }));
   else if (!stil) toast(`Agenda's opgehaald (${d().bezet.filter(b => verbindingVanBron(b.bron)).length} afspraken)`);
 }
+const MIJN_TAB = uid();
 async function doeTakenSync(stil = true) {
   if (!takenVerbindingen().length || doeTakenSync.bezig || !magAfstemmen()) return;
+  // Eén venster tegelijk (over al je apparaten en accounts): anders haalden twee vensters dezelfde nieuwe taak allebei binnen
+  const slot = d().takenSyncSlot;
+  if (slot && slot.id !== MIJN_TAB && slot.tot > Date.now()) return;
+  d().takenSyncSlot = { id: MIJN_TAB, tot: Date.now() + 150e3 }; bewaar({ stil: true });
+  doeTakenSync.bezig = true;
+  await new Promise(ok => setTimeout(ok, 4000));                      // even wachten: claimde een ander venster tegelijk?
+  doeTakenSync.bezig = false;
+  if (d().takenSyncSlot?.id !== MIJN_TAB || !magAfstemmen()) return;
   doeTakenSync.bezig = true;
   try {
     const r = await syncTaken({ maakLijst: maakTakenLijst });
@@ -4889,7 +4900,7 @@ function dubbelePlan() {
 }
 async function dubbelOpruimen() {
   const { weg, overdracht } = dubbelePlan();
-  if (!weg.length) { toast("Geen dubbel binnengehaalde taken gevonden"); return; }
+  if (!weg.length) { await dubbelOpruimenDaar(); return; }
   const tel = new Map(); for (const x of weg) tel.set(x.titel, (tel.get(x.titel) || 0) + 1);
   const voorbeeld = [...tel].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([t, n]) => `• ${t} (${n}× te veel)`).join("\n");
   const P = weg.filter(x => x.type === "project").length;
@@ -4901,8 +4912,25 @@ async function dubbelOpruimen() {
     for (const x of weg.filter(x => x.type === "taak")) verwijder(x);
     for (const x of weg.filter(x => x.type === "project")) verwijder(x);
     bewaar(); render();
-    toast(`🧹 ${weg.length} dubbele items weggehaald`);
+    toast(`🧹 ${weg.length} dubbele items weggehaald uit Tijdkompas`);
   } finally { doeTakenSync.bezig = false; }
+  await dubbelOpruimenDaar();
+}
+/** Daarna: dubbelingen in de gekoppelde Google Taken / To Do-lijsten */
+async function dubbelOpruimenDaar() {
+  if (!takenVerbindingen().length || !magAfstemmen()) { toast("Tijdkompas heeft geen dubbele taken (meer)"); return; }
+  doeTakenSync.bezig = true;
+  try {
+    toast("🔍 Kijken of er ook in je takenlijst (Google/To Do) dubbelingen staan…");
+    const plan = await dubbelDaar(), n = plan.reduce((s, p) => s + p.weg.length, 0);
+    if (!n) { toast("Ook in je takenlijst staan geen dubbelingen"); return; }
+    const per = plan.map(p => `• „${p.naam}” (${p.soort === "google" ? "Google Taken" : "To Do"}): ${p.weg.length} te veel`).join("\n");
+    const vb = [...new Set(plan.flatMap(p => p.weg.map(e => e.titel)))].slice(0, 8).map(t => "  – " + t).join("\n");
+    if (!confirm(`Ook in je takenlijst staan dubbelingen:\n${per}\n\nBijvoorbeeld:\n${vb}\n\nPer titel blijft één exemplaar staan (het exemplaar dat aan Tijdkompas hangt). Weghalen?`)) return;
+    const weg = await dubbelDaarUitvoeren(plan);
+    toast(`🧹 ${weg} dubbelingen weggehaald uit je takenlijst`); render();
+  } catch (e) { toast("⚠️ Opruimen in je takenlijst lukte niet: " + (e.message || e)); }
+  finally { doeTakenSync.bezig = false; }
 }
 // ---------- herstelpunten: elke paar uur een kopie van je gegevens op dit apparaat (IndexedDB, laatste 12) ----------
 const HP_DB = "tijdkompas_herstel";

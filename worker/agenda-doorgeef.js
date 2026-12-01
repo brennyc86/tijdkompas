@@ -119,7 +119,9 @@ const AUTO_MAX = 30;
 // Iedereen gebruikt zijn eigen API-sleutel: die plak je bij de agent in Tijdkompas en staat in het seintje-adres
 // (…/auto?ai=gemini&sleutel=…). Het doorgeefluik leest hem alleen intern en stuurt hem nergens anders heen dan naar de AI.
 const AANBIEDERS = {
-  gemini:     { url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", model: "gemini-2.5-flash" },
+  // "gemini-flash-latest" wijst altijd naar het nieuwste Flash-model (oudere vaste versies worden voor nieuwe sleutels afgebouwd);
+  // lukt die niet, dan de reserves hieronder
+  gemini:     { url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", model: "gemini-flash-latest", reserve: ["gemini-2.5-flash", "gemini-2.0-flash"] },
   openai:     { url: "https://api.openai.com/v1/chat/completions", model: "gpt-4o-mini" },
   openrouter: { url: "https://openrouter.ai/api/v1/chat/completions", model: "openrouter/auto" },
 };
@@ -176,17 +178,24 @@ async function autoAi(sleutel, f, params, env) {
   const nodig = new Set(open.map(x => x.taak));
   const relevant = (inhoud.taken || []).filter(t => nodig.has(t.id) || (t.taken || []).some(c => nodig.has(c.id) || (c.taken || []).some(g => nodig.has(g.id))));
   const invoer = JSON.stringify({ agent, aandacht: open, taken: relevant.length ? relevant : (inhoud.taken || []) }).slice(0, 60000);
-  const vraag = async (extra) => {
+  let gebruikt = model;
+  const vraag = async (extra, mdl = gebruikt) => {
     const ac = new AbortController(), klok = setTimeout(() => ac.abort(), 55000);
     try {
       return await fetch(a.url, { method: "POST", signal: ac.signal, headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apisleutel}`, "User-Agent": "Tijdkompas-auto" },
-        body: JSON.stringify({ model, temperature: 0.4, max_tokens: 4000, ...extra,
+        body: JSON.stringify({ model: mdl, temperature: 0.4, max_tokens: 4000, ...extra,
           messages: [{ role: "system", content: AUTO_REGELS(agent) }, { role: "user", content: invoer }] }) });
     } catch (e) { return { ok: false, status: ac.signal.aborted ? "tijdslimiet (55 s)" : String(e?.message || e), text: async () => "" }; }
     finally { clearTimeout(klok); }
   };
   let r = await vraag({ response_format: { type: "json_object" }, ...(naam === "gemini" ? { reasoning_effort: "none" } : {}) });
   if (r.status === 400) r = await vraag({});   // oudere/andere modellen kennen die opties niet
+  // model bestaat niet (meer) of is niet beschikbaar voor deze sleutel: de reservemodellen proberen
+  for (const res of (params.get("model") ? [] : (a.reserve || []))) {
+    if (r.ok || ![400, 403, 404].includes(r.status)) break;
+    gebruikt = res; r = await vraag({ response_format: { type: "json_object" } }, res);
+    if (r.status === 400) r = await vraag({}, res);
+  }
   if (!r.ok) {
     const detail = (await r.text().catch(() => "")).slice(0, 300);
     const uitleg = r.status === 429 ? "het gratis tegoed van de AI is (even) op; later gaat het vanzelf verder"
@@ -211,7 +220,7 @@ async function autoAi(sleutel, f, params, env) {
   if (!lijst.length) {   // de AI gaf geen bruikbaar antwoord: zeg het, anders lijkt het alsof hij niet reageert
     await meldingOpslaan(sleutel, { taak: open[0].taak, door: agent, bericht: "Ik kon hier geen goed antwoord op geven (het antwoord van de AI was onleesbaar). Probeer het nog eens of geef de taak aan een andere agent." });
   }
-  return { status: 200, json: { ok: true, ai: naam, model, meldingen: resultaat } };
+  return { status: 200, json: { ok: true, ai: naam, model: gebruikt, meldingen: resultaat } };
 }
 
 // Seintje: de webhook die de eigenaar bij de agent heeft ingesteld (alleen https) krijgt te horen dat er iets is.
