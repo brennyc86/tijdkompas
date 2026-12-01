@@ -66,7 +66,7 @@ export const takenlijstVan = (lijstId) => Object.entries(d().takenlijsten || {})
  */
 export async function syncTaken({ maakLijst } = {}) {
   const D = d(); D.takenlijsten ||= {};
-  const r = { binnen: 0, bij: 0, weg: 0, naar: 0, verlopen: [], fouten: [] };
+  const r = { binnen: 0, bij: 0, weg: 0, naar: 0, verlopen: [], fouten: [], twijfel: [] };
   for (const v of takenVerbindingen()) {
     try {
       const lijsten = await takenlijsten(v);
@@ -94,7 +94,12 @@ export async function syncTaken({ maakLijst } = {}) {
         const wegdaar = [...hierIds].filter(id => !daar.has(id));
         const teVeel = (n) => n > 3 && n > bekend.size / 2;
         if (teVeel(weghier.length) || teVeel(wegdaar.length)) {
-          r.fouten.push(`„${info.naam}”: ${Math.max(weghier.length, wegdaar.length)} taken lijken weg; voor de zekerheid niets weggegooid. Klopt het wel? Zet de koppeling op „niet koppelen” en daarna weer terug.`);
+          // niets weggooien, en laten zien wélke taken het zijn, zodat je per taak kunt kiezen (🔔 → Details)
+          const tekst = `„${info.naam}”: ${Math.max(weghier.length, wegdaar.length)} taken lijken weg; voor de zekerheid niets weggegooid. Kies per taak wat ermee moet (Details).`;
+          r.fouten.push(tekst);
+          r.twijfel.push({ tekst, details: { k, naam: info.naam, soort: v.soort,
+            weghier: weghier.map(e => ({ id: e.id, titel: e.titel || "(zonder titel)" })).slice(0, 100),
+            wegdaar: gekoppeld().filter(x => wegdaar.includes(x.ext.id)).map(x => ({ id: x.id, titel: x.titel })).slice(0, 100) } });
           continue;
         }
         // hier weggegooid → daar ook. Een project dat hier weg is maar waarvan de taken blijven: die taken eerst
@@ -146,4 +151,33 @@ export async function syncTaken({ maakLijst } = {}) {
   D.takenSync = new Date().toISOString();
   bewaar();
   return r;
+}
+
+/**
+ * Besluit over één taak uit een "taken lijken weg"-melding (de veiligheidsstop hierboven).
+ * kant "daar": de taak staat nog in Google/To Do maar niet meer in Tijdkompas (id = extern id) — keuze terug | voltooid | verwijder
+ * kant "hier": de taak staat in Tijdkompas maar niet meer daar (id = Tijdkompas-id) — keuze bewaar | voltooid | verwijder
+ */
+export async function takenBesluit(k, kant, id, keuze) {
+  const D = d(), info = D.takenlijsten?.[k];
+  if (kant === "hier") {
+    const x = alles().find(x => x.id === id); if (!x) return;
+    if (x.ext?.bron === k) delete x.ext;                    // los van de verdwenen taak daar
+    if (keuze === "voltooid" && x.status !== "klaar") rondAf(x, null);
+    else if (keuze === "verwijder") verwijder(x);
+    // "bewaar": open en van jou → bij de volgende afstemming komt hij daar opnieuw te staan
+    bewaar(); return;
+  }
+  if (!info) throw new Error("Deze koppeling bestaat niet meer");
+  if (keuze === "terug") { info.bekend = (info.bekend || []).filter(b => b !== id); bewaar(); return; }   // komt bij de volgende afstemming binnen
+  const v = takenVerbindingVan(k); if (!v) throw new Error("Log opnieuw in bij je takenlijst (Instellingen → Agenda's & accounts)");
+  const lijstId = idVan(k);
+  if (keuze === "verwijder") await verwijderTaak(v, lijstId, id);
+  else if (keuze === "voltooid") {
+    const e = (await haalTaken(v, lijstId)).map(e => extVan(e, v.soort)).find(e => e.id === id);
+    if (e) await zetTaak(v, lijstId, { titel: e.titel, notitie: e.notitie, deadline: e.deadline, klaar: true, ...(e.ster !== undefined ? { ster: e.ster } : {}), ...(e.parent ? { parent: e.parent } : {}) }, id);
+  }
+  // terug (en na verwijderen/voltooien): niet meer als "bekend" tellen → een open taak komt bij de volgende afstemming binnen
+  info.bekend = (info.bekend || []).filter(b => b !== id);
+  bewaar();
 }

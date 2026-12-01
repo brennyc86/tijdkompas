@@ -8,7 +8,7 @@ import { familieHaak, planAutomatisch, werkGeplandBij, doelDatum, harde, priorit
 import { ids, verbindingen as alleVerbindingen, heeft, isVerlopen, voorbereiden, koppelGoogle, koppelMs, vernieuw, ontkoppel, zonderDoel, koppelHaak, neemGedeeldeOver } from "./koppeling.js";
 import { schijf, opSchijf, startSchijf, schijfVerbindingen, verplaats, synchroniseerAlles, naamVan, lijstWeg } from "./schijf.js";
 import { verversAgendas, zetNaarAgendas, verversLinks, linkBron, doelAgendaVan, standaardAgenda, agendaNaam, AGENDA_STANDAARD, eigenAgenda, viaEigenaar, vingerafdruk, kanVerplaatsen, verplaatsAgendaAfspraak, schrijfAgendas, maakAfspraak, verwijderAgendaAfspraak, kanVerwijderen, wijzigAgendaAfspraak, zetReisNaarAgendas, reisNaarAgendaAan, haalReisUitAgendas, reisStand, reisSleutel, reisDoel } from "./sync.js";
-import { syncTaken, takenVerbindingen, koppelTakenlijst, takenlijstVan, takenVerbindingVan } from "./takensync.js";
+import { syncTaken, takenVerbindingen, koppelTakenlijst, takenlijstVan, takenVerbindingVan, takenBesluit } from "./takensync.js";
 import { kiesEmoji, voorstellen } from "./emoji.js";
 import { boodschappenWeergave, initBoodschappen, focusInvoer, winkelVelden, winkelOpen, boodschappenVandaag } from "./boodschappen.js";
 import { veiligeUrl, veiligeFoto } from "./veilig.js";
@@ -434,10 +434,10 @@ function toast(tekst, actie) {
 // sleutel: zonder getallen, zodat "4 taken lijken weg" en "5 taken lijken weg" dezelfde melding zijn (voor 'niet meer tonen')
 const meldSleutel = (t) => String(t).replace(/^⚠️\s*/, "").replace(/\d+/g, "#").replace(/\s+/g, " ").trim().slice(0, 160);
 /** Waarschuwing: bewaren bij 🔔 en tonen tot je hem wegklikt — tenzij je eerder 'akkoord, niet meer tonen' koos. waar: tabblad in Instellingen */
-function waarschuw(tekst, { waar = "" } = {}) {
+function waarschuw(tekst, { waar = "", details = null } = {}) {
   const k = meldSleutel(tekst), schoon = String(tekst).replace(/^⚠️\s*/, "");
   if ((d().meldingNegeer || []).includes(k)) return;
-  d().meldingen = [{ id: uid(), k, t: new Date().toISOString(), tekst: schoon.slice(0, 800), waar, gelezen: false }, ...(d().meldingen || []).filter(m => m.k !== k)].slice(0, 40);
+  d().meldingen = [{ id: uid(), k, t: new Date().toISOString(), tekst: schoon.slice(0, 800), waar, gelezen: false, ...(details ? { details } : {}) }, ...(d().meldingen || []).filter(m => m.k !== k)].slice(0, 40);
   bewaar({ stil: true }); renderBel();
   toast.vast = true; toast("⚠️ " + schoon);
 }
@@ -448,13 +448,35 @@ function renderBel() {
   b.querySelector(".belteller").textContent = n ? String(n) : "";
   b.title = n ? `${n} nieuwe ${n === 1 ? "melding" : "meldingen"}` : "Meldingen";
 }
+/** Bij "taken lijken weg": per taak kiezen (in plaats van alles of niets) */
+function meldDetails(m) {
+  const dt = m.details; if (!dt) return "";
+  const daarNaam = dt.soort === "google" ? "Google Taken" : "To Do";
+  const hier = (dt.wegdaar || []).filter(x => taak(x.id) || project(x.id)), daar = dt.weghier || [];
+  if (!hier.length && !daar.length) return `<div class="hint">Alles is afgehandeld.</div>`;
+  const rij = (x, kant, knoppen) => `<div class="meldtaak"><span>${esc(kant === "hier" ? (taak(x.id) || project(x.id)).titel : x.titel)}</span><span class="aiknoppen">${knoppen.map(([k, l, t]) =>
+    `<button type="button" class="knop klein" data-meldbesluit="${m.id}|${kant}|${esc(x.id)}|${k}" title="${esc(t)}">${l}</button>`).join("")}</span></div>`;
+  return `<div class="melddetails">
+    ${hier.length ? `<div class="hint"><b>Staan in Tijdkompas, maar zijn weg uit ${esc(daarNaam)} (${hier.length})</b> — <button type="button" class="knop klein" data-meldbesluitalles="${m.id}|hier|bewaar">Alles bewaren</button></div>
+      ${hier.map(x => rij(x, "hier", [["bewaar", "Bewaren", `Houden in Tijdkompas; komt opnieuw in ${daarNaam}`], ["voltooid", "✓ Voltooid", "Afvinken in Tijdkompas"], ["verwijder", "🗑 Verwijderen", "Ook uit Tijdkompas weghalen"]])).join("")}` : ""}
+    ${daar.length ? `<div class="hint"><b>Staan in ${esc(daarNaam)}, maar zijn weg uit Tijdkompas (${daar.length})</b> — <button type="button" class="knop klein" data-meldbesluitalles="${m.id}|daar|terug">Alles terughalen</button></div>
+      ${daar.map(x => rij(x, "daar", [["terug", "Terughalen", "Weer in Tijdkompas zetten"], ["voltooid", "✓ Voltooid", `Afvinken in ${daarNaam}`], ["verwijder", "🗑 Daar verwijderen", `Ook uit ${daarNaam} weghalen`]])).join("")}` : ""}
+  </div>`;
+}
+async function meldBesluit(m, kant, id, keuze) {
+  await takenBesluit(m.details.k, kant, id, keuze);
+  const dt = m.details, sleutel = kant === "hier" ? "wegdaar" : "weghier";
+  dt[sleutel] = (dt[sleutel] || []).filter(x => x.id !== id);
+  if (!(dt.wegdaar || []).some(x => taak(x.id) || project(x.id)) && !(dt.weghier || []).length) d().meldingen = (d().meldingen || []).filter(x => x !== m);
+  bewaar({ stil: true }); renderBel();
+}
 function meldingenVenster() {
   const l = d().meldingen || [], negeer = d().meldingNegeer || [];
   const tijd = (t) => new Date(t).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const WAAR = { koppelingen: "Agenda's & accounts" };
   dlg3.innerHTML = `<form method="dialog" class="meldingen"><h2>🔔 Meldingen</h2>
     ${l.length ? `<div class="meldlijst">${l.map(m => `<div class="meldrij${m.gelezen ? "" : " nieuw"}" data-meld="${m.id}">
-      <div class="hint">${esc(tijd(m.t))}${m.gelezen ? "" : " · nieuw"}</div><div class="meldtekst">⚠️ ${esc(m.tekst)}</div>
+      <div class="hint">${esc(tijd(m.t))}${m.gelezen ? "" : " · nieuw"}</div><div class="meldtekst">⚠️ ${esc(m.tekst)}</div>${meldDetails(m)}
       <div class="aiknoppen"><button type="button" class="knop klein prim" data-meldtaak="${m.id}" title="Maak er een taak van, dan plan je in wanneer je het oplost">📋 Taak van maken</button>
         ${m.waar ? `<button type="button" class="knop klein" data-meldwaar="${esc(m.waar)}">➜ Naar ${esc(WAAR[m.waar] || "instellingen")}</button>` : ""}
         <button type="button" class="knop klein" data-meldok="${m.id}" title="Deze melding komt niet meer terug (ook niet als hij opnieuw gebeurt)">✓ Akkoord, niet meer tonen</button>
@@ -466,6 +488,20 @@ function meldingenVenster() {
   dlg3.onclick = (e) => {
     const zoek = (a) => (d().meldingen || []).find(m => m.id === e.target.closest(`[${a}]`)?.getAttribute(a));
     const weg = (m) => { d().meldingen = (d().meldingen || []).filter(x => x !== m); bewaar({ stil: true }); renderBel(); };
+    const mb = e.target.closest("[data-meldbesluit],[data-meldbesluitalles]");
+    if (mb) {
+      const alles = !!mb.dataset.meldbesluitalles, [mid, kant, a, b] = (mb.dataset.meldbesluit || mb.dataset.meldbesluitalles).split("|");
+      const m = (d().meldingen || []).find(x => x.id === mid); if (!m?.details) return;
+      const lijst = alles ? (kant === "hier" ? m.details.wegdaar : m.details.weghier).map(x => [x.id, a]) : [[a, b]];
+      dlg3.querySelectorAll("button").forEach(x => { x.disabled = true; });
+      (async () => {
+        let n = 0;
+        try { for (const [id, keuze] of lijst) { await meldBesluit(m, kant, id, keuze); n++; } toast(n === 1 ? "Gedaan" : `${n} taken afgehandeld`); }
+        catch (err) { toast("⚠️ Lukte niet: " + (err.message || err)); }
+        render(); meldingenVenster(); doeTakenSync(true);
+      })();
+      return;
+    }
     if (e.target.closest("[data-meldtaak]")) {
       const m = zoek("data-meldtaak"); if (!m) return;
       const t = nieuweTaak({ titel: "Oplossen: " + m.tekst.replace(/[„”]/g, "").slice(0, 90), notitie: "Melding van " + tijd(m.t) + ":\n" + m.tekst, overzicht: standaardLijst(), urgent: false, belangrijk: true });
@@ -2641,7 +2677,7 @@ async function doeTakenSync(stil = true) {
   try {
     const r = await syncTaken({ maakLijst: maakTakenLijst });
     r.verlopen.forEach(v => verlopenSessies.set(v.id, v));
-    if (r.fouten.length) r.fouten.forEach(f => waarschuw(f, { waar: "koppelingen" }));
+    if (r.fouten.length) r.fouten.forEach(f => waarschuw(f, { waar: "koppelingen", details: (r.twijfel || []).find(x => x.tekst === f)?.details || null }));
     else if (!stil || r.binnen || r.weg) toast(`Taken bijgewerkt: ${r.binnen} binnengehaald, ${r.naar + r.bij} gewijzigd, ${r.weg} weg`);
   } finally { doeTakenSync.bezig = false; takenLaatst = takenAfdruk(); }
   render();
