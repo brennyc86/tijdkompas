@@ -1705,7 +1705,8 @@ function instLijsten() {
     Je kunt een hele map delen (alles erin gaat mee, ook lijsten die je er later in zet) of één lijst.
     Bovenin: klik = alleen die lijst of map, <b>Ctrl+klik</b> (telefoon: lang indrukken) = erbij of eraf, <b>▾</b> naast een map = de lijsten erin los kiezen.</p>
   ${boom().map(rij).join("")}
-  <div class="rij"><button class="knop" data-actie="ovBij">＋ Lijst of map</button></div>`;
+  <div class="rij"><button class="knop" data-actie="ovBij">＋ Lijst of map</button></div>
+  ${geslotenBlok()}`;
 }
 
 function routeInstellingen() {
@@ -2074,7 +2075,13 @@ function linkBlok() {
     <div class="ibody"><div class="ititel">${esc(l.naam)}</div>
       <div class="imeta">${l.fout ? `<span style="color:var(--rood)">${esc(l.fout)}</span>` : l.laatst ? `${l.aantal ?? 0} afspraken · bijgewerkt ${new Date(l.laatst).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}` : "nog niet opgehaald"}</div></div>
     <input type="color" value="${esc(l.kleur || "#4f8fd8")}" data-linkkleur aria-label="Kleur">
-    <button type="button" class="knop klein gevaar" data-actie="linkWeg">Weghalen</button></div>`).join("")}</div>` : ""}
+    <button type="button" class="knop klein gevaar" data-actie="linkWeg">Weghalen</button>
+    ${(() => { const k = linkBron(l), a = d().agendas[k] ||= { naam: l.naam, kleur: l.kleur || "#4f8fd8", soort: "bezet", lijst: "", ics: true };   // zoals een gekoppelde agenda: wat staat erin, bij welke lijst hoort hij
+      const vast = d().overzichten.filter(o => o.modus === "vast");
+      return `<div class="linkagenda" data-agenda="${esc(k)}"><select data-aveld="soort" aria-label="Wat staat erin">${Object.entries(SOORTEN).map(([s, x]) => `<option value="${s}" ${a.soort === s ? "selected" : ""} title="${esc(x.uitleg)}">${x.naam}</option>`).join("")}</select>
+        ${a.soort === "negeer" ? "" : `<select data-aveld="lijst" aria-label="Hoort bij lijst">${a.soort === "rooster"
+          ? `<option value="">— kies lijst —</option>` + vast.map(o => `<option value="${o.id}" ${a.lijst === o.id ? "selected" : ""}>${esc(o.icoon)} ${esc(o.naam)}</option>`).join("")
+          : `<option value="">hoort bij: —</option>` + d().overzichten.map(o => `<option value="${o.id}" ${a.lijst === o.id ? "selected" : ""}>hoort bij: ${esc(o.icoon)} ${esc(o.naam)}</option>`).join("")}</select>`}</div>`; })()}</div>`).join("")}</div>` : ""}
   <form class="rij linkform" data-actie="linkBij" style="margin-top:8px;align-items:end">
     <label class="veld">Naam<input name="naam" placeholder="bv. Outlook werk" required></label>
     <label class="veld" style="flex:2">Agendalink (.ics)<input name="url" type="url" placeholder="https://outlook.office365.com/owa/calendar/…/calendar.ics" required></label>
@@ -2831,9 +2838,10 @@ function lijstVerwijderen(o) {
   const oudeBlokken = d().planning.filter(b => b.overzicht === o.id && !blokken.includes(b));
   const agendaKopp = Object.entries(d().agendas || {}).filter(([, a]) => a?.lijst === o.id);
   const koersHier = d().koers.filter(k => k.doel?.soort === "lijst" && k.doel.id === o.id);
-  const tl = takenlijstVan(o.id), tlx = tl && d().takenlijsten[tl], anderen = andereLeden(o).length;
+  let tl = takenlijstVan(o.id);
+  const tlx = tl && d().takenlijsten[tl], anderen = andereLeden(o).length;
   const doelen = d().overzichten.filter(x => x !== o && !x.slot && !(ingelogd() && gelinkteInfo(x)));
-  const tlTekst = tlx ? `<p class="hint">De takenlijst „${esc(tlx.naam)}” in ${tlx.accountSoort === "ms" ? "Microsoft To Do" : "Google Taken"} blijft bestaan; hij wordt alleen losgekoppeld.</p>` : "";
+  const tlTekst = tlx ? `<p class="hint">De takenlijst „${esc(tlx.naam)}” in ${tlx.accountSoort === "ms" ? "Microsoft To Do" : "Google Taken"} blijft bestaan: hij gaat mee (zie Instellingen hierboven) of wordt losgekoppeld. Taken die je verwijdert terwijl de takenlijst meegaat, verdwijnen daar ook.</p>` : "";
   const deelTekst = anderen ? `<p class="hint">⚠️ Deze lijst is gedeeld: ook ${anderen === 1 ? "het andere lid ziet" : `de ${anderen} andere leden zien`} hem en wat je verwijdert daarna niet meer.</p>` : "";
 
   const sluitLijst = () => {
@@ -2863,6 +2871,10 @@ function lijstVerwijderen(o) {
     ["agenda", "📅 Agenda (ingepland, vanaf nu)", blokken, (b) => `${esc(wanneer(b))} · ${esc(naamBlok(b))}`, (b) => b.item && [...taken, ...projecten].some(x => x.id === b.item) ? "zoals de taak" : "zoals hierboven"],
     ["koers", "🎯 Koersafspraken", koersHier, (k) => `${esc(k.titel)}${k.gedeeld ? ` <small class="hint">(gedeeld)</small>` : ""}`, () => "zoals hierboven"],
   ].filter(c => c[2].length || (c[0] === "agenda" && (oudeBlokken.length || agendaKopp.length)));
+  // Instellingen van de lijst: werktijden, takenlijst-koppeling, locatie, agenda — kunnen mee naar de lijst waar alles heen gaat
+  const inst = [o.modus === "vast" && (o.tijden || []).length ? `⏰ werktijden (${esc(tijdenTekst ? tijdenTekst(o.tijden, null) || "vaste tijden" : "vaste tijden")})` : "",
+    tlx ? `🔗 takenlijst „${esc(tlx.naam)}” (${tlx.accountSoort === "ms" ? "To Do" : "Google Taken"})` : "",
+    o.locatie && locatie(o.locatie) ? `📍 ${esc(locatie(o.locatie).naam)}` : "", o.doelAgenda ? "📅 agenda voor ingeplande blokken" : ""].filter(Boolean);
 
   dlg2.innerHTML = `<form method="dialog" id="wegForm"><div class="dkop"><h2>🗑 Lijst „${esc(o.naam)}” sluiten</h2><button type="button" class="sluit" data-sluit aria-label="Sluiten">×</button></div>
     <div class="dlijf">
@@ -2875,6 +2887,11 @@ function lijstVerwijderen(o) {
         ${lijst.length ? `<details><summary class="hint">Per item kiezen</summary><div class="sluititems">${lijst.map((x, i) => `<div class="sluititem"><span>${label(x)}</span>
           <select data-item="${k}:${i}">${opties("", `<option value="" selected>${volg(x)}</option>`)}</select></div>`).join("")}</div></details>` : ""}
       </div>`).join("")}
+      ${inst.length ? `<div class="sluitcat paneel"><div class="sluitkop"><b>⚙️ Instellingen van de lijst</b><select data-cat="inst" aria-label="Instellingen van de lijst">
+          ${doelen.map(x => `<option value="naar:${esc(x.id)}" ${basis === "naar:" + x.id ? "selected" : ""}>→ overnemen door ${esc(x.icoon)} ${esc(x.naam)}</option>`).join("")}
+          <option value="nieuw" ${basis === "nieuw" ? "selected" : ""}>→ naar de nieuwe lijst</option><option value="weg">niet meenemen</option></select></div>
+        <div class="hint">${inst.join(" · ")}. Overnemen = alleen wat de andere lijst zelf nog niet heeft; heeft hij al werktijden of een takenlijst, dan blijven die. Met de takenlijst gaan de taken die erbij horen gekoppeld mee.</div></div>` : ""}
+      <p class="hint">↩ Na het sluiten kun je het ongedaan maken; gesloten lijsten blijven 30 dagen terug te zetten (Instellingen → Mappen &amp; lijsten, op dit apparaat).</p>
       ${tlTekst}${deelTekst}
     </div>
     <div class="dvoet"><button class="knop" value="annuleer">Annuleren</button><div class="rechts"><button class="knop gevaar" value="ok">Lijst sluiten</button></div></div></form>`;
@@ -2894,8 +2911,14 @@ function lijstVerwijderen(o) {
     const alles = [...pKeus.values(), ...tKeus.values(), ...bKeus.values(), ...kKeus.values(), ...(agendaKopp.length ? [cat("agenda")] : [])];
     const nWeg = [...pKeus.values(), ...tKeus.values()].filter(x => x === "weg").length + [...kKeus.values()].filter(x => x === "weg").length;
     if (nWeg && !confirm(`${nWeg} ${nWeg === 1 ? "item wordt" : "items worden"} definitief verwijderd (dit kan niet ongedaan worden). Lijst „${o.naam}” sluiten?`)) return;
+    // reservekopie vóór er iets verandert: om het ongedaan te maken (en 30 dagen terug te zetten)
+    const vanLijst = new Set([...projecten, ...taken].map(x => x.id));
+    const kopie = { o: structuredClone(o), items: structuredClone([...projecten, ...taken]),
+      planning: structuredClone(d().planning.filter(b => b.overzicht === o.id || vanLijst.has(b.item))), koers: structuredClone(koersHier),
+      agendas: agendaKopp.map(([k]) => k), tl: tl ? { k: tl, x: structuredClone(d().takenlijsten[tl]) } : null, doelen: {}, nieuw: "" };
+    const instKeus = inst.length ? (cat("inst") || basis) : "weg";
     let nieuweL = null;
-    if (alles.includes("nieuw")) {
+    if (alles.includes("nieuw") || instKeus === "nieuw") {
       const naam = ($("input[name=nieuwNaam]", f)?.value || "").trim() || o.naam + " (bewaard)";
       nieuweL = { id: uid() + (sessie.ik ? uid() : ""), naam, kleur: o.kleur, icoon: o.icoon, map: isIk(o.eigenaar) || !o.eigenaar ? o.map || "" : "", mensen: [], verdeling: "samen",
                   modus: o.modus || "vrij", locatie: o.locatie || "", doelAgenda: o.doelAgenda ?? null, tijden: structuredClone(o.tijden || []) };
@@ -2903,11 +2926,23 @@ function lijstVerwijderen(o) {
       d().overzichten.push(nieuweL);
       if (actief) { actief = [...actief, nieuweL.id]; voorkeur.zet("actief", actief); }
     }
+    if (nieuweL) kopie.nieuw = nieuweL.id;
     const doelVan = (k) => k === "nieuw" ? nieuweL : k?.startsWith("naar:") ? overzicht(k.slice(5)) : null;
+    // instellingen overnemen (alleen wat de andere lijst nog niet heeft) en de takenlijst-koppeling verhuizen
+    const instDoel = doelVan(instKeus);
+    let tlMee = false;
+    if (instDoel) {
+      kopie.doelen[instDoel.id] = structuredClone({ modus: instDoel.modus, tijden: instDoel.tijden, locatie: instDoel.locatie, doelAgenda: instDoel.doelAgenda });
+      if (o.modus === "vast" && (o.tijden || []).length && !(instDoel.modus === "vast" && (instDoel.tijden || []).length)) { instDoel.modus = "vast"; instDoel.tijden = structuredClone(o.tijden); }
+      if (o.locatie && !instDoel.locatie) instDoel.locatie = o.locatie;
+      if (o.doelAgenda && !instDoel.doelAgenda) instDoel.doelAgenda = o.doelAgenda;
+      if (tl && !takenlijstVan(instDoel.id)) { d().takenlijsten[tl].lijst = instDoel.id; tlMee = true; }   // bekend blijft: niets dubbel binnenhalen
+    }
     const wegP = new Set(projecten.filter(p => pKeus.get(p.id) === "weg").map(p => p.id));
     const wegT = new Set(taken.filter(t => tKeus.get(t.id) === "weg").map(t => t.id));
-    for (const p of projecten) { const n = doelVan(pKeus.get(p.id)); if (n) { p.overzicht = n.id; delete p.ext; } }
-    for (const t of taken) { const n = doelVan(tKeus.get(t.id)); if (n) { t.overzicht = n.id; delete t.ext; } }
+    const houdExt = (x, n) => tlMee && n.id === instDoel.id && x.ext?.bron === tl;   // gaat mee met de takenlijst: koppeling houden
+    for (const p of projecten) { const n = doelVan(pKeus.get(p.id)); if (n) { p.overzicht = n.id; if (!houdExt(p, n)) delete p.ext; } }
+    for (const t of taken) { const n = doelVan(tKeus.get(t.id)); if (n) { t.overzicht = n.id; if (!houdExt(t, n)) delete t.ext; } }
     d().projecten = d().projecten.filter(p => !wegP.has(p.id));
     d().taken = d().taken.filter(t => !wegT.has(t.id));
     for (const t of d().taken) if (wegP.has(t.project)) t.project = null;                       // project weg, taak blijft: losse taak
@@ -2919,12 +2954,46 @@ function lijstVerwijderen(o) {
     const ag = doelVan(cat("agenda")); for (const [, a] of agendaKopp) a.lijst = ag ? ag.id : "";
     for (const k of koersHier) { const n = doelVan(kKeus.get(k.id)); if (n) { k.doel = { soort: "lijst", id: n.id }; if (k.gedeeld && n.opslag) k.gedeeld = false; } }
     d().koers = d().koers.filter(k => kKeus.get(k.id) !== "weg");
-    sluitLijst();
+    if (tlMee) { const sl = tl; tl = ""; sluitLijst(); tl = sl; } else sluitLijst();
+    if (!o.opslag) bewaarGesloten(kopie);
     bewaar();
     const verhuisd = [...new Set([...pKeus.values(), ...tKeus.values(), ...bKeus.values(), ...kKeus.values()].filter(x => x !== "weg").map(x => doelVan(x)?.naam).filter(Boolean))];
-    toast(`Lijst „${o.naam}” gesloten${verhuisd.length ? ` — verhuisd naar ${verhuisd.map(n => "„" + n + "”").join(", ")}` : ""}${nWeg ? ` · ${nWeg} verwijderd` : ""}`);
+    toast(`Lijst „${o.naam}” gesloten${verhuisd.length ? ` — verhuisd naar ${verhuisd.map(n => "„" + n + "”").join(", ")}` : ""}${nWeg ? ` · ${nWeg} verwijderd` : ""}`,
+      o.opslag ? null : { label: "↩ Ongedaan maken", f: () => zetGeslotenTerug(kopie.t) });
   };
   dlg2.returnValue = ""; dlg2.showModal();
+}
+// ---------- gesloten lijsten: 30 dagen terug te zetten (op dit apparaat) ----------
+const GESLOTEN = "tijdkompas_gesloten";
+function geslotenLijsten() {
+  try { return (JSON.parse(localStorage.getItem(GESLOTEN) || "[]") || []).filter(x => x && Date.now() - x.t < 30 * 864e5); } catch { return []; }
+}
+function bewaarGesloten(kopie) {
+  kopie.t = Date.now();
+  const l = [kopie, ...geslotenLijsten()].slice(0, 10);
+  try { localStorage.setItem(GESLOTEN, JSON.stringify(l)); } catch { try { localStorage.setItem(GESLOTEN, JSON.stringify(l.slice(0, 2))); } catch {} }
+}
+function zetGeslotenTerug(t) {
+  const l = geslotenLijsten(), k = l.find(x => x.t === t); if (!k) { toast("Niet meer gevonden"); return; }
+  const D = d();
+  if (!overzicht(k.o.id)) D.overzichten.push(structuredClone(k.o));
+  const zet = (lijst, x) => { const i = lijst.findIndex(y => y.id === x.id); if (i >= 0) lijst[i] = x; else lijst.push(x); };
+  for (const x of structuredClone(k.items)) zet(x.type === "project" ? D.projecten : D.taken, x);
+  const bids = new Set(k.planning.map(b => b.id)); D.planning = [...D.planning.filter(b => !bids.has(b.id)), ...structuredClone(k.planning)];
+  for (const x of structuredClone(k.koers)) zet(D.koers, x);
+  for (const a of k.agendas) if (D.agendas?.[a]) D.agendas[a].lijst = k.o.id;
+  if (k.tl && D.takenlijsten?.[k.tl.k]) D.takenlijsten[k.tl.k] = structuredClone(k.tl.x);
+  for (const [id, v] of Object.entries(k.doelen || {})) { const x = overzicht(id); if (x) Object.assign(x, v); }
+  if (k.nieuw && !D.taken.some(x => x.overzicht === k.nieuw) && !D.projecten.some(x => x.overzicht === k.nieuw)) D.overzichten = D.overzichten.filter(x => x.id !== k.nieuw);
+  if (actief && !actief.includes(k.o.id)) { actief = [...actief, k.o.id]; voorkeur.zet("actief", actief); }
+  try { localStorage.setItem(GESLOTEN, JSON.stringify(l.filter(x => x !== k))); } catch {}
+  bewaar(); render(); toast(`Lijst „${k.o.naam}” staat weer terug, met alles wat erin zat`);
+}
+function geslotenBlok() {
+  const l = geslotenLijsten(); if (!l.length) return "";
+  return `<h3>↩ Onlangs gesloten</h3><p class="hint">Gesloten lijsten zet je hier binnen 30 dagen terug, met alles wat erin zat (ook wat je verwijderde). Dit wordt op dit apparaat bewaard.</p>
+    <div class="lijst">${l.map(k => `<div class="linkrij"><span>${esc(k.o.icoon || "📋")}</span><span>${esc(k.o.naam)} <small class="hint">gesloten ${esc(fmtDatum(dagStr(new Date(k.t))))} · ${k.items.length} taken/projecten</small></span>
+      <button type="button" class="knop klein" data-gesloten="${k.t}">Terugzetten</button></div>`).join("")}</div>`;
 }
 function nieuweLijst({ map: inMap = "", soort = "lijst" } = {}) {
   const vrijeKleur = LIJSTKLEUREN.find(k => !d().overzichten.some(o => o.kleur === k)) || LIJSTKLEUREN[d().overzichten.length % LIJSTKLEUREN.length];
@@ -4399,6 +4468,8 @@ function kiesBestand(accept) {
 // ---------- event-delegatie in hoofdvenster ----------
 async function hoofdKlik(e) {
   if (e.target.closest(".bspagina")) return;            // boodschappen: eigen afhandeling (boodschappen.js)
+  const gs = e.target.closest("[data-gesloten]");
+  if (gs) { zetGeslotenTerug(+gs.dataset.gesloten); return; }
   const ti = e.target.closest("[data-taakin]");
   if (ti) {                                             // Taken per project: direct een taak in dit (deel)project toevoegen
     const p = project(ti.dataset.taakin);
