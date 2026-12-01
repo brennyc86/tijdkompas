@@ -868,7 +868,7 @@ export const alleAgenten = () => [...(opslag.d.aiToegang || []), ...(cloud.gebru
 /** Gedeelde toestand van dit tabblad; verouderd = er staat een nieuwere versie live (dan niets meer naar de AI-link schrijven) */
 export const appStaat = { verouderd: false };
 export async function aiBijwerken() {
-  if (!cloudGeladen() || appStaat.verouderd) return;
+  if (!cloudGeladen()) return;
   // ook de agenten van je gekoppelde accounts: wat jij hun hier geeft, moet op hún link komen, ook als dat account nu niet open is
   for (const t of alleAgenten()) {
     const ref = F.doc(db, "ai", t.id);
@@ -1053,7 +1053,10 @@ export const ingelogd = () => !!cloud.gebruiker;
 const itemFouten = new Map();
 export const nietGeladen = () => [...lijstDocs.keys()].filter(id => !itemDocs.has(id) || itemFouten.has(id));
 export const laadFouten = () => [...itemFouten.values()];
-export const cloudGeladen = () => !!cloud.gebruiker && geladen.gebruiker && geladen.lijsten && nietGeladen().length === 0;
+/** alles binnen (een lijst met een laadfout telt mee als 'klaar', zodat de rest — zoals de AI-link — niet blijft hangen) */
+export const cloudGeladen = () => !!cloud.gebruiker && geladen.gebruiker && geladen.lijsten && [...lijstDocs.keys()].every(id => itemDocs.has(id) || itemFouten.has(id));
+/** veilig om af te stemmen met takenlijsten/agenda's: alles echt geladen, zonder laadfouten */
+export const allesEchtGeladen = () => cloudGeladen() && nietGeladen().length === 0;
 
 // ---------- koppelcode: twee accounts linken, ook als ze niet op hetzelfde apparaat ingelogd zijn ----------
 // 1. Account B vraagt een code aan (6 tekens, 10 minuten geldig). In Firestore staat die onder een hash van e-mail + code,

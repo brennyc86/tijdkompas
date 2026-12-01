@@ -15,7 +15,7 @@ import { veiligeUrl, veiligeFoto } from "./veilig.js";
 import { initAdresZoeker } from "./adres.js";
 import { VERVOER, vervoer, bron as routeBron, routeStand, mapsSleutel, routesAan, opRoute, wisRoutes, isFysiek, routeUitleg, reistijdenLijst, reistijdWeg, reistijdZelf, isKamer, reistijd as routeReistijd } from "./route.js";
 import { familieSchrijfAgendas, verzoekenVoorMij, verzoekGedaan } from "./cloud.js";
-import { appStaat, laadFouten, alleAgenten, aiSein, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink,
+import { appStaat, laadFouten, allesEchtGeladen, alleAgenten, aiSein, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink,
          koppel as koppelStaat, vraagKoppelcode, gebruikKoppelcode, beantwoordKoppel, stopKoppelcode, stuurBevestiging, controleerBevestiging } from "./cloud.js";
 familieHaak.agenda = familieAgenda;
 familieHaak.instVan = (o) => (ingelogd() && gelinkteInfo(o)?.inst) || null;
@@ -940,7 +940,7 @@ function aiWachtBlok() {
       <button type="button" class="knop klein" data-aiwachtweg="${esc(aid)}" title="Melding weghalen (bijv. als je het geregeld hebt)">Gezien</button></div>`; }).join("")}${stilHtml}</div>`;
 }
 async function aiVerwerk() {
-  if (appStaat.verouderd || !magAfstemmen()) return;   // nieuwere versie live, of nog niet alles geladen: niets verwerken
+  if (ingelogd() && !cloudGeladen()) return;   // pas als alles geladen is (anders lijkt een taak 'weg')
   if (aiBezig || !ingelogd() || !cloudGeladen() || !alleAgenten().length) return;
   aiBezig = true;
   let iets = false;
@@ -2679,7 +2679,7 @@ async function doeVernieuw(v) {
   render();
 }
 /** Afstemmen (takenlijsten, agenda's) alleen als alles geladen is: met half geladen gegevens lijkt een lijst leeg en haalt de koppeling alles opnieuw binnen */
-const magAfstemmen = () => !ingelogd() || cloudGeladen();
+const magAfstemmen = () => !ingelogd() || allesEchtGeladen();
 async function doeOphalen(stil = false) {
   if (!magAfstemmen()) return;
   const links = d().agendaLinks || [];
@@ -4863,15 +4863,24 @@ async function herstelpunten() {
   try { const db = await hpOpen(); return await new Promise(ok => { const q = db.transaction("punten").objectStore("punten").getAll(); q.onsuccess = () => ok((q.result || []).sort((a, b) => b.t - a.t)); q.onerror = () => ok([]); }); }
   catch { return []; }
 }
-async function maakHerstelpunt() {
+async function maakHerstelpunt(reden = "") {
   try {
-    if (d().demo || !(d().taken || []).length || !magAfstemmen()) return;
-    const l = await herstelpunten(); if (l[0] && Date.now() - l[0].t < 3 * 36e5) return;   // hooguit elke 3 uur
+    if (d().demo || !(d().taken || []).length || !magAfstemmen()) return false;
+    const l = await herstelpunten(); if (!reden && l[0] && Date.now() - l[0].t < 3 * 36e5) return false;   // gewoon: hooguit elke 3 uur
     const db = await hpOpen(), st = db.transaction("punten", "readwrite").objectStore("punten");
-    st.put({ t: Date.now(), p: (d().projecten || []).length, n: (d().taken || []).length, data: structuredClone(d()) });
+    st.put({ t: Date.now(), reden, p: (d().projecten || []).length, n: (d().taken || []).length, data: structuredClone(d()) });
     for (const oud of l.slice(11)) st.delete(oud.t);
-  } catch {}
+    hpLijst = null; return true;
+  } catch { return false; }
 }
+// Na een update: zodra alles (opnieuw) geladen is één herstelpunt "na update" (de vorige versie maakte er al een "vóór update")
+(function naUpdate() {
+  const v = () => fetch("sw.js", { cache: "no-store" }).then(r => r.text()).then(t => (t.match(/tijdkompas-v\d+/) || [""])[0]).catch(() => "");
+  v().then(nu => { if (!nu) return; const oud = voorkeur.lees("laatsteVersie", "");
+    if (oud === nu) return;
+    const probeer = (n) => maakHerstelpunt(`na update naar ${nu}`).then(ok => { if (ok || n > 40) voorkeur.zet("laatsteVersie", nu); else setTimeout(() => probeer(n + 1), 15e3); });
+    setTimeout(() => probeer(0), 10e3); });
+})();
 setTimeout(maakHerstelpunt, 20e3); setInterval(maakHerstelpunt, 30 * 6e4);
 let hpLijst = null;
 function herstelpuntenBlok() {
@@ -4879,7 +4888,7 @@ function herstelpuntenBlok() {
   if (!hpLijst.length) return `<p class="hint">🛟 Herstelpunten: Tijdkompas bewaart voortaan elke paar uur een kopie op dit apparaat, zodat je verdwenen projecten kunt terughalen.</p>`;
   return `<details class="herstelpunten"><summary>🛟 Herstelpunten op dit apparaat (${hpLijst.length})</summary>
     <p class="hint">Een kopie van je gegevens van dat moment. <b>Projecten herstellen</b> haalt verdwenen projecten terug en hangt losgeraakte taken er weer aan; wat er nu staat blijft staan.</p>
-    ${hpLijst.map(h => `<div class="feedrij" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span>${esc(new Date(h.t).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))} · ${h.p} projecten, ${h.n} taken</span>
+    ${hpLijst.map(h => `<div class="feedrij" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span>${esc(new Date(h.t).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))} · ${h.p} projecten, ${h.n} taken${h.reden ? ` · <i>${esc(h.reden)}</i>` : ""}</span>
       <button class="knop klein" data-actie="herstelpunt" data-w="${h.t}" data-soort="herstel">🛟 Projecten herstellen</button><button class="knop klein" data-actie="herstelpunt" data-w="${h.t}" data-soort="download">⬇ Downloaden</button></div>`).join("")}</details>`;
 }
 function kiesBestand(accept) {
@@ -5397,7 +5406,8 @@ setInterval(async () => {
   const v = await leesVersie();
   if (v && v !== mijnVersie) {
     appStaat.verouderd = true;
-    if (document.visibilityState === "hidden") return;   // bij terugkomen (zie hieronder)
+    maakHerstelpunt("vóór update naar " + v);   // eerst je gegevens veiligstellen
+    if (document.visibilityState === "hidden") return;
     toast("Er staat een nieuwe versie van Tijdkompas klaar — herlaad als het je uitkomt", { label: "Nu herladen", f: () => location.reload() });
   }
 }, 60e3);
