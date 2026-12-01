@@ -864,8 +864,10 @@ export function familieAgenten() {
 }
 /** Eigen agenten + die van je gekoppelde accounts */
 export const alleAgenten = () => [...(opslag.d.aiToegang || []), ...(cloud.gebruiker ? familieAgenten() : [])];
+/** Gedeelde toestand van dit tabblad; verouderd = er staat een nieuwere versie live (dan niets meer naar de AI-link schrijven) */
+export const appStaat = { verouderd: false };
 export async function aiBijwerken() {
-  if (!cloudGeladen()) return;
+  if (!cloudGeladen() || appStaat.verouderd) return;
   // ook de agenten van je gekoppelde accounts: wat jij hun hier geeft, moet op hún link komen, ook als dat account nu niet open is
   for (const t of alleAgenten()) {
     const ref = F.doc(db, "ai", t.id);

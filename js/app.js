@@ -15,7 +15,7 @@ import { veiligeUrl, veiligeFoto } from "./veilig.js";
 import { initAdresZoeker } from "./adres.js";
 import { VERVOER, vervoer, bron as routeBron, routeStand, mapsSleutel, routesAan, opRoute, wisRoutes, isFysiek, routeUitleg, reistijdenLijst, reistijdWeg, reistijdZelf, isKamer, reistijd as routeReistijd } from "./route.js";
 import { familieSchrijfAgendas, verzoekenVoorMij, verzoekGedaan } from "./cloud.js";
-import { alleAgenten, aiSein, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink,
+import { appStaat, alleAgenten, aiSein, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink,
          koppel as koppelStaat, vraagKoppelcode, gebruikKoppelcode, beantwoordKoppel, stopKoppelcode, stuurBevestiging, controleerBevestiging } from "./cloud.js";
 familieHaak.agenda = familieAgenda;
 familieHaak.instVan = (o) => (ingelogd() && gelinkteInfo(o)?.inst) || null;
@@ -904,6 +904,7 @@ function aiWachtBlok() {
       <button type="button" class="knop klein" data-aiwachtweg="${esc(aid)}" title="Melding weghalen (bijv. als je het geregeld hebt)">Gezien</button></div>`; }).join("")}${stilHtml}</div>`;
 }
 async function aiVerwerk() {
+  if (appStaat.verouderd) return;   // een nieuwere versie staat live: dit tabblad verwerkt niets meer (herlaadt zo)
   if (aiBezig || !ingelogd() || !cloudGeladen() || !alleAgenten().length) return;
   aiBezig = true;
   let iets = false;
@@ -919,7 +920,10 @@ async function aiVerwerk() {
         if (nieuwTekst) iets = true;
         const x = taak(m.taak) || project(m.taak);
         const naAf = x && x.status === "klaar" && typeof m.bericht === "string" && m.bericht.trim();   // na goedkeuren: alleen het bericht, status blijft
+        // verwerkt = deze melding is hier toegepast (of was dat al); anders laten liggen voor een venster/account dat de taak wél kan zien
+        let verwerkt = typeof m.wacht === "string" || m.taak === "algemeen" || !!(x && (x.ai?.log || []).some(l => l.id === m.id)) || (x && x.status === "klaar" && !naAf);
         if (x && isAi(x) && aiMag(t, x.id) && (x.status !== "klaar" || naAf) && !(x.ai?.log || []).some(l => l.id === m.id)) {
+          verwerkt = true;
           const ai = { aan: !!x.ai?.aan, agent: x.ai?.agent || "", status: aiStatus(x), deeltaken: x.ai?.deeltaken || [], log: x.ai?.log || [], opmerking: x.ai?.opmerking || "" };
           if (naAf) { m.status = null; delete m.deeltaken; }
           if (m.status && AISTATUS[m.status]) ai.status = m.status;
@@ -939,6 +943,8 @@ async function aiVerwerk() {
           if (urls.length) { x.links ||= []; for (const u of urls) if (!x.links.some(l => l.url === u)) x.links.push({ url: u, label: `${t.naam}: ${linkInfo(u).label || "link"}` }); }
           if (m.status === "beoordelen") toast(`🤖 „${x.titel}” staat ter beoordeling`);
         }
+        const leeftijd = Date.now() - (m.tijd?.toDate?.()?.getTime?.() || Date.now());
+        if (!verwerkt && leeftijd < 3 * 864e5) continue;   // niet weggooien: hoort bij iets dat dit venster (nog) niet ziet
         try { await aiMeldingWeg(t.id, m.id); } catch {}
       }
     }
@@ -5239,3 +5245,23 @@ verbindingen().filter(isVerlopen).forEach(v => verlopenSessies.set(v.id, v));
 })();
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+// Versiewacht: staat er een nieuwere versie live dan waarmee dit tabblad startte, dan verwerkt dit tabblad geen AI-meldingen
+// meer en schrijft het de AI-link niet meer (een oud tabblad kon nieuwere gegevens overschrijven), en herlaadt het zodra dat
+// kan: als je terugkomt naar het tabblad, of na een minuut zonder dat je iets aan het typen bent of een venster open hebt.
+const leesVersie = () => fetch("sw.js", { cache: "no-store" }).then(r => r.ok ? r.text() : "").then(t => (t.match(/tijdkompas-v\d+/) || [""])[0]).catch(() => "");
+let mijnVersie = "";
+leesVersie().then(v => { mijnVersie = v; });
+function herlaadAlsHetKan() {
+  if (document.activeElement?.matches?.("input,textarea,select") || document.querySelector("dialog[open]")) return false;
+  location.reload(); return true;
+}
+setInterval(async () => {
+  if (!mijnVersie || appStaat.verouderd) { if (appStaat.verouderd && document.visibilityState === "visible") herlaadAlsHetKan(); return; }
+  const v = await leesVersie();
+  if (v && v !== mijnVersie) {
+    appStaat.verouderd = true;
+    if (document.visibilityState === "hidden") return;   // bij terugkomen (zie hieronder)
+    toast("Er staat een nieuwe versie van Tijdkompas klaar — hij laadt zo vanzelf", { label: "Nu herladen", f: () => location.reload() });
+  }
+}, 60e3);
+document.addEventListener("visibilitychange", () => { if (appStaat.verouderd && document.visibilityState === "visible") herlaadAlsHetKan(); });
