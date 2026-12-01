@@ -2,7 +2,7 @@
 import { opslag, bewaar, KWADRANTEN, kwadrant, IMPACTVAKKEN, impactVak, isAi, aiStatus, AISTATUS, aiProject, aiAgent, agentNaam, overzicht, project, taak, takenVan, projectVoortgang, isLang, deelprojecten, ouderVan, projectIcoon, zelfInTePlannen, allesVan,
          nieuweTaak, nieuwProject, werkBij, verwijder, koppel, rondAf, heropen, linkInfo, kalibratie, uid, locatie, effectieveLocatie, sessie,
          map, submappen, lijstenIn, lijstenOnder, mappenOnder, mapPad, boom, lijstVolgorde, idsVan,
-         afspraak, koersVan, binnenDoel, koersScore, koersSuggesties, koppelKoers, mijnId, isIk, personen, naamVanPersoon, isMijn, isTeam, wie, wachtNogOp, wachtenOp, maaktKring, anderen as andereLeden } from "./data.js";
+         afspraak, koersVan, binnenDoel, koersScore, koersSuggesties, koppelKoers, mijnId, isIk, personen, naamVanPersoon, isMijn, isTeam, wie, wachtNogOp, wachtenOp, maaktKring, anderen as andereLeden, agentHaak } from "./data.js";
 import { familieHaak, planAutomatisch, werkGeplandBij, doelDatum, harde, prioriteit, googleLink, outlookLink, maakIcs, leesIcs, dagStr, dagIndeling, eventSoort, SOORTEN,
   AFWIJKING, maakRuimte, magWijkenVoor, wijkbaar, plekGebonden, plaatsMetWijken, telt, isHerinnering, buitenBeschikbaarheid, regelVoor, rolKeuze, afspraakSleutel, standaardTijden, afwijkingOp, afwijkingDatums, zetAfwijking, dagTijden, tijdenZonder, tijdenMet, effLijst, rolBotsingen, planStatus, grootsteGat, voorstellen as planVoorstellen, botsingen, raster, metVoorrang, plaatsVanaf, vrijkomend, vrijeTijd, trekAllesNaarVoren, nogNodig, plaatsBlok, haalBlokWeg, plekVan, doorGelinktIngepland, reisRond, plaatsVan, herkenLocatie } from "./plan.js";
 import { ids, verbindingen as alleVerbindingen, heeft, isVerlopen, voorbereiden, koppelGoogle, koppelMs, vernieuw, ontkoppel, zonderDoel, koppelHaak, neemGedeeldeOver } from "./koppeling.js";
@@ -15,7 +15,7 @@ import { veiligeUrl, veiligeFoto } from "./veilig.js";
 import { initAdresZoeker } from "./adres.js";
 import { VERVOER, vervoer, bron as routeBron, routeStand, mapsSleutel, routesAan, opRoute, wisRoutes, isFysiek, routeUitleg, reistijdenLijst, reistijdWeg, reistijdZelf, isKamer, reistijd as routeReistijd } from "./route.js";
 import { familieSchrijfAgendas, verzoekenVoorMij, verzoekGedaan } from "./cloud.js";
-import { aiSein, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink,
+import { alleAgenten, aiSein, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink,
          koppel as koppelStaat, vraagKoppelcode, gebruikKoppelcode, beantwoordKoppel, stopKoppelcode, stuurBevestiging, controleerBevestiging } from "./cloud.js";
 familieHaak.agenda = familieAgenda;
 familieHaak.instVan = (o) => (ingelogd() && gelinkteInfo(o)?.inst) || null;
@@ -29,6 +29,7 @@ familieHaak.regels = () => {
 familieHaak.ruw = () => ingelogd() ? familieBezetRuw() : [];
 familieHaak.instAlle = (id) => ingelogd() && id ? familieLijstInst(id) : [];
 familieHaak.voorMij = () => ingelogd() ? familieVoorMij() : { blokken: [], klaar: false };
+agentHaak.alle = () => alleAgenten();                   // ook agenten van je gekoppelde accounts kiezen bij een taak
 familieHaak.eigenaar = (o) => { const gl = o && gelinkteInfo(o); return gl ? { email: gl.email, agenda: gl.inst?.doelAgenda || "" } : null; };
 
 // Niet in een frame van een andere site laten draaien (tegen "clickjacking": je onzichtbaar laten klikken op bijv. Koppelen)
@@ -95,6 +96,8 @@ const THEMAS = {
   lente:          { naam: "Lente (licht)",     bg: "#f3f7f0", accent: "#3f7d4f", accent2: "#d9668a" },
 };
 /** Lijsten van een gelinkt account (privé ↔ werk) blijven zichtbaar maar vallen minder op; die van jou vallen op. */
+/** Eerst wat van het account is waarmee je bent ingelogd, daarna wat van je gekoppelde account(s) komt */
+const vanGekoppeld = (x) => inFocus(x?.overzicht) ? 0 : 1;
 function inFocus(ovId) {
   const o = overzicht(ovId), fam = sessie.familie || [];
   return !(o?.eigenaar && fam.length > 1 && o.eigenaar !== sessie.ik && fam.includes(o.eigenaar));
@@ -707,11 +710,11 @@ function aiTerug(x) {
 /** Meldingen van je AI('s) verwerken: status, deeltaken en toelichting bij de taak zetten, daarna de melding opruimen */
 let aiBezig = false;
 async function aiVerwerk() {
-  if (aiBezig || !ingelogd() || !cloudGeladen() || !(d().aiToegang || []).length) return;
+  if (aiBezig || !ingelogd() || !cloudGeladen() || !alleAgenten().length) return;
   aiBezig = true;
   let iets = false;
   try {
-    for (const t of d().aiToegang) {
+    for (const t of alleAgenten()) {                 // ook agenten van je gekoppelde accounts: hun meldingen over taken die jij gaf
       let lijst = [];
       try { lijst = await aiMeldingen(t.id); } catch { continue; }
       for (const m of lijst.slice(0, 200)) {
@@ -746,14 +749,14 @@ function omschrijvingVeld(c, agent = "") {
     <textarea name="omschrijving" class="omschrijving" placeholder="${proj ? "Doel en achtergrond van het project, wat er af moet zijn, randvoorwaarden, bronnen…" : "Opdracht: wat moet er precies gebeuren, wanneer is het goed, waar vind je wat…"}">${esc(c.omschrijving || "")}</textarea></label>`;
 }
 function aiEditorBlok(c, item, nieuw) {
-  const proj = aiProject(c), aan = !!c.ai?.aan, o = overzicht(c.overzicht), agenten = d().aiToegang || [];
+  const proj = aiProject(c), aan = !!c.ai?.aan, o = overzicht(c.overzicht), agenten = agentHaak.alle();
   if (proj) return `<div class="paneel aiblok"><b>🤖 Hoort bij AI-project „${esc(proj.titel)}” (${esc(agentNaam(proj.ai.agent))})</b> <span class="hint">— de agent werkt hieraan; status: ${AISTATUS[aiStatus(c)]}.</span>
     ${nieuw ? "" : omschrijvingVeld(c, agentNaam(proj.ai.agent)) + aiGesprek(c)}${aiVoortgang(c)}</div>`;
   const huidig = aan ? c.ai.agent : "";
   return `<div class="paneel aiblok">
     <div class="veld" style="font-size:13px;color:var(--meta)">🤖 Aan een AI-agent geven</div>
-    ${agenten.length ? `<div class="chips">${[["", "Niet"], ...agenten.map(a => [a.aid, "🤖 " + a.naam])].map(([aid, n]) =>
-        `<button type="button" data-aiagent="${esc(aid)}" style="${aid === huidig ? "border-color:var(--accent);color:var(--accent)" : ""}">${esc(n)}</button>`).join("")}</div>`
+    ${agenten.length ? `<div class="chips">${[["", "Niet", ""], ...agenten.map(a => [a.aid, "🤖 " + a.naam, a.email || (a.vanUid ? "gekoppeld account" : "")])].map(([aid, n, via]) =>
+        `<button type="button" data-aiagent="${esc(aid)}" style="${aid === huidig ? "border-color:var(--accent);color:var(--accent)" : ""}" ${via ? `title="Agent van je gekoppelde account ${esc(via)}"` : ""}>${esc(n)}${via ? ` <small class="hint">🔗 ${esc(via.split("@")[0])}</small>` : ""}</button>`).join("")}</div>`
       : `<span class="hint">Maak eerst een agent aan in <a href="#instellingen" data-tab="koppelingen">Instellingen → Agenda's &amp; accounts → AI-agenten</a> (bijv. Claude, ChatGPT).</span>`}
     ${aan ? `<span class="hint">${c.type === "project" ? `${esc(agentNaam(huidig))} werkt aan dit project en al zijn taken en mag zelf deeltaken maken. Jij vinkt alleen af wat je gaf.` : `${esc(agentNaam(huidig))} werkt hieraan en mag zelf deeltaken maken. Jij vinkt af na beoordeling.`} Wordt niet in jouw agenda ingepland.${o?.opslag ? " ⚠️ Deze lijst staat in je eigen Drive/OneDrive: die gaat nooit naar buiten, dus de agent ziet hem niet." : ""}</span>` : ""}
     ${aan && !nieuw ? omschrijvingVeld(c, agentNaam(huidig)) + aiGesprek(c) + aiVoortgang(c) : ""}
@@ -954,9 +957,10 @@ function activeerSlepen() {
 function projecten() {
   const toonKlaar = voorkeur.lees("toonKlaarProj", false);
   const lijst = d().projecten.filter(p => zichtbaar(p) && (toonKlaar || p.status !== "klaar") && !ouderVan(p))
-    .sort((a, b) => (a.status === "klaar") - (b.status === "klaar") || prioriteit(b) - prioriteit(a));
+    .sort((a, b) => (a.status === "klaar") - (b.status === "klaar") || vanGekoppeld(a) - vanGekoppeld(b) || prioriteit(b) - prioriteit(a));
   const lang = lijst.filter(isLang), kort = lijst.filter(p => !isLang(p));
-  const sectie = (kop, uitleg, items, kaart) => items.length ? `${lang.length && kort.length ? `<h3 class="projsectie">${kop} <small class="hint">${uitleg}</small></h3>` : ""}<div class="kaarten">${items.map(kaart).join("")}</div>` : "";
+  const sectie = (kop, uitleg, items, kaart) => { if (!items.length) return ""; const g = items.filter(vanGekoppeld);
+    return `${lang.length && kort.length ? `<h3 class="projsectie">${kop} <small class="hint">${uitleg}</small></h3>` : ""}<div class="kaarten">${items.filter(p => !vanGekoppeld(p)).map(kaart).join("")}${gekoppeldKop(g, g.length)}${g.map(kaart).join("")}</div>`; };
   return `<div class="titelbalk"><h1>Projecten</h1><span class="sub">${lijst.length} ${lijst.length === 1 ? "project" : "projecten"}</span>
     <div class="rechts"><label class="schakel"><input type="checkbox" data-actie="toonKlaarProj" ${toonKlaar ? "checked" : ""}> afgerond tonen</label>
     <button class="knop prim" data-actie="nieuwProject">＋ Project</button></div></div>
@@ -1004,23 +1008,31 @@ function langKaart(p) {
     </article>`;
 }
 
+/** Scheidingskop boven wat van je gekoppelde account(s) komt */
+function gekoppeldKop(items, inhoud) {
+  if (!items.length || !inhoud) return "";
+  const mails = [...new Set(items.map(x => gelinkteInfo(overzicht(x.overzicht))?.email).filter(Boolean))];
+  return `<h3 class="gekoppeldkop">🔗 Van je gekoppelde account${mails.length > 1 ? "s" : ""}${mails.length ? " " + mails.map(esc).join(", ") : ""}</h3>`;
+}
 // ===== Taken =====
 function taken() {
   const f = voorkeur.lees("takenFilter", { status: "open", groep: "project", zoek: "" });
   let lijst = d().taken.filter(zichtbaar).filter(t => doorWie(t))
     .filter(t => f.status === "alles" || (f.status === "open" ? t.status !== "klaar" : t.status === "klaar"))
     .filter(t => !f.zoek || (t.titel + " " + t.notitie).toLowerCase().includes(f.zoek.toLowerCase()))
-    .sort((a, b) => prioriteit(b) - prioriteit(a));
+    .sort((a, b) => vanGekoppeld(a) - vanGekoppeld(b) || prioriteit(b) - prioriteit(a));   // eerst je eigen account, dan gekoppelde
   let inhoud = "";
   if (f.groep === "project") {
     const losse = lijst.filter(t => !t.project);
     const volg = (p) => { const o = ouderVan(p); return o ? d().projecten.indexOf(o) + 0.5 + d().projecten.indexOf(p) / 1e6 : d().projecten.indexOf(p); };
     // ook open (deel)projecten zonder taken, zodat je er met ＋ Taak meteen de eerste in zet (niet bij zoeken of alleen afgerond)
     const leegOok = !f.zoek && f.status !== "klaar";
-    const proj = d().projecten.filter(p => lijst.some(t => t.project === p.id) || (leegOok && p.status !== "klaar" && zichtbaar(p))).sort((a, b) => volg(a) - volg(b));
-    inhoud = proj.map(p => `<div class="groep${ouderVan(p) ? " deelgroep" : ""}"><div class="groepkop" data-id="${p.id}" data-type="project"><span class="picoon" style="color:${ovKleur(p.overzicht)}">${pIcoon(p)}</span><h2>${ouderVan(p) ? `<small class="hint">${esc(ouderVan(p).titel)} › </small>` : ""}${esc(p.titel)}${isLang(p) ? ` <small class="hint">♾️</small>` : ""}</h2><span class="tel">${lijst.filter(t => t.project === p.id).length}</span>${p.status === "klaar" ? "" : `<button type="button" class="knop klein gtoevoeg" data-taakin="${p.id}" title="Nieuwe taak in „${esc(p.titel)}”">＋ Taak</button>`}</div>
-      <div class="lijst">${lijst.filter(t => t.project === p.id).map(t => itemRij(t, { toonProject: false })).join("") || (deelprojecten(p.id).length ? "" : `<div class="hint">Nog geen ${f.status === "open" ? "open " : ""}taken</div>`)}</div></div>`).join("")
-      + (losse.length ? `<div class="groep"><div class="groepkop"><span>○</span><h2>Losse taken</h2><span class="tel">${losse.length}</span></div><div class="lijst">${losse.map(t => itemRij(t)).join("")}</div></div>` : "");
+    const proj = d().projecten.filter(p => lijst.some(t => t.project === p.id) || (leegOok && p.status !== "klaar" && zichtbaar(p))).sort((a, b) => vanGekoppeld(a) - vanGekoppeld(b) || volg(a) - volg(b));
+    const groep = (p) => `<div class="groep${ouderVan(p) ? " deelgroep" : ""}"><div class="groepkop" data-id="${p.id}" data-type="project"><span class="picoon" style="color:${ovKleur(p.overzicht)}">${pIcoon(p)}</span><h2>${ouderVan(p) ? `<small class="hint">${esc(ouderVan(p).titel)} › </small>` : ""}${esc(p.titel)}${isLang(p) ? ` <small class="hint">♾️</small>` : ""}</h2><span class="tel">${lijst.filter(t => t.project === p.id).length}</span>${p.status === "klaar" ? "" : `<button type="button" class="knop klein gtoevoeg" data-taakin="${p.id}" title="Nieuwe taak in „${esc(p.titel)}”">＋ Taak</button>`}</div>
+      <div class="lijst">${lijst.filter(t => t.project === p.id).map(t => itemRij(t, { toonProject: false })).join("") || (deelprojecten(p.id).length ? "" : `<div class="hint">Nog geen ${f.status === "open" ? "open " : ""}taken</div>`)}</div></div>`;
+    const losGroep = (l) => l.length ? `<div class="groep"><div class="groepkop"><span>○</span><h2>Losse taken</h2><span class="tel">${l.length}</span></div><div class="lijst">${l.map(t => itemRij(t)).join("")}</div></div>` : "";
+    const deel = (g) => proj.filter(p => vanGekoppeld(p) === g).map(groep).join("") + losGroep(losse.filter(t => vanGekoppeld(t) === g));
+    inhoud = deel(0) + gekoppeldKop([...proj, ...losse].filter(x => vanGekoppeld(x)), deel(1)) + deel(1);
   } else if (f.groep === "kwadrant") {
     inhoud = Object.keys(KWADRANTEN).map(q => { const l = lijst.filter(t => kwadrant(t) === q); return l.length ? `<div class="groep"><div class="groepkop"><h2 style="color:${qKleur(q)}">${KWADRANTEN[q].naam}</h2><span class="tel">${KWADRANTEN[q].sub} · ${l.length}</span></div><div class="lijst">${l.map(t => itemRij(t)).join("")}</div></div>` : ""; }).join("");
   } else if (f.groep === "planning") {
@@ -1029,10 +1041,10 @@ function taken() {
     const groepen = [["niet", "○ Nog niet ingepland", "Klik op „Nog niet ingepland” voor voorstellen, of laat ⚡ Automatisch inplannen alles verdelen."],
                      ["deels", "◐ Deels ingepland", "Een deel staat in je agenda; de rest nog niet."],
                      ["ja", "📅 Ingepland", "Op volgorde van wanneer."], ["klaar", "✓ Afgerond", ""]];
-    inhoud = groepen.map(([k, kop, uitleg]) => { const l = lijst.filter(t => st.get(t.id) === k); if (k === "ja") l.sort((a, b) => van(a).localeCompare(van(b)));
+    inhoud = groepen.map(([k, kop, uitleg]) => { const l = lijst.filter(t => st.get(t.id) === k); if (k === "ja") l.sort((a, b) => vanGekoppeld(a) - vanGekoppeld(b) || van(a).localeCompare(van(b)));
       return l.length ? `<div class="groep plgroep-${k}"><div class="groepkop"><h2>${kop}</h2><span class="tel">${l.length}</span></div>${uitleg ? `<p class="hint" style="margin:-4px 0 8px">${uitleg}</p>` : ""}<div class="lijst">${l.map(t => itemRij(t)).join("")}</div></div>` : ""; }).join("");
   } else if (f.groep === "datum") {
-    lijst.sort((a, b) => (doelDatum(a) || "9999").localeCompare(doelDatum(b) || "9999"));
+    lijst.sort((a, b) => vanGekoppeld(a) - vanGekoppeld(b) || (doelDatum(a) || "9999").localeCompare(doelDatum(b) || "9999"));
     inhoud = `<div class="lijst">${lijst.map(t => itemRij(t)).join("")}</div>`;
   } else inhoud = `<div class="lijst">${lijst.map(t => itemRij(t)).join("")}</div>`;
 
@@ -1910,7 +1922,9 @@ function aiToegangBlok() {
         <button type="button" class="knop klein gevaar" data-actie="aiIntrekken">Agent verwijderen</button></div>
       ${st.test ? `<div class="${st.test.ok ? "hint" : "waarsch"}" style="margin:0">${st.test.html}</div>` : ""}
     </div>`; };
-  return `<h3>🤖 AI-agenten</h3>
+  const fam = ingelogd() ? alleAgenten().filter(a => a.vanUid) : [];
+  const famTekst = fam.length ? `<p class="hint">🔗 Van je gekoppelde account${new Set(fam.map(a => a.email)).size > 1 ? "s" : ""} kun je ook kiezen bij een taak: ${fam.map(a => `<b>${esc(a.naam)}</b>${a.email ? ` (${esc(a.email)})` : ""}`).join(", ")}. Hun link en instellingen beheer je als je met dat account inlogt.</p>` : "";
+  return `<h3>🤖 AI-agenten</h3>${famTekst}
   <p class="hint">Maak per AI-dienst een agent met een eigen geheime link (bijv. <i>Claude</i> voor code, <i>ChatGPT</i> voor teksten). Bij een taak of project kies je onder <b>🤖 Aan een AI-agent geven</b> welke agent hem krijgt. Elke agent ziet alleen wat aan hém is gegeven,
     mag ze opknippen in eigen deeltaken en zet ze <b>ter beoordeling</b> als hij klaar is. Jij keurt goed (= afvinken) of stuurt terug met een opmerking — op Vandaag en in de taak.
     De AI kan niets afvinken, wissen of andere taken zien. Wie de link heeft kan meelezen en melden: deel hem alleen met je eigen AI. Uitgelekt? <b>🔄 Nieuwe link</b>.

@@ -326,7 +326,9 @@ export const aiProject = t => t?.type === "taak" && t.project ? data.projecten.f
 export const isAi = t => !!(t?.ai?.aan || aiProject(t));
 /** Aan welke agent (AI-toegang) is dit gegeven? Bij een taak in een AI-project: de agent van het project */
 export const aiAgent = t => (t?.ai?.aan && t.ai.agent) || aiProject(t)?.ai?.agent || "";
-export const agentNaam = aid => (data.aiToegang || []).find(a => a.aid === aid)?.naam || "AI";
+/** Alle agenten die je een taak kunt geven: je eigen, plus (ingelogd) die van je gekoppelde accounts — app.js vult dit in */
+export const agentHaak = { alle: () => data.aiToegang || [] };
+export const agentNaam = aid => agentHaak.alle().find(a => a.aid === aid)?.naam || "AI";
 export const aiStatus = t => t?.ai?.status && AISTATUS[t.ai.status] ? t.ai.status : "open";
 
 const wieVan = t => Array.isArray(t.wie) ? t.wie : (t.toegewezen ? [t.toegewezen] : [mijnId()]);

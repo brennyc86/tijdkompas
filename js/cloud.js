@@ -817,12 +817,22 @@ function aiInhoud(t) {
 }
 let aiTimer = null;
 export function aiLater(ms = 3000) {
-  if (!cloud.gebruiker || !(opslag.d.aiToegang || []).length) return;
+  if (!cloud.gebruiker || !alleAgenten().length) return;
   clearTimeout(aiTimer); aiTimer = setTimeout(() => { aiTimer = null; aiBijwerken().catch(() => {}); }, ms);
 }
+/** AI-agenten van je gekoppelde accounts: die kun je ook een taak geven (vanUid = het account dat hem maakte) */
+export function familieAgenten() {
+  const uit = [], eigen = new Set((opslag.d.aiToegang || []).map(t => t.aid));
+  for (const [u, x] of familieDocs) for (const t of Array.isArray(x.aiToegang) ? x.aiToegang : [])
+    if (t?.id && t.aid && !eigen.has(t.aid) && !uit.some(y => y.aid === t.aid)) uit.push({ ...t, vanUid: u, email: emailVan(u) });
+  return uit;
+}
+/** Eigen agenten + die van je gekoppelde accounts */
+export const alleAgenten = () => [...(opslag.d.aiToegang || []), ...(cloud.gebruiker ? familieAgenten() : [])];
 export async function aiBijwerken() {
   if (!cloudGeladen()) return;
-  for (const t of opslag.d.aiToegang || []) {
+  // ook de agenten van je gekoppelde accounts: wat jij hun hier geeft, moet op hún link komen, ook als dat account nu niet open is
+  for (const t of alleAgenten()) {
     const ref = F.doc(db, "ai", t.id);
     const { _k, ...inhoud } = aiInhoud(t), json = JSON.stringify(inhoud), h = hash(json + "|" + (t.sein || ""));
     try {
@@ -834,7 +844,7 @@ export async function aiBijwerken() {
       if (aiStand.get(t.id)?.hash === h) { if (aiStand.get(t.id).k == null) aiStand.get(t.id).k = new Set(_k); continue; }
       if (json.length > 790000) throw new Error("te veel AI-taken voor één link (kies minder lijsten)");
       const bijgewerkt = new Date().toISOString();
-      await F.setDoc(ref, { eigenaar: sessie.ik, naam: String(t.naam || "AI").slice(0, 100), json, hash: h, bijgewerkt, ...(t.sein ? { sein: t.sein } : {}) });
+      await F.setDoc(ref, { eigenaar: t.vanUid || sessie.ik, naam: String(t.naam || "AI").slice(0, 100), json, hash: h, bijgewerkt, ...(t.sein ? { sein: t.sein } : {}) });
       // Seintje: alleen als er iets bij kwam waar de agent iets mee moet (niet bij elke wijziging), en niet bij het opstarten
       const oud = aiStand.get(t.id)?.k, nu = new Set(_k);
       aiStand.set(t.id, { hash: h, bijgewerkt, k: nu });
