@@ -113,13 +113,15 @@ async function meldingOpslaan(sleutel, b) {
 // ---------- Automatische AI: /ai/<sleutel>/auto?ai=gemini ----------
 // Zet bij de agent als seintje dit adres. Bij elk seintje leest het doorgeefluik de taken, vraagt het de AI (via de
 // OpenAI-compatibele chat-API) om meldingen, en slaat die op alsof de agent ze zelf stuurde. De API-sleutel staat als
-// Cloudflare-secret (GEMINI_API_KEY / OPENAI_API_KEY / OPENROUTER_API_KEY) en komt nooit in Tijdkompas of op de link.
+// eigen sleutel van de gebruiker (zie hieronder); er staan geen sleutels in Cloudflare.
 // Grenzen: alleen als er iets in 'aandacht' staat, niet nog eens als er al een antwoord wacht, en max. AUTO_MAX per dag.
 const AUTO_MAX = 30;
+// Iedereen gebruikt zijn eigen API-sleutel: die plak je bij de agent in Tijdkompas en staat in het seintje-adres
+// (…/auto?ai=gemini&sleutel=…). Het doorgeefluik leest hem alleen intern en stuurt hem nergens anders heen dan naar de AI.
 const AANBIEDERS = {
-  gemini:     { url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", sleutel: "GEMINI_API_KEY", model: "gemini-2.5-flash" },
-  openai:     { url: "https://api.openai.com/v1/chat/completions", sleutel: "OPENAI_API_KEY", model: "gpt-4o-mini" },
-  openrouter: { url: "https://openrouter.ai/api/v1/chat/completions", sleutel: "OPENROUTER_API_KEY", model: "openrouter/auto" },
+  gemini:     { url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", model: "gemini-2.5-flash" },
+  openai:     { url: "https://api.openai.com/v1/chat/completions", model: "gpt-4o-mini" },
+  openrouter: { url: "https://openrouter.ai/api/v1/chat/completions", model: "openrouter/auto" },
 };
 const AUTO_REGELS = (agent) => `Je bent "${agent}", een AI-agent die taken uitvoert voor de eigenaar van Tijdkompas (een planner).
 Je krijgt JSON met 'aandacht' (waar je nu iets moet doen) en 'taken' (wat aan jou gegeven is; taken binnen een project staan genest in 'taken').
@@ -144,8 +146,8 @@ const vandaagStr = () => new Date(Date.now() + 36e5).toISOString().slice(0, 10);
 async function autoAi(sleutel, f, params, env) {
   const naam = (params.get("ai") || "gemini").toLowerCase(), a = AANBIEDERS[naam];
   if (!a) return { status: 400, json: { fout: "Onbekende AI; kies gemini, openai of openrouter" } };
-  const apisleutel = env?.[a.sleutel];
-  if (!apisleutel) return { status: 400, json: { fout: `Geen API-sleutel: zet ${a.sleutel} als secret bij deze Worker (Settings → Variables and Secrets)` } };
+  const eigen = params.get("sleutel") || "", eigenOk = /^[A-Za-z0-9_.-]{20,200}$/.test(eigen);
+  const apisleutel = eigenOk ? eigen : "";
   const model = /^[A-Za-z0-9._:\/-]{1,80}$/.test(params.get("model") || "") ? params.get("model") : a.model;
   let inhoud = {}; try { inhoud = JSON.parse(waarde(f.json) || "{}"); } catch {}
   const agent = String(inhoud.agent || waarde(f.naam) || "AI").slice(0, 60);
@@ -155,6 +157,11 @@ async function autoAi(sleutel, f, params, env) {
   const m = await fsGet(`ai/${sleutel}/meldingen?pageSize=100`);
   const wachtend = m.ok ? ((await m.json()).documents || []).map(x => ({ taak: waarde(x.fields?.taak), door: waarde(x.fields?.door), tijd: waarde(x.fields?.tijd) || "" })) : [];
   const vanMij = (door) => door === agent || String(door || "").startsWith(agent + " (");
+  if (!apisleutel) {   // zeg het in Tijdkompas (bovenaan Vandaag), anders lijkt de agent gewoon niet te reageren
+    if (!wachtend.some(w => w.taak === "algemeen" && vanMij(w.door))) await meldingOpslaan(sleutel, { taak: "algemeen", door: agent,
+      wacht: { soort: "anders", tekst: `Geen API-sleutel voor ${naam}: plak je eigen sleutel bij de agent (Instellingen → Agenda's & accounts → AI-agenten)`, waar: "Tijdkompas" } });
+    return { status: 400, json: { fout: "Geen API-sleutel: plak je eigen sleutel bij de agent in Tijdkompas" } };
+  }
   const alle = autoAlle(inhoud.taken), dag = vandaagStr();
   const gedaan = wachtend.filter(w => vanMij(w.door) && w.tijd.slice(0, 10) === dag).length
     + alle.reduce((n, t) => n + (t.logboek || []).filter(l => vanMij(l.door) && String(l.tijd || "").slice(0, 10) === dag).length, 0);

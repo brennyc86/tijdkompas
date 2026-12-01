@@ -1004,3 +1004,4 @@ dialog.mdlg{width:min(520px,calc(100vw - 16px));padding:14px;overflow:auto}
 .meldrij.nieuw{border-color:var(--q-delegeren,#e0a000);background:color-mix(in srgb,var(--q-delegeren,#e0a000) 8%,var(--kaart))}
 .meldtekst{white-space:pre-wrap;overflow-wrap:anywhere}
 .groepkop .gtoevoeg+.gtoevoeg{margin-left:6px}
+.paneel.aiauto{display:flex;flex-direction:column;gap:8px;margin-top:6px}

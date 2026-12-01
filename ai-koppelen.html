@@ -64,7 +64,7 @@ De geheime link gaat nooit mee in het seintje.</p>
   <tr><td><b>Agent Zero, OpenClaw</b> en andere zelf gehoste agents</td><td class="ja">ja</td><td class="ja">ja (via curl/HTTP)</td><td class="ja">ja, seintje naar hun webhook</td><td>zelfstandig werk op je eigen computer of server</td></tr>
   <tr><td><b>ChatGPT</b> (chatgpt.com)</td><td class="half">meestal, als hij webadressen mag openen</td><td class="half">niet in een gewone chat; wel met een eigen GPT met een <i>Action</i></td><td class="nee">nee</td><td>teksten en advies; jij plakt het resultaat terug</td></tr>
   <tr><td><b>Gemini</b> (gemini.google.com)</td><td class="half">soms</td><td class="nee">niet in een gewone chat</td><td class="half">nee — wel met <a href="#gemini-automatisch">Gemini automatisch</a></td><td>teksten en advies</td></tr>
-  <tr><td><b>Gemini automatisch</b> (via het doorgeefluik)</td><td class="ja">ja</td><td class="ja">ja</td><td class="ja">ja, gratis, max. 30 per dag</td><td>teksten, plannen, advies, opknippen</td></tr>
+  <tr><td><b>Gemini automatisch</b> (via het doorgeefluik)</td><td class="ja">ja</td><td class="ja">ja</td><td class="ja">ja, gratis met je eigen sleutel, max. 30 per dag</td><td>teksten, plannen, advies, opknippen</td></tr>
   <tr><td><b>Microsoft Copilot</b></td><td class="half">soms</td><td class="half">niet in een gewone chat; wel met een agent in Copilot Studio</td><td class="half">via Copilot Studio of Power Automate</td><td>werk binnen Microsoft 365</td></tr>
 </table>
 <p class="tip">De mogelijkheden van chatdiensten veranderen vaak. Twijfel je, geef de AI dan de opdracht en kijk of hij de link kan openen. Kan hij niet terugmelden, vraag hem dan zijn antwoord in de chat te geven en zet jij het in de taak.</p>
@@ -86,16 +86,17 @@ Wie verder wil, maakt een eigen GPT met een <i>Action</i> naar de link (GET en P
 <h3 id="gemini-automatisch">Gemini (automatisch, gratis)</h3>
 <p>In een gewone Gemini-chat werkt het zoals bij ChatGPT: lezen gaat soms, terugmelden niet. Daarom kan het doorgeefluik Gemini zelf aanroepen. Bij elk seintje leest het je gegeven taken, vraagt Gemini om een antwoord en zet dat terug als melding.
 Gemini knipt groot werk dan eerst op, stelt vragen als iets onduidelijk is, en zet zijn resultaat als tekst ter beoordeling. Hij kan alleen tekst maken: geen code draaien, geen websites aanpassen en niet zoeken op internet.</p>
-<p><b>Eenmalig instellen</b> (daarna geef je taken gewoon aan de agent Gemini):</p>
+<p><b>Instellen</b> (één keer per agent):</p>
 <ol>
   <li><b>Gratis API-sleutel:</b> ga naar <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>, log in met je Google-account en klik op <b>Create API key</b>. Kopieer de sleutel. Zet géén betaling (billing) aan: dan gebruik je alleen het gratis tegoed en kan het niets kosten.</li>
-  <li><b>Sleutel in Cloudflare:</b> ga naar <a href="https://dash.cloudflare.com" target="_blank" rel="noopener">dash.cloudflare.com</a> → <b>Workers &amp; Pages</b> → <b>tijdkompas-agenda</b> → <b>Settings</b> → <b>Variables and Secrets</b> → <b>Add</b>. Kies type <b>Secret</b>, naam <code>GEMINI_API_KEY</code>, plak de sleutel als waarde en klik op <b>Deploy</b>. De sleutel staat dan alleen in Cloudflare, nooit in Tijdkompas of op de link.</li>
-  <li><b>Doorgeefluik bijwerken</b> (alleen als het nog niet de nieuwste versie heeft): <b>Edit code</b> → alles vervangen door <a href="https://raw.githubusercontent.com/brennyc86/tijdkompas/main/worker/agenda-doorgeef.js" target="_blank" rel="noopener">agenda-doorgeef.js</a> → <b>Deploy</b>.</li>
-  <li><b>Agent maken:</b> maak in Tijdkompas een agent <i>Gemini</i> en klik bij hem op <b>Gemini automatisch</b>. Daarmee wordt het seintje ingesteld; klik daarna op <b>Seintje testen</b>.</li>
+  <li><b>Agent maken:</b> maak in Tijdkompas een agent <i>Gemini</i> (Instellingen → Agenda's &amp; accounts → AI-agenten → ＋ Agent maken).</li>
+  <li><b>Sleutel plakken:</b> plak bij die agent je sleutel in het vak onder <b>⚡ Of: laat Gemini automatisch antwoorden</b> en klik op <b>Gemini automatisch</b>.</li>
+  <li>Geef Gemini een kleine taak om te proberen.</li>
 </ol>
+<p class="tip">Iedereen gebruikt zijn eigen sleutel en dus zijn eigen gratis tegoed. Je sleutel wordt bij de agent bewaard. Wie de geheime link van die agent heeft, zou hem kunnen lezen; bij een automatische agent geef je die link aan niemand. Twijfel je, maak dan in AI Studio een nieuwe sleutel en plak die.</p>
 <p class="tip">Grenzen: hij antwoordt alleen als er iets voor hem is, niet twee keer op hetzelfde, en hooguit 30 keer per dag. Is het gratis tegoed even op, dan zie je dat bovenaan Vandaag en gaat hij later vanzelf verder.
 Let op: bij het gratis tegoed mag Google wat je naar Gemini stuurt gebruiken om zijn producten te verbeteren. Geef Gemini dus geen vertrouwelijke taken.</p>
-<p>Werkt ook met OpenAI of OpenRouter: zet dan <code>OPENAI_API_KEY</code> of <code>OPENROUTER_API_KEY</code> als secret en verander in het seintje <code>ai=gemini</code> in <code>ai=openai</code> of <code>ai=openrouter</code> (die kosten meestal wel geld). Een ander model kies je met <code>&amp;model=…</code>.</p>
+<p>Het doorgeefluik kan ook OpenAI of OpenRouter aanroepen (<code>ai=openai</code> of <code>ai=openrouter</code> in het seintje-adres, met je eigen sleutel); die kosten meestal wel geld. Een ander model kies je met <code>&amp;model=…</code>.</p>
 
 <h3>Microsoft Copilot</h3>
 <p>In een gewone Copilot-chat werkt het zoals bij ChatGPT. Met <b>Copilot Studio</b> of <b>Power Automate</b> kun je een agent maken die een HTTP-aanroep doet: GET om te lezen, POST om te melden. Vul de trigger-URL van die flow in als seintje.</p>

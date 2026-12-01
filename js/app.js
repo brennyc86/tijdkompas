@@ -2179,10 +2179,18 @@ function aiToegangBlok() {
       <div class="feedurl"><input type="text" readonly value="${esc(aiUrl(t.id))}" aria-label="AI-link" data-aiurl>
         <button type="button" class="knop klein" data-actie="aiKopieLink">📋 Link</button>
         <button type="button" class="knop klein prim" data-actie="aiKopieOpdracht" title="Link plus uitleg, om in een chat met je AI te plakken">📋 Opdracht voor je AI</button></div>
-      <label class="veld">🔔 Seintje als er iets voor ${esc(t.naam)} is <small class="hint">(optioneel: een webhook-adres, bijv. van n8n, Make, Zapier, Slack, Teams, Discord of ntfy.sh — die krijgt bericht bij een nieuwe taak, jouw antwoord of een teruggestuurde taak; de geheime link gaat niet mee)</small>
-        <div class="feedurl"><input type="url" data-aiveld="sein" value="${esc(t.sein || "")}" placeholder="https://…" maxlength="500"><button type="button" class="knop klein" data-actie="aiSeinTest" ${t.sein ? "" : "disabled"}>Seintje testen</button></div></label>
-      <div class="hint">⚡ Of laat het doorgeefluik zelf een AI aanroepen bij elk seintje (gratis tegoed, max. 30 per dag): <button type="button" class="knop klein" data-actie="aiAutoGemini" title="Zet het seintje op de automatische Gemini van het doorgeefluik">Gemini automatisch</button>
-        <a href="ai-koppelen.html#gemini-automatisch" target="_blank" rel="noopener">eenmalige stappen</a>${/\/auto\?/.test(t.sein || "") ? " · <b>staat aan</b>" : ""}</div>
+      ${(() => { const au = aiAutoInfo(t);
+        if (au) return `<div class="paneel aiauto"><b>⚡ ${esc(t.naam)} antwoordt automatisch via ${esc(au.ai === "gemini" ? "Gemini" : au.ai)}</b>
+          <div class="hint">Bij een nieuwe taak, jouw antwoord of een teruggestuurde taak roept het doorgeefluik ${esc(au.ai === "gemini" ? "Gemini" : au.ai)} aan (max. 30 keer per dag). Sleutel: ${au.sleutel ? `je eigen (…${esc(au.sleutel.slice(-4))})` : "<b>nog geen — plak hieronder je eigen sleutel</b>"}.</div>
+          <label class="veld">${au.sleutel ? "Andere API-sleutel" : "Eigen API-sleutel"} <small class="hint">(uit <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>; zonder betaling = gratis)</small>
+            <input type="password" data-aiveld="aisleutel" placeholder="Plak hier je sleutel (AIza…)" autocomplete="off" spellcheck="false" maxlength="200"></label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="knop klein" data-actie="aiSeinTest">Seintje testen</button><button type="button" class="knop klein" data-actie="aiAutoUit">Automatisch uitzetten</button></div>
+          <div class="hint">Je sleutel wordt bij deze agent bewaard. Wie de geheime link van deze agent heeft, zou hem kunnen lezen; bij een automatische agent geef je die link aan niemand. Twijfel? Maak in AI Studio een nieuwe sleutel en plak die hier.</div></div>`;
+        return `<label class="veld">🔔 Seintje als er iets voor ${esc(t.naam)} is <small class="hint">(optioneel: een webhook-adres, bijv. van n8n, Make, Zapier, Slack, Teams, Discord of ntfy.sh — die krijgt bericht bij een nieuwe taak, jouw antwoord of een teruggestuurde taak; de geheime link gaat niet mee)</small>
+          <div class="feedurl"><input type="url" data-aiveld="sein" value="${esc(t.sein || "")}" placeholder="https://…" maxlength="500"><button type="button" class="knop klein" data-actie="aiSeinTest" ${t.sein ? "" : "disabled"}>Seintje testen</button></div></label>
+        <div class="paneel aiauto"><b>⚡ Of: laat ${esc(t.naam)} automatisch antwoorden via Gemini</b>
+          <div class="hint">Het doorgeefluik roept dan zelf Gemini aan bij elk seintje (max. 30 keer per dag). Gratis met een eigen sleutel uit <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> (zet geen betaling aan). Gemini kan alleen tekst maken. <a href="ai-koppelen.html#gemini-automatisch" target="_blank" rel="noopener">Meer uitleg</a></div>
+          <div class="feedurl"><input type="password" data-aisleutelnieuw placeholder="Plak je Gemini-API-sleutel (AIza…)" autocomplete="off" spellcheck="false" maxlength="200"><button type="button" class="knop klein prim" data-actie="aiAutoGemini">Gemini automatisch</button></div></div>`; })()}
       <div class="hint">${n.length ? `${n.length} ${n.length === 1 ? "taak/project" : "taken/projecten"} gegeven${bo ? `, ${bo} ter beoordeling` : ""}` : "Nog niets aan deze agent gegeven"} · ${st.fout ? "" : st.bijgewerkt ? `✓ bijgewerkt ${esc(wanneer(st.bijgewerkt))}` : "nog niet gevuld"}</div>
       ${st.fout ? `<div class="waarsch" style="margin:0"><b>Deze AI-link werkt nog niet.</b> ${esc(st.fout)}${/permission|toestemming|rechten/i.test(st.fout) ? " — plak eerst de nieuwste Firebase-regels (zoals bij de abonneer-link)." : ""}</div>` : ""}
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="knop klein" data-actie="aiTest">🔍 Link testen</button>
@@ -2201,6 +2209,11 @@ function aiToegangBlok() {
   ${!ingelogd() ? `<div class="hint">Log in om een agent te maken: de agent leest je taken uit de Tijdkompas-cloud.</div>`
     : `${lijst.map(rij).join("")}<div style="margin-top:8px"><button type="button" class="knop" data-actie="aiBij">＋ Agent maken</button></div>`}`;
 }
+/** Antwoordt deze agent automatisch via het doorgeefluik? → { ai, sleutel } of null */
+function aiAutoInfo(t) {
+  try { const u = new URL(t.sein || ""); if (!u.pathname.endsWith(`/ai/${t.id}/auto`)) return null; return { ai: u.searchParams.get("ai") || "gemini", sleutel: u.searchParams.get("sleutel") || "" }; } catch { return null; }
+}
+const aiAutoUrl = (t, ai, sleutel) => aiUrl(t.id) + "/auto?ai=" + encodeURIComponent(ai) + (sleutel ? "&sleutel=" + encodeURIComponent(sleutel) : "");
 const aiToegangVan = (el) => (d().aiToegang || []).find(t => t.id === el.closest("[data-aitoegang]")?.dataset.aitoegang);
 async function aiTestLink(t) {
   try {
@@ -2251,13 +2264,17 @@ async function aiToegangActie(a, el) {
     catch (e) { toast("Seintje mislukt: " + (e.message || e) + (/Onbekende|404/.test(String(e.message)) ? " — werk het doorgeefluik en de Firebase-regels bij" : "")); }
     finally { el.disabled = false; }
   } else if (a === "aiAutoGemini") {
-    t.sein = aiUrl(t.id) + "/auto?ai=gemini"; bewaar(); await aiBijwerken().catch(() => {}); render();
-    toast(`⚡ ${t.naam} antwoordt nu automatisch via Gemini — mits de gratis API-sleutel in Cloudflare staat (zie 'eenmalige stappen')`);
+    const sl = (el.closest("[data-aitoegang]")?.querySelector("[data-aisleutelnieuw]")?.value || "").trim();
+    if (sl && !/^[A-Za-z0-9_.-]{20,200}$/.test(sl)) { toast("Dat lijkt geen API-sleutel (alleen letters, cijfers, - en _)"); return; }
+    t.sein = aiAutoUrl(t, "gemini", sl); bewaar(); await aiBijwerken().catch(() => {}); render();
+    toast(sl ? `⚡ ${t.naam} antwoordt nu automatisch via Gemini, met je eigen sleutel` : `⚡ ${t.naam} staat op automatisch — plak nog je eigen Gemini-sleutel, anders kan hij niet antwoorden`);
+  } else if (a === "aiAutoUit") {
+    t.sein = ""; bewaar(); await aiBijwerken().catch(() => {}); render(); toast(`${t.naam} antwoordt niet meer automatisch`);
   } else if (a === "aiNieuw") {
     if (!confirm("Een nieuwe AI-link maken? De oude werkt daarna niet meer; geef de nieuwe opnieuw aan je AI.")) return;
     try { await aiWeg(t.id); } catch (e) { toast("De oude link intrekken mislukte: " + foutTekst(e)); return; }
     const oud = t.id; t.id = nieuweFeedSleutel();
-    if (t.sein && t.sein.includes(`/ai/${oud}/auto`)) t.sein = t.sein.replace(`/ai/${oud}/auto`, `/ai/${t.id}/auto`);   // automatische AI loopt mee
+    if (t.sein && t.sein.includes(`/ai/${oud}/auto`)) t.sein = t.sein.replace(`/ai/${oud}/auto`, `/ai/${t.id}/auto`);   // automatische AI (met eigen sleutel) loopt mee
     bewaar(); await aiBijwerken(); render(); toast("Nieuwe AI-link gemaakt; de oude werkt niet meer");
   } else if (a === "aiIntrekken") {
     if (!confirm(`Agent „${t.naam}” verwijderen? Hij kan je taken dan niet meer zien of melden. De taken die je hem gaf blijven staan en worden weer gewoon jouw taken.`)) return;
@@ -5090,6 +5107,11 @@ function hoofdWijzig(e) {
   const ad = e.target.closest?.("[data-aitoegang]");
   if (ad && e.target.dataset.aiveld) {
     const t = aiToegangVan(e.target); if (!t) return;
+    if (e.target.dataset.aiveld === "aisleutel") {
+      const sl = e.target.value.trim(), au = aiAutoInfo(t); if (!sl || !au) return;
+      if (!/^[A-Za-z0-9_.-]{20,200}$/.test(sl)) { toast("Dat lijkt geen API-sleutel (alleen letters, cijfers, - en _)"); return; }
+      t.sein = aiAutoUrl(t, au.ai, sl); bewaar(); aiBijwerken().then(render).catch(() => {}); toast("Sleutel opgeslagen"); return;
+    }
     if (e.target.dataset.aiveld === "sein") {
       const v = e.target.value.trim();
       if (v && !/^https:\/\/[^\s<>"']{3,490}$/.test(v)) { toast("Een webhook-adres begint met https://"); return; }
