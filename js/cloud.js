@@ -800,7 +800,9 @@ function aiAandacht(items) {
     const ai = x.ai || {}, chat = ai.chat || [], log = ai.log || [], st = ["open", "bezig", "beoordelen"].includes(ai.status) ? ai.status : "open";
     const actief = log.some(l => l.door && l.door !== "jij") || chat.some(m => m.van === "ai");
     const laatsteChat = chat.at(-1), laatsteLog = log.at(-1);
-    if (laatsteChat?.van === "ik") uit.push({ taak: x.id, titel: x.titel, reden: "antwoord", k: `${x.id}|a|${laatsteChat.id || laatsteChat.t}` });
+    // jouw bericht in het gesprek: aandacht tot de agent daarna iets meldt (dan heeft hij het gezien)
+    const naJou = laatsteChat?.van === "ik" && log.some(l => l.door && l.door !== "jij" && Date.parse(l.t) > Date.parse(laatsteChat.t));
+    if (laatsteChat?.van === "ik" && !naJou) uit.push({ taak: x.id, titel: x.titel, reden: "antwoord", k: `${x.id}|a|${laatsteChat.id || laatsteChat.t}` });
     else if (st === "open" && ai.opmerking && /^Teruggestuurd/.test(laatsteLog?.tekst || "")) uit.push({ taak: x.id, titel: x.titel, reden: "teruggestuurd", k: `${x.id}|t|${laatsteLog.id || laatsteLog.t}` });
     else if (st === "open" && !actief) uit.push({ taak: x.id, titel: x.titel, reden: "nieuw", k: `${x.id}|n` });
   }
@@ -857,6 +859,10 @@ export async function aiBijwerken() {
       }
       if (aiStand.get(t.id)?.hash === h) { if (aiStand.get(t.id).k == null) aiStand.get(t.id).k = new Set(_k); continue; }
       if (json.length > 790000) throw new Error("te veel AI-taken voor één link (kies minder lijsten)");
+      // Staat precies dit er al (een ander tabblad, apparaat of je gekoppelde account was je voor)? Dan niet nog eens schrijven
+      // en ook geen tweede seintje sturen.
+      const nu0 = await F.getDoc(ref).catch(() => null);
+      if (nu0?.exists() && nu0.data().hash === h) { aiStand.set(t.id, { hash: h, bijgewerkt: nu0.data().bijgewerkt, k: new Set(_k) }); continue; }
       const bijgewerkt = new Date().toISOString();
       await F.setDoc(ref, { eigenaar: t.vanUid || sessie.ik, naam: String(t.naam || "AI").slice(0, 100), json, hash: h, bijgewerkt, ...(t.sein ? { sein: t.sein } : {}) });
       // Seintje: alleen als er iets bij kwam waar de agent iets mee moet (niet bij elke wijziging), en niet bij het opstarten
