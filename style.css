@@ -279,6 +279,9 @@ img.avatar{object-fit:cover}
 .locrij{display:grid;grid-template-columns:44px minmax(120px,1fr) 110px minmax(140px,1.3fr) 28px;gap:10px;align-items:end;padding:10px 12px;background:var(--kaart);border:1px solid var(--rand);border-radius:var(--r)}
 label.veld.klein{font-size:11px}
 .accrij{display:flex;align-items:center;gap:12px;padding:10px 12px;background:var(--kaart);border:1px solid var(--rand);border-radius:var(--r);flex-wrap:wrap}
+.linkagenda{flex-basis:100%;display:flex;gap:8px;flex-wrap:wrap;padding-left:52px}
+.linkagenda select{flex:1 1 180px;max-width:320px}
+@media (max-width:600px){.linkagenda{padding-left:0}}
 .accrij .avatar{width:36px;height:36px}
 .agendagroep{margin-bottom:10px;padding:10px 12px}
 .agendarij{display:grid;grid-template-columns:12px minmax(120px,1fr) 170px 200px 32px;gap:10px;align-items:center;padding:5px 0;font-size:14px}
