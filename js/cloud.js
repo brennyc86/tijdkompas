@@ -312,16 +312,11 @@ function abonneer() {
     const nu = new Set();
     s.forEach(doc => {
       nu.add(doc.id); lijstDocs.set(doc.id, doc.data()); bekend.set("lijsten/" + doc.id, stabiel(doc.data()));
-      if (!itemSubs.has(doc.id)) itemSubs.set(doc.id, F.onSnapshot(F.collection(db, "lijsten", doc.id, "items"), (si) => {
-        for (const k of [...bekend.keys()]) if (k.startsWith(`lijsten/${doc.id}/items/`)) bekend.delete(k);
-        itemDocs.set(doc.id, si.docs.map(x => { bekend.set(`lijsten/${doc.id}/items/${x.id}`, stabiel(x.data())); return { ...x.data(), id: x.id }; }));
-        itemFouten.delete(doc.id);
-        bouwStraks();
-      }, (e) => { itemFouten.set(doc.id, foutTekst(e)); fout(e); }));
+      if (!itemSubs.has(doc.id)) volgItems(doc.id);
       volgKoers("lijsten", doc.id);
     });
     for (const id of [...lijstDocs.keys()]) if (!nu.has(id)) {
-      lijstDocs.delete(id); itemDocs.delete(id); itemSubs.get(id)?.(); itemSubs.delete(id); stopKoers("lijsten", id);
+      lijstDocs.delete(id); itemDocs.delete(id); itemSubs.get(id)?.(); itemSubs.delete(id); itemFouten.delete(id); itemPogingen.delete(id); stopKoers("lijsten", id);
       for (const k of [...bekend.keys()]) if (k === "lijsten/" + id || k.startsWith(`lijsten/${id}/`)) bekend.delete(k);
     }
     geladen.lijsten = true; bouwStraks();
@@ -1049,10 +1044,30 @@ export async function weiger(id) {
 }
 export const ingelogd = () => !!cloud.gebruiker;
 /** Zijn de gegevens van het ingelogde Tijdkompas binnen (en niet meer die van daarvoor)? */
+/**
+ * De taken van een lijst volgen. Een geweigerde opvraag (bijv. een gedeelde lijst van je gekoppelde account, opgevraagd vóór
+ * die koppeling bekend is) stopt in Firebase voorgoed; daarom hier opnieuw proberen: na 2, 5, 10, 20, 30… seconden.
+ */
+const itemPogingen = new Map();
+function volgItems(id) {
+  itemSubs.get(id)?.();
+  itemSubs.set(id, F.onSnapshot(F.collection(db, "lijsten", id, "items"), (si) => {
+    for (const k of [...bekend.keys()]) if (k.startsWith(`lijsten/${id}/items/`)) bekend.delete(k);
+    itemDocs.set(id, si.docs.map(x => { bekend.set(`lijsten/${id}/items/${x.id}`, stabiel(x.data())); return { ...x.data(), id: x.id }; }));
+    itemFouten.delete(id); itemPogingen.delete(id);
+    bouwStraks(); meld();
+  }, (e) => {
+    itemFouten.set(id, foutTekst(e)); itemSubs.delete(id);
+    const n = (itemPogingen.get(id) || 0) + 1; itemPogingen.set(id, n);
+    if (n <= 12) setTimeout(() => { if (lijstDocs.has(id) && !itemSubs.has(id)) volgItems(id); }, [2, 5, 10, 20, 30][Math.min(n - 1, 4)] * 1000);
+    else fout(e);   // blijft het mislukken, dan pas melden
+    meld();
+  }));
+}
 /** Lijsten waarvan de taken (nog) niet binnen zijn: zolang die er zijn, mag niets "afstemmen" (een lege lijst is dan niet echt leeg) */
 const itemFouten = new Map();
 export const nietGeladen = () => [...lijstDocs.keys()].filter(id => !itemDocs.has(id) || itemFouten.has(id));
-export const laadFouten = () => [...itemFouten.values()];
+export const laadFouten = () => [...itemFouten].filter(([id]) => (itemPogingen.get(id) || 0) >= 3).map(([, f]) => f);   // pas melden als opnieuw proberen niet meteen helpt
 /** alles binnen (een lijst met een laadfout telt mee als 'klaar', zodat de rest — zoals de AI-link — niet blijft hangen) */
 export const cloudGeladen = () => !!cloud.gebruiker && geladen.gebruiker && geladen.lijsten && [...lijstDocs.keys()].every(id => itemDocs.has(id) || itemFouten.has(id));
 /** veilig om af te stemmen met takenlijsten/agenda's: alles echt geladen, zonder laadfouten */
