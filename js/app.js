@@ -1254,7 +1254,7 @@ function taken() {
     // ook open (deel)projecten zonder taken, zodat je er met ＋ Taak meteen de eerste in zet (niet bij zoeken of alleen afgerond)
     const leegOok = !f.zoek && f.status !== "klaar";
     const proj = d().projecten.filter(p => lijst.some(t => t.project === p.id) || (leegOok && p.status !== "klaar" && zichtbaar(p))).sort((a, b) => vanGekoppeld(a) - vanGekoppeld(b) || volg(a) - volg(b));
-    const groep = (p) => `<div class="groep${ouderVan(p) ? " deelgroep" : ""}"><div class="groepkop" data-id="${p.id}" data-type="project"><span class="picoon" style="color:${ovKleur(p.overzicht)}">${pIcoon(p)}</span><h2>${ouderVan(p) ? `<small class="hint">${esc(ouderVan(p).titel)} › </small>` : ""}${esc(p.titel)}${isLang(p) ? ` <small class="hint">♾️</small>` : ""}</h2><span class="tel">${lijst.filter(t => t.project === p.id).length}</span>${p.status === "klaar" ? "" : `<button type="button" class="knop klein gtoevoeg" data-taakin="${p.id}" title="Nieuwe taak in „${esc(p.titel)}”">＋ Taak</button>`}</div>
+    const groep = (p) => `<div class="groep${ouderVan(p) ? " deelgroep" : ""}"><div class="groepkop" data-id="${p.id}" data-type="project"><span class="picoon" style="color:${ovKleur(p.overzicht)}">${pIcoon(p)}</span><h2>${ouderVan(p) ? `<small class="hint">${esc(ouderVan(p).titel)} › </small>` : ""}${esc(p.titel)}${isLang(p) ? ` <small class="hint">♾️</small>` : ""}</h2><span class="tel">${lijst.filter(t => t.project === p.id).length}</span>${p.status === "klaar" ? "" : `<button type="button" class="knop klein gtoevoeg" data-taakin="${p.id}" title="Nieuwe taak in „${esc(p.titel)}”">＋ Taak</button>${isLang(p) ? `<button type="button" class="knop klein gtoevoeg" data-deelin="${p.id}" title="Nieuw deelproject (tussendoel) in „${esc(p.titel)}”">＋ Deelproject</button>` : ""}`}</div>
       <div class="lijst">${lijst.filter(t => t.project === p.id).map(t => itemRij(t, { toonProject: false })).join("") || (deelprojecten(p.id).length ? "" : `<div class="hint">Nog geen ${f.status === "open" ? "open " : ""}taken</div>`)}</div></div>`;
     const losGroep = (l) => l.length ? `<div class="groep"><div class="groepkop"><span>○</span><h2>Losse taken</h2><span class="tel">${l.length}</span></div><div class="lijst">${l.map(t => itemRij(t)).join("")}</div></div>` : "";
     const deel = (g) => proj.filter(p => vanGekoppeld(p) === g).map(groep).join("") + losGroep(losse.filter(t => vanGekoppeld(t) === g));
@@ -4753,6 +4753,12 @@ async function hoofdKlik(e) {
   if (aw) { delete d().aiWacht?.[aw.dataset.aiwachtweg]; bewaar(); return; }
   const gs = e.target.closest("[data-gesloten]");
   if (gs) { zetGeslotenTerug(+gs.dataset.gesloten); return; }
+  const di = e.target.closest("[data-deelin]");
+  if (di) {                                             // langlopend project: direct een deelproject (tussendoel) erin maken
+    const p = project(di.dataset.deelin);
+    if (p) openEditor(null, { type: "project", looptijd: "kort", ouder: p.id, overzicht: p.overzicht, urgent: !!p.urgent, belangrijk: p.belangrijk ?? true });
+    return;
+  }
   const ti = e.target.closest("[data-taakin]");
   if (ti) {                                             // Taken per project: direct een taak in dit (deel)project toevoegen
     const p = project(ti.dataset.taakin);
