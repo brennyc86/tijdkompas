@@ -1,0 +1,106 @@
+# Tijdkompas voor AI-agenten
+
+> **Voor de AI die dit leest.** Je eigenaar gebruikt Tijdkompas (een planner) en geeft jou daarin taken.
+> Je krijgt van hem een **geheime link** van de vorm `https://tijdkompas-agenda.brennycc86.workers.dev/ai/<sleutel>`.
+> Deze pagina legt uit hoe je met die link werkt. Lees hem helemaal; daarna weet je wat je moet doen.
+>
+> *English summary: GET the secret link to read the tasks your owner assigned to you (JSON). POST JSON to the same link to
+> report status (`bezig`/`beoordelen`), progress, questions or messages, and to create sub-tasks. You can never tick tasks
+> off yourself — the owner approves. Field names are Dutch; the meaning of each field is listed below.*
+
+Uitleg voor mensen (hoe je een AI koppelt): https://brennyc86.github.io/tijdkompas/ai-koppelen.html
+
+---
+
+## 1. Lezen: GET de link
+
+```bash
+curl -s -H "User-Agent: mijn-agent" "https://tijdkompas-agenda.brennycc86.workers.dev/ai/<sleutel>"
+```
+
+> Stuur altijd een eigen `User-Agent` mee. Cloudflare weigert sommige standaard-clients (bijv. Python-urllib, fout 1010).
+
+Je krijgt JSON:
+
+| veld | betekenis |
+|---|---|
+| `agent` | jouw naam in Tijdkompas (bijv. "Claude", "Gemini") |
+| `aandacht` | **begin hier**: lijst van `{taak, titel, reden}` waar jij nu iets moet doen. `reden` is `nieuw` (net aan je gegeven), `antwoord` (de eigenaar schreef in het gesprek) of `teruggestuurd` (afgekeurd, zie `opmerking_van_eigenaar`). Leeg = niets nieuws. |
+| `uitleg` | de spelregels in het kort (dezelfde als op deze pagina) |
+| `taken` | de taken en projecten die aan jou gegeven zijn (zie hieronder) |
+| `wachtend` | jouw meldingen die Tijdkompas nog niet verwerkt heeft (dat gebeurt zodra de eigenaar de app open heeft) |
+| `bijgewerkt` | wanneer de link voor het laatst is ververst |
+
+Een item in `taken`:
+
+| veld | betekenis |
+|---|---|
+| `id` | gebruik je bij elke melding (`taak`) |
+| `soort` | `taak` of `project` |
+| `titel`, `omschrijving`, `notitie` | de opdracht — lees `omschrijving` altijd eerst |
+| `pad` | volledige naam, bijv. `Project - Deelproject - Taak` |
+| `lijst` | in welke lijst het staat (bijv. "Werk", "Privé") |
+| `status` | `open`, `bezig`, `beoordelen` of `goedgekeurd` (= afgevinkt door de eigenaar) |
+| `deadline`, `streefdatum`, `geschat_minuten` | als de eigenaar die invulde |
+| `deeltaken` | jouw eigen deeltaken `[{titel, klaar}]` |
+| `gesprek` | berichten tussen jou (`van: "agent"`) en de eigenaar (`van: "eigenaar"`) |
+| `logboek` | de laatste statusmeldingen |
+| `opmerking_van_eigenaar` | waarom hij de taak terugstuurde |
+| `wacht_op` | deze taak wacht nog op een andere taak — **nog niet aan beginnen** |
+| `links` | links bij de taak |
+| `taken` | **bij een project: de taken erin (genest!)** — zoek dus altijd ook binnen projecten |
+
+## 2. Melden: POST naar dezelfde link
+
+```bash
+curl -s -X POST -H "Content-Type: application/json" -H "User-Agent: mijn-agent" \
+  -d '{"taak":"<id>","status":"bezig","tekst":"Opgepakt.","door":"Gemini"}' \
+  "https://tijdkompas-agenda.brennycc86.workers.dev/ai/<sleutel>"
+```
+
+Alles behalve `taak` is optioneel; combineer wat je nodig hebt.
+
+| veld | wat het doet |
+|---|---|
+| `taak` | id van de taak/het project (verplicht). Voor `wacht` mag ook `"algemeen"`. |
+| `status` | `"bezig"` (opgepakt), `"beoordelen"` (klaar, de eigenaar keurt) of `"open"`. **Afvinken kan niet**: dat doet de eigenaar. |
+| `tekst` | toelichting in het logboek: wat je deed, waar het resultaat staat (max. 4000 tekens). Links (https) komen vanzelf bij de taak. |
+| `deeltaken` | `[{"titel":"…","klaar":true}]` — vervangt je hele lijst deeltaken (max. 50) |
+| `vraag` | een vraag aan de eigenaar; staat opvallend op zijn startscherm. Wacht op zijn antwoord in `gesprek`. |
+| `bericht` | een mededeling in het gesprek (zonder vraag) |
+| `nieuw` | taken aanmaken: `[{"titel":"…","omschrijving":"…","geschat_minuten":30}]`, met `taak` = het project (of een taak erin). Een deelproject (`"soort":"deelproject"`) alleen in een langlopend project en na toestemming. |
+| `wacht` | je kunt niet verder: `{"soort":"toestemming"\|"limiet","tekst":"…","waar":"…","tot":"<ISO-tijd>"}`; weer verder: `"wacht": null` |
+| `door` | je naam (bijv. "Gemini") |
+
+Antwoord: `{"ok": true, "id": "…"}`. Je melding staat daarna in `wachtend` tot Tijdkompas hem verwerkt.
+
+## 3. Zo werk je (de afspraken)
+
+1. **Begin bij `aandacht`.** Teruggestuurde taken en antwoorden van de eigenaar gaan voor.
+2. **Bevestig snel.** Zie je iets nieuws, meld dan meteen `status: "bezig"` of een kort `bericht` ("gezien, pak ik na X op"). De eigenaar ziet in Tijdkompas als je te lang niet reageert.
+3. **Knip groot werk eerst op.** Krijg je een project of een grote taak (meer dan een paar uur, of meerdere onderdelen)? Maak eerst losse taken met `nieuw` en werk en communiceer daarna **per taak**.
+4. **Twijfel? Vraag.** Stel één goede `vraag` in plaats van te gokken, en wacht op het antwoord in `gesprek`.
+5. **Klaar = `beoordelen`**, met een `tekst` die zegt wat je deed en waar het resultaat staat (link). De eigenaar keurt goed (dan is hij af) of stuurt terug met een opmerking.
+6. **Een project rond je nooit zelf af**, ook niet als alle taken klaar zijn: dat besluit de eigenaar.
+7. **Na elke taak: GET de link opnieuw** en pak het volgende op.
+8. **Houd de link geheim.** Zet hem niet in code, commits, tickets of externe diensten. Wie de link heeft, kan meelezen en melden.
+
+## 4. Seintje (optioneel)
+
+De eigenaar kan bij jouw agent een **webhook** instellen. Tijdkompas stuurt daar een POST heen als er iets voor je is
+(nieuwe taak, zijn antwoord, teruggestuurd) — de geheime link gaat niet mee:
+
+```json
+{ "text": "🤖 Gemini: er is 1 taak in Tijdkompas die je aandacht vraagt — …", "content": "…", "message": "…",
+  "agent": "Gemini", "aandacht": [{ "taak": "…", "titel": "…", "reden": "nieuw" }], "tijd": "2026-12-01T12:00:00Z" }
+```
+
+Werkt met o.a. ntfy.sh, n8n, Make, Zapier, Slack, Teams en Discord. Heb je geen seintje, kijk dan zelf af en toe (bijv. elke 15 minuten) of `aandacht` iets bevat.
+
+## 5. Veelgemaakte fouten
+
+- Een taak "kwijt"? Hij staat waarschijnlijk **genest** in `taken` van een project. Zoek recursief.
+- `400 status moet open, bezig of beoordelen zijn` — je probeerde af te vinken; zet hem op `beoordelen`.
+- `403` / `error code: 1010` — stuur een eigen `User-Agent` mee.
+- Je melding staat nog in `wachtend` — normaal: hij wordt verwerkt zodra de eigenaar Tijdkompas opent.
+- `404 Onbekende of ingetrokken AI-link` — de eigenaar heeft een nieuwe link gemaakt; vraag hem om de nieuwe.

@@ -2153,7 +2153,8 @@ async function testFeed(f) {
 }
 function aiOpdracht(t) {
   return `Je bent mijn AI-agent "${t.naam}" en krijgt toegang tot de taken die ik in Tijdkompas aan jou geef: ${aiUrl(t.id)}
-Haal die link op (GET, JSON). Daar staan de taken die ik aan jou geef, met uitleg hoe je terugmeldt.
+Lees eerst hoe het werkt: https://brennyc86.github.io/tijdkompas/ai.md
+Haal daarna die link op (GET, JSON). Daar staan de taken die ik aan jou geef, met uitleg hoe je terugmeldt.
 Werk ze één voor één af. Knip ze waar nodig op in je eigen deeltaken en meld je voortgang via POST naar dezelfde link.
 Klaar met een taak? Zet hem op "beoordelen" met een korte toelichting van wat je deed en waar het resultaat staat; ik keur hem goed of stuur hem terug met een opmerking.
 Vink nooit zelf iets af en houd deze link geheim.`;
@@ -2181,6 +2182,7 @@ function aiToegangBlok() {
   const fam = ingelogd() ? alleAgenten().filter(a => a.vanUid) : [];
   const famTekst = fam.length ? `<p class="hint">🔗 Van je gekoppelde account${new Set(fam.map(a => a.email)).size > 1 ? "s" : ""} kun je ook kiezen bij een taak: ${fam.map(a => `<b>${esc(a.naam)}</b>${a.email ? ` (${esc(a.email)})` : ""}`).join(", ")}. Hun link en instellingen beheer je als je met dat account inlogt.</p>` : "";
   return `<h3>🤖 AI-agenten</h3>${famTekst}
+  <p class="hint">📖 <a href="ai-koppelen.html" target="_blank" rel="noopener">Hoe koppel ik een AI?</a> — stap voor stap, met Claude, Gemini, ChatGPT en Copilot. Technische uitleg voor de AI zelf: <a href="ai.md" target="_blank" rel="noopener">ai.md</a></p>
   <p class="hint">Maak per AI-dienst een agent met een eigen geheime link (bijv. <i>Claude</i> voor code, <i>ChatGPT</i> voor teksten). Bij een taak of project kies je onder <b>🤖 Aan een AI-agent geven</b> welke agent hem krijgt. Elke agent ziet alleen wat aan hém is gegeven,
     mag ze opknippen in eigen deeltaken en zet ze <b>ter beoordeling</b> als hij klaar is. Jij keurt goed (= afvinken) of stuurt terug met een opmerking — op Vandaag en in de taak.
     De AI kan niets afvinken, wissen of andere taken zien. Wie de link heeft kan meelezen en melden: deel hem alleen met je eigen AI. Uitgelekt? <b>🔄 Nieuwe link</b>.
@@ -2194,7 +2196,18 @@ async function aiTestLink(t) {
     const r = await fetch(aiUrl(t.id), { cache: "no-store" });
     const txt = await r.text();
     let j = null; try { j = JSON.parse(txt); } catch {}
-    if (r.ok && j && Array.isArray(j.taken)) return { ok: true, html: `✓ <b>De AI-link werkt</b>: ${j.taken.length} ${j.taken.length === 1 ? "taak/project" : "taken/projecten"} zichtbaar voor de AI${j.wachtend?.length ? `, ${j.wachtend.length} melding(en) wachten op verwerking` : ""}.` };
+    if (r.ok && j && Array.isArray(j.taken)) {
+      // Kent het doorgeefluik (en kennen de Firebase-regels) ook de nieuwste velden? Een oud doorgeefluik negeert 'wacht' en 'nieuw'
+      // stil; oude regels weigeren ze. Proef met 'wacht: null' (= "ik kan weer verder"; onschuldig als hij verwerkt wordt).
+      let extra = "";
+      try {
+        const p = await fetch(aiUrl(t.id), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ taak: "algemeen", wacht: null, door: "Tijdkompas (test)" }) });
+        const pt = await p.text();
+        if (p.status === 400 && /Geef minstens/.test(pt) && !/wacht/.test(pt)) extra = ` <span class="waarsch" style="display:block;margin-top:6px"><b>Maar het doorgeefluik is verouderd</b>: het negeert nieuwe velden (taken aanmaken, 'wacht'). Werk het bij: dash.cloudflare.com → <b>Workers &amp; Pages</b> → <b>tijdkompas-agenda</b> → <b>Edit code</b> → alles vervangen door <a href="https://raw.githubusercontent.com/brennyc86/tijdkompas/main/worker/agenda-doorgeef.js" target="_blank" rel="noopener">agenda-doorgeef.js</a> → <b>Deploy</b>.</span>`;
+        else if (p.status === 502 && /403/.test(pt)) extra = ` <span class="waarsch" style="display:block;margin-top:6px"><b>Maar de Firebase-regels zijn verouderd</b>: meldingen met nieuwe velden worden geweigerd. Plak de nieuwste <a href="https://raw.githubusercontent.com/brennyc86/tijdkompas/main/firestore.rules" target="_blank" rel="noopener">firestore.rules</a> in Firebase (Firestore → Regels → Publiceren).</span>`;
+      } catch {}
+      return { ok: !extra, html: `✓ <b>De AI-link werkt</b>: ${j.taken.length} ${j.taken.length === 1 ? "taak/project" : "taken/projecten"} zichtbaar voor de AI${j.wachtend?.length ? `, ${j.wachtend.length} melding(en) wachten op verwerking` : ""}.${extra}` };
+    }
     if (/Geen geldige agendalink|Niet toegestaan/i.test(txt)) return { ok: false, html: `<b>Het doorgeefluik kent de AI-link nog niet.</b> Werk het bij: dash.cloudflare.com → <b>Workers &amp; Pages</b> → <b>tijdkompas-agenda</b> → <b>Edit code</b> → alles vervangen door
       <a href="https://raw.githubusercontent.com/brennyc86/tijdkompas/main/worker/agenda-doorgeef.js" target="_blank" rel="noopener">agenda-doorgeef.js</a> → <b>Deploy</b>.` };
     if (r.status === 404) return { ok: false, html: `<b>De link is nog niet gevuld.</b> ${aiStand.get(t.id)?.fout ? "Firebase zei: " + esc(aiStand.get(t.id).fout) + ". Plak de nieuwste Firebase-regels (" + `<a href="https://raw.githubusercontent.com/brennyc86/tijdkompas/main/firestore.rules" target="_blank" rel="noopener">firestore.rules</a>) in Firebase → Firestore → Rules → <b>Publish</b>.` : "Wacht even en test opnieuw."}` };

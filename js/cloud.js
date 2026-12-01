@@ -769,6 +769,7 @@ const aiGelezen = new Set();
 export const aiUrl = (sleutel) => `${CONFIG.icsProxy}/ai/${sleutel}`;
 const AI_UITLEG = [
   "Dit is een takenlijst uit Tijdkompas die de eigenaar met jou (een AI-assistent, agent '@@NAAM@@') deelt: alleen de taken die hij aan jou gaf. Werk alleen aan de taken hieronder.",
+  "Volledige uitleg met alle velden, voorbeelden en veelgemaakte fouten: https://brennyc86.github.io/tijdkompas/ai.md",
   "Een project hoort met al zijn taken bij jou. Krijg je een project of een grote taak (meer dan een paar uur, of met meerdere onderdelen)? Knip die dan EERST op in losse taken (veld 'nieuw', zie hieronder) voordat je eraan begint, en werk en communiceer daarna per taak: status, berichten en 'beoordelen' bij de taak waar het over gaat. Zo ziet de eigenaar per onderdeel waar het staat. Een project zelf rond je nooit af en zet je niet op 'beoordelen' omdat de taken klaar zijn: dat besluit de eigenaar.",
   "Een taak binnen een project staat op deze link genest: in 'taken' van dat project (zoek dus ook daar). 'pad' geeft de volledige naam, bijv. 'Project - Taak'.",
   "Lees per taak eerst 'omschrijving' (de opdracht) en 'gesprek'. Is iets onduidelijk of heb je een keuze van de eigenaar nodig? Stel een vraag (zie hieronder) en wacht op zijn antwoord in 'gesprek' voordat je op dat punt verdergaat.",

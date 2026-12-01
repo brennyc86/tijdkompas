@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Een AI-assistent koppelen aan Tijdkompas</title>
+<meta name="description" content="Zo geef je taken uit Tijdkompas aan een AI-assistent zoals Claude, Gemini, ChatGPT of Copilot — stap voor stap, en wat elke AI wel en niet kan.">
+<meta name="theme-color" content="#0f2419"><link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+:root{color-scheme:dark;--bg:#0f2419;--kaart:#17332a;--rand:#2f4e40;--tekst:#efe6cf;--meta:#a9b79f;--accent:#d8c48e;--goed:#7fd39a;--half:#e8c66a;--niet:#e89a8a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tekst);font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:880px;margin:0 auto;padding:28px 18px 60px}
+h1{font-family:Georgia,"Times New Roman",serif;font-size:30px;line-height:1.2;margin:0 0 8px}
+h2{font-family:Georgia,"Times New Roman",serif;font-size:22px;margin:36px 0 10px;border-top:1px solid var(--rand);padding-top:22px}
+h3{font-size:17px;margin:20px 0 6px}
+a{color:var(--accent)}
+.lead{color:var(--meta);font-size:17px;margin:0 0 18px}
+.kaart{background:var(--kaart);border:1px solid var(--rand);border-radius:12px;padding:14px 16px;margin:12px 0}
+ol li,ul li{margin:4px 0}
+code,kbd{background:#0a1a11;border:1px solid var(--rand);border-radius:6px;padding:1px 6px;font:14px ui-monospace,Menlo,Consolas,monospace}
+pre{background:#0a1a11;border:1px solid var(--rand);border-radius:10px;padding:12px 14px;overflow-x:auto;font:14px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap}
+table{width:100%;border-collapse:collapse;font-size:15px;margin:10px 0}
+th,td{text-align:left;padding:8px 8px;border-bottom:1px solid var(--rand);vertical-align:top}
+th{color:var(--meta);font-weight:600}
+.ja{color:var(--goed)}.half{color:var(--half)}.nee{color:var(--niet)}
+.tip{border-left:3px solid var(--accent);padding:4px 0 4px 12px;color:var(--meta)}
+.terug{display:inline-block;margin-bottom:18px;color:var(--meta);text-decoration:none}
+@media (max-width:620px){table{font-size:14px}th,td{padding:6px 4px}}
+</style></head><body><main>
+<a class="terug" href="./">← Terug naar Tijdkompas</a>
+<h1>Een AI-assistent koppelen aan Tijdkompas</h1>
+<p class="lead">Geef taken uit je planner aan een AI-assistent. De AI ziet alleen wat jij hem geeft, meldt wat hij doet, stelt vragen als iets onduidelijk is en zet zijn werk <b>ter beoordeling</b>. Afvinken doe jij.</p>
+
+<div class="kaart"><b>Kort:</b> maak in Tijdkompas een agent aan, geef de AI zijn geheime link plus de uitleg op
+<a href="ai.md">ai.md</a>, en kies bij een taak <b>🤖 Aan een AI-agent geven</b>. Wil je dat de AI vanzelf reageert, stel dan een <b>seintje</b> in.</div>
+
+<h2>1. Een agent maken</h2>
+<ol>
+  <li>Log in in Tijdkompas en ga naar <b>Instellingen → Agenda's &amp; accounts → AI-agenten</b>.</li>
+  <li>Klik op <b>＋ Agent maken</b> en geef hem een naam, bijvoorbeeld <i>Claude</i>, <i>Gemini</i> of <i>ChatGPT</i>. Maak per AI een eigen agent: elke agent heeft een eigen geheime link en ziet alleen wat aan hém is gegeven.</li>
+  <li>Klik op <b>🔍 Link testen</b>. Staat er dat alles werkt, dan ben je klaar met deze stap.</li>
+</ol>
+
+<h2>2. De AI zijn opdracht geven</h2>
+<p>Klik bij de agent op <b>📋 Opdracht voor je AI</b> en plak de tekst in de chat met je AI. Daarin staan de geheime link en een verwijzing naar
+<a href="ai.md">brennyc86.github.io/tijdkompas/ai.md</a>: de technische uitleg die de AI zelf leest. Je kunt die URL ook los aan elke AI geven:</p>
+<pre>Lees https://brennyc86.github.io/tijdkompas/ai.md en werk daarna met mijn Tijdkompas-link: &lt;je geheime link&gt;</pre>
+<p class="tip">Houd de link geheim: wie hem heeft, kan je gegeven taken lezen en melden. Uitgelekt? Klik op <b>🔄 Nieuwe link</b>; de oude werkt dan niet meer.</p>
+
+<h2>3. Een taak geven</h2>
+<p>Open een taak of project en kies onder <b>🤖 Aan een AI-agent geven</b> de agent. Geef je een project, dan horen alle taken erin bij die agent.
+De AI knipt groot werk eerst op in losse taken, meldt per taak hoe het gaat en zet hem op <b>beoordelen</b> als hij klaar is. Bovenaan <b>Vandaag</b> zie je vragen,
+nieuwe berichten en wat klaarstaat om te beoordelen. Je <b>keurt goed</b> (dan is de taak af) of <b>stuurt hem terug</b> met een opmerking.</p>
+
+<h2>4. Seintje: de AI vanzelf laten reageren</h2>
+<p>Zonder seintje kijkt de AI pas als jij hem erom vraagt, of als hij zelf af en toe kijkt. Met een seintje krijgt hij bericht bij een nieuwe taak, jouw antwoord of een teruggestuurde taak.
+Vul bij de agent onder <b>🔔 Seintje</b> een webhook-adres in, bijvoorbeeld van <a href="https://ntfy.sh">ntfy.sh</a>, n8n, Make, Zapier, Slack, Teams of Discord, en klik op <b>Seintje testen</b>.
+De geheime link gaat nooit mee in het seintje.</p>
+<p>Bij <b>Reageert normaal binnen</b> stel je in na hoeveel minuten je bovenaan Vandaag ziet dat een agent niet reageert, bijvoorbeeld omdat hij is vastgelopen.</p>
+
+<h2>5. Welke AI kan wat?</h2>
+<p>Een AI moet de link kunnen <b>lezen</b> (een webadres ophalen) en kunnen <b>terugmelden</b> (een POST sturen). Een gewone chat kan dat tweede vaak niet; een AI-agent met eigen gereedschap wel.</p>
+<table>
+  <tr><th>AI</th><th>Taken lezen</th><th>Terugmelden</th><th>Vanzelf reageren</th><th>Geschikt voor</th></tr>
+  <tr><td><b>Claude Code</b> (terminal, desktop-app)</td><td class="ja">ja</td><td class="ja">ja</td><td class="ja">ja, met seintje via ntfy</td><td>alles: code, websites, documenten, onderzoek</td></tr>
+  <tr><td><b>Agent Zero, OpenClaw</b> en andere zelf gehoste agents</td><td class="ja">ja</td><td class="ja">ja (via curl/HTTP)</td><td class="ja">ja, seintje naar hun webhook</td><td>zelfstandig werk op je eigen computer of server</td></tr>
+  <tr><td><b>ChatGPT</b> (chatgpt.com)</td><td class="half">meestal, als hij webadressen mag openen</td><td class="half">niet in een gewone chat; wel met een eigen GPT met een <i>Action</i></td><td class="nee">nee</td><td>teksten en advies; jij plakt het resultaat terug</td></tr>
+  <tr><td><b>Gemini</b> (gemini.google.com)</td><td class="half">soms</td><td class="nee">niet in een gewone chat</td><td class="nee">nee, tenzij via de API (zie hieronder)</td><td>teksten en advies</td></tr>
+  <tr><td><b>Microsoft Copilot</b></td><td class="half">soms</td><td class="half">niet in een gewone chat; wel met een agent in Copilot Studio</td><td class="half">via Copilot Studio of Power Automate</td><td>werk binnen Microsoft 365</td></tr>
+</table>
+<p class="tip">De mogelijkheden van chatdiensten veranderen vaak. Twijfel je, geef de AI dan de opdracht en kijk of hij de link kan openen. Kan hij niet terugmelden, vraag hem dan zijn antwoord in de chat te geven en zet jij het in de taak.</p>
+
+<h3>Claude Code</h3>
+<ol>
+  <li>Maak een agent <i>Claude</i> en plak <b>📋 Opdracht voor je AI</b> in Claude Code.</li>
+  <li>Maak een ntfy-onderwerp met een moeilijk te raden naam (bijv. <code>tk-</code> plus willekeurige tekens) en vul bij <b>🔔 Seintje</b> in: <code>https://ntfy.sh/&lt;onderwerp&gt;</code>.</li>
+  <li>Vraag Claude Code om op dat onderwerp te luisteren (bijv. met <code>curl -sN https://ntfy.sh/&lt;onderwerp&gt;/json</code>) en bij elk seintje de link te lezen. Laat het venster open: sluit je het, dan stopt hij.</li>
+</ol>
+
+<h3>Agent Zero, OpenClaw en vergelijkbare agents</h3>
+<p>Geef de agent de opdracht en de link. Hebben ze een webhook of trigger-URL, vul die dan in bij <b>🔔 Seintje</b>; anders laat je ze af en toe (bijv. elke 15 minuten) de link lezen.</p>
+
+<h3>ChatGPT</h3>
+<p>Plak de opdracht in een chat. Kan ChatGPT webadressen openen, dan leest hij je taken. Terugmelden kan hij in een gewone chat meestal niet: vraag hem dan om zijn resultaat in de chat te geven, en zet jij het bij de taak.
+Wie verder wil, maakt een eigen GPT met een <i>Action</i> naar de link (GET en POST); dan kan hij zelf melden.</p>
+
+<h3>Gemini</h3>
+<p>In een gewone Gemini-chat werkt het zoals bij ChatGPT: lezen gaat soms, terugmelden niet. Wil je dat Gemini zelfstandig reageert, dan moet het doorgeefluik Gemini via zijn API aanroepen bij elk seintje.
+Daar wordt aan gewerkt; tot die tijd is Gemini vooral handig om mee te denken.</p>
+
+<h3>Microsoft Copilot</h3>
+<p>In een gewone Copilot-chat werkt het zoals bij ChatGPT. Met <b>Copilot Studio</b> of <b>Power Automate</b> kun je een agent maken die een HTTP-aanroep doet: GET om te lezen, POST om te melden. Vul de trigger-URL van die flow in als seintje.</p>
+
+<h2>6. Veilig gebruik</h2>
+<ul>
+  <li>De AI ziet <b>alleen</b> wat je aan zijn agent geeft. Hij kan niets afvinken, wissen of andere taken zien.</li>
+  <li>Lijsten die in je eigen Google Drive of OneDrive staan, gaan nooit naar een AI.</li>
+  <li>Deel de link alleen met je eigen AI. Uitgelekt? Klik op <b>🔄 Nieuwe link</b>. Een agent die je niet meer gebruikt, verwijder je met <b>Agent verwijderen</b>.</li>
+  <li>Kies welke AI je welke taken geeft: wat je aan een chatdienst geeft, gaat naar die dienst.</li>
+</ul>
+
+<h2>Voor de AI zelf</h2>
+<p>De technische uitleg (velden, voorbeelden, afspraken, veelgemaakte fouten) staat op <a href="ai.md">brennyc86.github.io/tijdkompas/ai.md</a>. Geef die URL aan je AI.</p>
+</main></body></html>
