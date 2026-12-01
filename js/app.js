@@ -15,7 +15,7 @@ import { veiligeUrl, veiligeFoto } from "./veilig.js";
 import { initAdresZoeker } from "./adres.js";
 import { VERVOER, vervoer, bron as routeBron, routeStand, mapsSleutel, routesAan, opRoute, wisRoutes, isFysiek, routeUitleg, reistijdenLijst, reistijdWeg, reistijdZelf, isKamer, reistijd as routeReistijd } from "./route.js";
 import { familieSchrijfAgendas, verzoekenVoorMij, verzoekGedaan } from "./cloud.js";
-import { appStaat, alleAgenten, aiSein, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink,
+import { appStaat, laadFouten, alleAgenten, aiSein, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink,
          koppel as koppelStaat, vraagKoppelcode, gebruikKoppelcode, beantwoordKoppel, stopKoppelcode, stuurBevestiging, controleerBevestiging } from "./cloud.js";
 familieHaak.agenda = familieAgenda;
 familieHaak.instVan = (o) => (ingelogd() && gelinkteInfo(o)?.inst) || null;
@@ -940,7 +940,7 @@ function aiWachtBlok() {
       <button type="button" class="knop klein" data-aiwachtweg="${esc(aid)}" title="Melding weghalen (bijv. als je het geregeld hebt)">Gezien</button></div>`; }).join("")}${stilHtml}</div>`;
 }
 async function aiVerwerk() {
-  if (appStaat.verouderd) return;   // een nieuwere versie staat live: dit tabblad verwerkt niets meer (herlaadt zo)
+  if (appStaat.verouderd || !magAfstemmen()) return;   // nieuwere versie live, of nog niet alles geladen: niets verwerken
   if (aiBezig || !ingelogd() || !cloudGeladen() || !alleAgenten().length) return;
   aiBezig = true;
   let iets = false;
@@ -2635,7 +2635,9 @@ const verlopenSessies = new Map();
 function sessieBanner() {
   const lijst = [...verlopenSessies.values()].filter(v => verbindingen().some(x => x.id === v.id));
   const schijfVerl = [...schijf.verlopen.values()].filter(v => !lijst.some(x => x.id === v.id));
-  return (cloud.melding ? `<div class="banner">⚠️ <span>${esc(cloud.melding)}</span></div>` : "") + koppelBanner() + uitnodigingBanner() + lijst.map(v => `<div class="banner">🔑 ${v.token ? `De koppeling met <b>${esc(v.email)}</b> is verlopen.` : `<span>De koppeling met <b>${esc(v.email)}</b> is op dit apparaat (nog) niet verbonden.</span>`}<button class="knop klein" data-actie="vernieuw" data-verbid="${esc(v.id)}">${v.token ? "Opnieuw verbinden" : "Verbinden"}</button></div>`).join("")
+  const laad = ingelogd() ? laadFouten() : [];
+  return (laad.length ? `<div class="banner">⚠️ <span><b>Niet al je lijsten konden worden geladen</b> (${esc(laad[0])}). Tot dat lukt, stemt Tijdkompas niets af met je takenlijsten en agenda's, zodat er niets dubbel of kwijt raakt. Herlaad de pagina of probeer het later nog eens.</span></div>` : "")
+    + (cloud.melding ? `<div class="banner">⚠️ <span>${esc(cloud.melding)}</span></div>` : "") + koppelBanner() + uitnodigingBanner() + lijst.map(v => `<div class="banner">🔑 ${v.token ? `De koppeling met <b>${esc(v.email)}</b> is verlopen.` : `<span>De koppeling met <b>${esc(v.email)}</b> is op dit apparaat (nog) niet verbonden.</span>`}<button class="knop klein" data-actie="vernieuw" data-verbid="${esc(v.id)}">${v.token ? "Opnieuw verbinden" : "Verbinden"}</button></div>`).join("")
     + schijfVerl.map(v => `<div class="banner">🔑 De verbinding met je ${esc(naamVan(v.id))} is verlopen — wijzigingen staan veilig op dit apparaat en gaan mee zodra je opnieuw verbindt.<button class="knop klein" data-actie="vernieuw" data-verbid="${esc(v.id)}">Opnieuw verbinden</button></div>`).join("");
 }
 // doel: "agenda" of "schijf"; lijstId: na het koppelen van een schijf deze lijst er meteen naartoe verplaatsen
@@ -2676,7 +2678,10 @@ async function doeVernieuw(v) {
   } catch (e) { toast(e.message); }
   render();
 }
+/** Afstemmen (takenlijsten, agenda's) alleen als alles geladen is: met half geladen gegevens lijkt een lijst leeg en haalt de koppeling alles opnieuw binnen */
+const magAfstemmen = () => !ingelogd() || cloudGeladen();
 async function doeOphalen(stil = false) {
+  if (!magAfstemmen()) return;
   const links = d().agendaLinks || [];
   if (!verbindingen().length && !links.length) return;
   const r = verbindingen().length ? await verversAgendas() : { verlopen: [], fouten: [] };
@@ -2687,7 +2692,7 @@ async function doeOphalen(stil = false) {
   else if (!stil) toast(`Agenda's opgehaald (${d().bezet.filter(b => verbindingVanBron(b.bron)).length} afspraken)`);
 }
 async function doeTakenSync(stil = true) {
-  if (!takenVerbindingen().length || doeTakenSync.bezig) return;
+  if (!takenVerbindingen().length || doeTakenSync.bezig || !magAfstemmen()) return;
   doeTakenSync.bezig = true;
   try {
     const r = await syncTaken({ maakLijst: maakTakenLijst });
@@ -2751,6 +2756,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && takenGekoppeld() && Date.now() - new Date(d().takenSync || 0) > 30e3) doeTakenSync(true);
 });
 async function doeNaarAgenda(alleen = null, { stil = false } = {}) {
+  if (!magAfstemmen()) return { nieuw: 0, bij: 0, weg: 0, verlopen: [], fouten: [] };
   const r = await zetNaarAgendas({ alleen });
   r.verlopen.forEach(v => verlopenSessies.set(v.id, v));
   if (r.fouten.length) r.fouten.forEach(f => waarschuw(f, { waar: "koppelingen" }));
@@ -4859,7 +4865,7 @@ async function herstelpunten() {
 }
 async function maakHerstelpunt() {
   try {
-    if (d().demo || !(d().taken || []).length) return;
+    if (d().demo || !(d().taken || []).length || !magAfstemmen()) return;
     const l = await herstelpunten(); if (l[0] && Date.now() - l[0].t < 3 * 36e5) return;   // hooguit elke 3 uur
     const db = await hpOpen(), st = db.transaction("punten", "readwrite").objectStore("punten");
     st.put({ t: Date.now(), p: (d().projecten || []).length, n: (d().taken || []).length, data: structuredClone(d()) });
@@ -5387,12 +5393,12 @@ function herlaadAlsHetKan() {
   location.reload(); return true;
 }
 setInterval(async () => {
-  if (!mijnVersie || appStaat.verouderd) { if (appStaat.verouderd && document.visibilityState === "visible") herlaadAlsHetKan(); return; }
+  if (!mijnVersie || appStaat.verouderd) return;
   const v = await leesVersie();
   if (v && v !== mijnVersie) {
     appStaat.verouderd = true;
     if (document.visibilityState === "hidden") return;   // bij terugkomen (zie hieronder)
-    toast("Er staat een nieuwe versie van Tijdkompas klaar — hij laadt zo vanzelf", { label: "Nu herladen", f: () => location.reload() });
+    toast("Er staat een nieuwe versie van Tijdkompas klaar — herlaad als het je uitkomt", { label: "Nu herladen", f: () => location.reload() });
   }
 }, 60e3);
-document.addEventListener("visibilitychange", () => { if (appStaat.verouderd && document.visibilityState === "visible") herlaadAlsHetKan(); });
+// (niet meer vanzelf herladen: elke herlaad betekent opnieuw alles laden, en dat bleek riskant)

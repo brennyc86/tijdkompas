@@ -315,8 +315,9 @@ function abonneer() {
       if (!itemSubs.has(doc.id)) itemSubs.set(doc.id, F.onSnapshot(F.collection(db, "lijsten", doc.id, "items"), (si) => {
         for (const k of [...bekend.keys()]) if (k.startsWith(`lijsten/${doc.id}/items/`)) bekend.delete(k);
         itemDocs.set(doc.id, si.docs.map(x => { bekend.set(`lijsten/${doc.id}/items/${x.id}`, stabiel(x.data())); return { ...x.data(), id: x.id }; }));
+        itemFouten.delete(doc.id);
         bouwStraks();
-      }, fout));
+      }, (e) => { itemFouten.set(doc.id, foutTekst(e)); fout(e); }));
       volgKoers("lijsten", doc.id);
     });
     for (const id of [...lijstDocs.keys()]) if (!nu.has(id)) {
@@ -1048,7 +1049,11 @@ export async function weiger(id) {
 }
 export const ingelogd = () => !!cloud.gebruiker;
 /** Zijn de gegevens van het ingelogde Tijdkompas binnen (en niet meer die van daarvoor)? */
-export const cloudGeladen = () => !!cloud.gebruiker && geladen.gebruiker && geladen.lijsten;
+/** Lijsten waarvan de taken (nog) niet binnen zijn: zolang die er zijn, mag niets "afstemmen" (een lege lijst is dan niet echt leeg) */
+const itemFouten = new Map();
+export const nietGeladen = () => [...lijstDocs.keys()].filter(id => !itemDocs.has(id) || itemFouten.has(id));
+export const laadFouten = () => [...itemFouten.values()];
+export const cloudGeladen = () => !!cloud.gebruiker && geladen.gebruiker && geladen.lijsten && nietGeladen().length === 0;
 
 // ---------- koppelcode: twee accounts linken, ook als ze niet op hetzelfde apparaat ingelogd zijn ----------
 // 1. Account B vraagt een code aan (6 tekens, 10 minuten geldig). In Firestore staat die onder een hash van e-mail + code,

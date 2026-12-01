@@ -83,6 +83,8 @@ export async function syncTaken({ maakLijst } = {}) {
         if (!k.startsWith(v.id + "|") || !info.lijst || !overzicht(info.lijst) || overzicht(info.lijst).slot) continue;
         const lijstId = idVan(k), ov = info.lijst, bekend = new Set(info.bekend || []);
         const gekoppeld = () => alles().filter(x => x.ext?.bron === k);
+        // extra slot: kenden we veel taken, maar staat er hier (nog) niets gekoppeld, dan is de lijst waarschijnlijk niet geladen — overslaan
+        if (bekend.size > 5 && gekoppeld().length === 0) { r.fouten.push(`„${info.naam}”: de taken van deze lijst zijn hier nog niet geladen; voor de zekerheid niets afgestemd.`); continue; }
         // hier naar een andere lijst verplaatst: daar weghalen (in de nieuwe lijst gaat hij eventueel naar diens koppeling)
         for (const x of gekoppeld().filter(x => x.overzicht !== ov)) { await verwijderTaak(v, lijstId, x.ext.id); delete x.ext; r.weg++; }
 
