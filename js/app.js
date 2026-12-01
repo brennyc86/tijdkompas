@@ -1196,6 +1196,22 @@ function taken() {
 
 // ===== Agenda =====
 const UUR_VAN = 6, UUR_TOT = 24, UUR_H = 44;
+/**
+ * Wat is in de agenda 'beschikbaar' (licht)? Werkweergave: de vaste tijden van je werklijst(en); privé-weergave: je vrije tijd
+ * mínus die vaste tijden. Automatisch: met gekoppelde accounts telt het ingelogde account (heeft dat een lijst met vaste tijden,
+ * dan werkweergave), anders werkweergave als alle getoonde lijsten vaste tijden hebben. Per account (en apparaat) om te zetten
+ * met de knop in de legenda — die keuze gaat voor.
+ */
+const beschikbaarSleutel = () => "beschikbaar_" + (sessie.ik || "lokaal");
+function beschikbaarWeergave(act) {
+  const eigenAct = act.filter(id => inFocus(id) && overzicht(id) && !overzicht(id).slot);
+  const vastL = (id) => effLijst(overzicht(id)).modus === "vast";
+  const eigenVast = (sessie.familie || []).length > 1 ? d().overzichten.filter(o => inFocus(o.id) && !o.slot && vastL(o.id)).map(o => o.id) : [];
+  const auto = eigenVast.length > 0 || (eigenAct.length > 0 && eigenAct.every(vastL));
+  const keuze = voorkeur.lees(beschikbaarSleutel(), "");
+  const werk = keuze ? keuze === "werk" : auto;
+  return { werk, auto, keuze, lijsten: eigenVast.length ? eigenVast : eigenAct.filter(vastL) };
+}
 function agenda() {
   const nu = new Date();
   // altijd een hele week (ma–zo), ook op een telefoon
@@ -1205,6 +1221,7 @@ function agenda() {
   const act = actieveOverzichten();
   const hoogte = (UUR_TOT - UUR_VAN) * UUR_H;
 
+  const W = beschikbaarWeergave(act);
   const kolommen = dagen.map(dag => {
     const ds = dagStr(dag), eindDag = new Date(dag.getTime() + 864e5);
     const I = dagIndeling(dag);
@@ -1217,15 +1234,8 @@ function agenda() {
     // Zoals de werktijden in Outlook: wat beschikbaar is blijft licht, de rest wordt donkerder. Kijk je met je werk-account
     // (alleen lijsten met vaste tijden), dan zijn de werktijden de beschikbare tijd; anders je vrije tijd mínus de vaste
     // tijden van (andere) lijsten, zoals je werk. Reistijd blijft gewoon zichtbaar.
-    const eigenAct = act.filter(id => inFocus(id) && overzicht(id) && !overzicht(id).slot);
-    // Met gekoppelde accounts telt het account: heeft het ingelogde account een lijst met vaste tijden (werk), dan is dat de
-    // werkweergave — ook als er nog een gewone lijst van dat account bij staat (bijv. de takenlijst uit To Do). Zonder gekoppelde
-    // accounts: werkweergave als alle getoonde lijsten vaste tijden hebben.
-    const vastL = (id) => effLijst(overzicht(id)).modus === "vast";
-    const eigenVast = (sessie.familie || []).length > 1 ? d().overzichten.filter(o => inFocus(o.id) && !o.slot && vastL(o.id)).map(o => o.id) : [];
-    const werkModus = eigenVast.length > 0 || (eigenAct.length > 0 && eigenAct.every(vastL));
+    const werkModus = W.werk, werkLijsten = W.lijsten.length ? W.lijsten : [...new Set(I.vast.map(v => v.lijst))];
     const vastVak = I.vast.map(v => [v.a, v.b]);
-    const werkLijsten = eigenVast.length ? eigenVast : eigenAct;
     const beschikbaarVak = werkModus ? I.vast.filter(v => werkLijsten.includes(v.lijst)).map(v => [v.a, v.b]) : aftrekken(I.beschikbaar, vastVak);
     const dagVan = new Date(dag.getTime() + UUR_VAN * 36e5), dagTot = new Date(dag.getTime() + UUR_TOT * 36e5);
     const beschikb = I.weg ? "" : aftrekken([[dagVan, dagTot]], beschikbaarVak).map(([a, b]) => band(a, b, "nietbeschikb", "", werkModus ? "Buiten je werktijden" : "Niet beschikbaar (vaste tijden van een lijst, of buiten je vrije tijd)")).join("");
@@ -1283,6 +1293,7 @@ function agenda() {
   const gekoppeld = verbindingen().length > 0;
   return `<div class="titelbalk"><h1>Agenda</h1>
     <span class="chips"><button type="button" data-actie="week" data-w="-1">◀</button><button type="button" data-actie="week" data-w="0">Nu</button><button type="button" data-actie="week" data-w="1">▶</button></span>
+    <span class="chips"><button type="button" data-beschikbaarwissel title="Wat is in de agenda beschikbaar (licht)? Tik om te wisselen; wordt per account onthouden${W.keuze ? "" : " — nu automatisch gekozen"}">${W.werk ? "🏢 Werktijden = beschikbaar" : "🏠 Vrije tijd = beschikbaar"} ⇄</button></span>
     <span class="sub">${titel}</span>
     <div class="rechts">
       <button class="knop prim" data-actie="planDag" data-w="${dagStr(nu)}" title="Vandaag vullen met je belangrijkste werk (andere dagen blijven zoals ze zijn). Een andere dag? Klik op ⚡ boven die dag.">⚡ <span><span class="breed">Vandaag i</span><span class="smal">I</span>nplannen</span></button>
@@ -1324,7 +1335,7 @@ function agenda() {
     return open.length ? `<details class="nietgepland" open><summary><h3>○ Nog in te plannen ${n === 7 ? "deze week" : "deze dagen"} <span class="tel">${open.length}</span></h3></summary>
       <p class="hint">Doen-taken die nog niet zijn ingepland, taken die hier al deels gepland staan, en andere taken als er ${n === 7 ? "deze week" : "deze dagen"} een echt vrij gat voor is (minstens een uur, of lang genoeg voor de geschatte tijd). Klik op „Nog niet ingepland” voor voorstellen.</p>
       <div class="lijst">${open.slice(0, 30).map(([t]) => t.type === "taak" ? itemRij(t) : projectRijPlan(t)).join("")}${open.length > 30 ? `<div class="hint">+ ${open.length - 30} meer — zie Taken → „Ingepland of niet”</div>` : ""}</div></details>` : ""; })()}
-  <div class="legenda"><span><i class="lg nietbeschikb"></i> niet beschikbaar</span><span><i class="lg vastvak"></i> vaste tijden (🏢/🏠 aantikken: die dag thuis of op kantoor)</span><span><i class="lg reisband"></i> reistijd (+ marge)</span><span><i class="lg lgrood"></i> reis past niet</span><span><i class="lg lggeel"></i> krap: opschieten</span><span><i class="lg beschikb"></i> beschikbaar (vrije tijd)</span><span><i class="lg eldersband"></i> cursus / elders</span>
+  <div class="legenda"><button type="button" class="knop klein" data-beschikbaarwissel title="Wat telt in de agenda als beschikbaar (licht)? Wordt per account onthouden${W.keuze ? "" : " — nu automatisch gekozen"}">${W.werk ? "🏢 Beschikbaar = werktijden" : "🏠 Beschikbaar = vrije tijd"} ⇄</button><span><i class="lg nietbeschikb"></i> niet beschikbaar</span><span><i class="lg vastvak"></i> vaste tijden (🏢/🏠 aantikken: die dag thuis of op kantoor)</span><span><i class="lg reisband"></i> reistijd (+ marge)</span><span><i class="lg lgrood"></i> reis past niet</span><span><i class="lg lggeel"></i> krap: opschieten</span><span><i class="lg beschikb"></i> beschikbaar (vrije tijd)</span><span><i class="lg eldersband"></i> cursus / elders</span>
     <span><i class="lg bezet"></i> afspraak uit je agenda</span>${(sessie.familie || []).length > 1 ? `<span><i class="lg famblok"></i> licht: je andere inlogs ${sessie.familie.filter(u => u !== sessie.ik).map(u =>
       `<button type="button" class="faminlog" data-actie="famToggle" data-w="${esc(u)}" aria-pressed="${!famUit().includes(u)}" title="Agenda en planning van deze inlog tonen of verbergen (de werktijden blijven altijd zichtbaar)">${famUit().includes(u) ? "🙈" : "👁"} ${esc(emailVan(u) || "gelinkt account")}</button>`).join(" ")}</span>` : ""}<span>📌 vastgezet · ✓ staat in je agenda</span>
     ${d().bezet.some(b => !verbindingVanBron(b.bron)) ? `<span>${d().bezet.filter(b => !verbindingVanBron(b.bron)).length} afspraken uit .ics · <a href="#" data-actie="wisBezet">wissen</a></span>` : ""}</div>
@@ -4635,6 +4646,12 @@ function kiesBestand(accept) {
 // ---------- event-delegatie in hoofdvenster ----------
 async function hoofdKlik(e) {
   if (e.target.closest(".bspagina")) return;            // boodschappen: eigen afhandeling (boodschappen.js)
+  if (e.target.closest("[data-beschikbaarwissel]")) {
+    const W = beschikbaarWeergave(actieveOverzichten()), nieuw = W.werk ? "prive" : "werk";
+    voorkeur.zet(beschikbaarSleutel(), nieuw === (W.auto ? "werk" : "prive") ? "" : nieuw);   // terug naar wat automatisch al zo is: niets onthouden
+    toast(nieuw === "werk" ? "Agenda: je werktijden zijn de beschikbare tijd (de rest donkerder)" : "Agenda: je vrije tijd is de beschikbare tijd (werktijden donkerder)");
+    render(); return;
+  }
   const th = e.target.closest("[data-thuis]");
   if (th) { const [lid, ds] = th.dataset.thuis.split("|"); wisselThuis(lid, ds); return; }
   const sg = e.target.closest("[data-aistilgezien]");
