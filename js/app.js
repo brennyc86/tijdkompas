@@ -1218,13 +1218,19 @@ function agenda() {
     // (alleen lijsten met vaste tijden), dan zijn de werktijden de beschikbare tijd; anders je vrije tijd mínus de vaste
     // tijden van (andere) lijsten, zoals je werk. Reistijd blijft gewoon zichtbaar.
     const eigenAct = act.filter(id => inFocus(id) && overzicht(id) && !overzicht(id).slot);
-    const werkModus = eigenAct.length > 0 && eigenAct.every(id => effLijst(overzicht(id)).modus === "vast");
+    // Met gekoppelde accounts telt het account: heeft het ingelogde account een lijst met vaste tijden (werk), dan is dat de
+    // werkweergave — ook als er nog een gewone lijst van dat account bij staat (bijv. de takenlijst uit To Do). Zonder gekoppelde
+    // accounts: werkweergave als alle getoonde lijsten vaste tijden hebben.
+    const vastL = (id) => effLijst(overzicht(id)).modus === "vast";
+    const eigenVast = (sessie.familie || []).length > 1 ? d().overzichten.filter(o => inFocus(o.id) && !o.slot && vastL(o.id)).map(o => o.id) : [];
+    const werkModus = eigenVast.length > 0 || (eigenAct.length > 0 && eigenAct.every(vastL));
     const vastVak = I.vast.map(v => [v.a, v.b]);
-    const beschikbaarVak = werkModus ? I.vast.filter(v => eigenAct.includes(v.lijst)).map(v => [v.a, v.b]) : aftrekken(I.beschikbaar, vastVak);
+    const werkLijsten = eigenVast.length ? eigenVast : eigenAct;
+    const beschikbaarVak = werkModus ? I.vast.filter(v => werkLijsten.includes(v.lijst)).map(v => [v.a, v.b]) : aftrekken(I.beschikbaar, vastVak);
     const dagVan = new Date(dag.getTime() + UUR_VAN * 36e5), dagTot = new Date(dag.getTime() + UUR_TOT * 36e5);
     const beschikb = I.weg ? "" : aftrekken([[dagVan, dagTot]], beschikbaarVak).map(([a, b]) => band(a, b, "nietbeschikb", "", werkModus ? "Buiten je werktijden" : "Niet beschikbaar (vaste tijden van een lijst, of buiten je vrije tijd)")).join("");
     const vast = I.vast.map(v => {
-      const o = overzicht(v.lijst), l = locatie(v.locatie), eigen = werkModus && eigenAct.includes(v.lijst);
+      const o = overzicht(v.lijst), l = locatie(v.locatie), eigen = werkModus && werkLijsten.includes(v.lijst);
       const titel = `${o.naam}${l ? " · " + l.naam : ""}${v.bron === "rooster" ? " (rooster uit agenda)" : ""}`;
       // het label bovenin het tijdvak; bij je eigen werktijden aantikbaar om die dag thuis ↔ op kantoor te wisselen
       const lab = eigen && v.bron !== "rooster" ? `<button type="button" class="vlabel vplek" data-thuis="${esc(v.lijst)}|${ds}" title="${esc(titel)} — klik: ${v.locatie === "thuis" ? "deze dag op kantoor" : "deze dag thuis werken"}">${esc(o.icoon)} ${l ? esc(l.icoon) : "📍"}</button>`
