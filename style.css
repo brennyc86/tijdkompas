@@ -910,6 +910,9 @@ a.koersitem{text-decoration:none;color:inherit}
 :root[data-theme="zeeLicht"],:root[data-theme="zand"],:root[data-theme="lavendel"],:root[data-theme="hcBlauw"],:root[data-theme="hcRood"],:root[data-theme="zwLicht"],:root[data-theme="kbZon"],:root[data-theme="kbIjs"]{--opDelegeren:#ffffff}
 .pkaart.actie{border-color:var(--q-delegeren);box-shadow:0 0 0 1px var(--q-delegeren)}
 .item.actie{border-color:var(--q-delegeren);box-shadow:0 0 0 1px var(--q-delegeren);background:color-mix(in srgb,var(--q-delegeren) 8%,var(--kaart))}
+.paneel.aiwacht{border:1px solid var(--q-delegeren);background:color-mix(in srgb,var(--q-delegeren) 14%,var(--kaart));display:flex;flex-direction:column;gap:10px;margin-bottom:12px}
+.aiwachtrij{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.aiwachtrij+.aiwachtrij{border-top:1px solid var(--rand);padding-top:10px}
 .paneel.aiactie{border:1px solid var(--q-delegeren);background:color-mix(in srgb,var(--q-delegeren) 10%,var(--kaart));display:flex;flex-direction:column;gap:8px}
 .paneel.aiactie .aitekst{white-space:pre-wrap}
 .paneel.aiactie .aiknoppen{display:flex;gap:8px;flex-wrap:wrap}

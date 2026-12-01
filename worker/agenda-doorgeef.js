@@ -76,7 +76,24 @@ async function geefAi(req, sleutel, sein) {
     const d = b.deeltaken.slice(0, 50).map(x => typeof x === "string" ? { titel: x, klaar: false } : { titel: String(x?.titel || "").slice(0, 200), klaar: !!x?.klaar }).filter(x => x.titel.trim());
     velden.deeltaken = { stringValue: JSON.stringify(d) };
   }
-  if (Object.keys(velden).length <= 2) return aiJson({ fout: "Geef minstens status, tekst, deeltaken, vraag of bericht mee" }, 400);
+  // nieuw: taken (of, na toestemming, deelprojecten) die de agent zelf aanmaakt in zijn project
+  if (b.nieuw != null) {
+    const l = (Array.isArray(b.nieuw) ? b.nieuw : [b.nieuw]).slice(0, 20).map(x => typeof x === "string" ? { soort: "taak", titel: x } : {
+      soort: x?.soort === "deelproject" ? "deelproject" : "taak", titel: String(x?.titel || "").slice(0, 200), omschrijving: String(x?.omschrijving || "").slice(0, 4000),
+      ...(Number.isFinite(+x?.geschat_minuten) && +x.geschat_minuten > 0 ? { geschat_minuten: Math.min(10000, Math.round(+x.geschat_minuten)) } : {}) }).filter(x => x.titel.trim());
+    if (!l.length) return aiJson({ fout: "nieuw: geef minstens één { titel } mee" }, 400);
+    velden.nieuw = { stringValue: JSON.stringify(l).slice(0, 20000) };
+  }
+  // wacht: de agent kan niet verder (toestemming nodig, limiet bereikt) — of weer wel (null)
+  if (b.wacht !== undefined) {
+    if (!b.wacht) velden.wacht = { stringValue: "" };
+    else {
+      const w = typeof b.wacht === "string" ? { soort: "anders", tekst: b.wacht } : b.wacht;
+      const tot = w.tot && !isNaN(Date.parse(w.tot)) ? new Date(w.tot).toISOString() : "";
+      velden.wacht = { stringValue: JSON.stringify({ soort: ["toestemming", "limiet", "anders"].includes(w.soort) ? w.soort : "anders", tekst: String(w.tekst || "").slice(0, 600), ...(tot ? { tot } : {}), ...(w.waar ? { waar: String(w.waar).slice(0, 100) } : {}) }) };
+    }
+  }
+  if (Object.keys(velden).length <= 2) return aiJson({ fout: "Geef minstens status, tekst, deeltaken, vraag, bericht, nieuw of wacht mee" }, 400);
   const id = "m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const r = await fetch(`${FS}/ai/${sleutel}/meldingen?documentId=${id}`, { method: "POST", headers: { "Content-Type": "application/json", "User-Agent": "Tijdkompas-ai" }, body: JSON.stringify({ fields: velden }) });
   if (!r.ok) return aiJson({ fout: `Melding niet opgeslagen (${r.status})` }, 502);

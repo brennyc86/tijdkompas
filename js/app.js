@@ -657,6 +657,7 @@ function vandaag() {
   ${weekplanBlok()}
   ${herplanBlok()}
   ${botsingBlok()}
+  ${aiWachtBlok()}
   ${aiBeoordelenBlok()}
   ${buitenBlok()}
   ${snelInvoer()}
@@ -696,8 +697,10 @@ function vandaag() {
  *  komt pas als die af is; vragen en "ter beoordeling" staan al bovenaan (aiBeoordelenBlok). */
 function aiWerkBlok() {
   // uit álle lijsten (ook die je bovenaan hebt uitgezet of van je gekoppelde account): wat niet in beeld is, licht
+  // een AI-project met taken die allemaal af (goedgekeurd) zijn, hoeft hier niet meer: daar valt niets op te pakken
+  const projectAf = (p) => { const t = [...takenVan(p.id), ...deelprojecten(p.id).flatMap(dp => [dp, ...takenVan(dp.id)])]; return t.length > 0 && t.every(x => x.status === "klaar"); };
   const alle = [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && isAi(x) && !aiActie(x)
-    && !(x.type === "taak" && wachtNogOp(x).length)).sort((a, b) => !zichtbaar(a) - !zichtbaar(b));
+    && !(x.type === "taak" && wachtNogOp(x).length) && !(x.type === "project" && projectAf(x))).sort((a, b) => !zichtbaar(a) - !zichtbaar(b));
   const bezig = alle.filter(x => aiStatus(x) === "bezig"), klaar = alle.filter(x => aiStatus(x) !== "bezig");
   if (!alle.length) return "";
   const rij = (x) => { const h = x.type === "taak" ? itemRij(x) : projectRij(x); return zichtbaar(x) ? h : h.replace('class="item', 'class="item buitenfilter'); };
@@ -706,7 +709,7 @@ function aiWerkBlok() {
     ${klaar.length ? `<div class="hint" style="margin:${bezig.length ? 10 : -2}px 0 6px">Klaar om opgepakt te worden</div><div class="lijst">${klaar.map(rij).join("")}</div>` : ""}`;
 }
 function aiBeoordelenBlok() {
-  const vragen = [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && isAi(x) && aiVraagOpen(x));   // uit alle lijsten: een agent die wacht, wil je zien
+  const vragen = [...d().projecten, ...d().taken].filter(x => (x.status !== "klaar" || x.ai?.aan) && isAi(x) && aiVraagOpen(x));   // uit alle lijsten: een agent die wacht, wil je zien
   return aiVragenBlok(vragen) + aiKlaarBlok();
 }
 function aiVragenBlok(lijst) {
@@ -752,6 +755,48 @@ function aiTerug(x) {
 }
 /** Meldingen van je AI('s) verwerken: status, deeltaken en toelichting bij de taak zetten, daarna de melding opruimen */
 let aiBezig = false;
+/** Een agent meldt dat hij niet verder kan (of weer wel) — staat bovenaan Vandaag, op al je apparaten */
+function aiWachtZet(t, m) {
+  const D = d(); D.aiWacht ||= {};
+  if (!m.wacht) { delete D.aiWacht[t.aid]; return; }
+  let w = {}; try { w = JSON.parse(m.wacht) || {}; } catch {}
+  D.aiWacht[t.aid] = { soort: w.soort || "anders", tekst: String(w.tekst || "").slice(0, 600), waar: String(w.waar || "").slice(0, 100), tot: w.tot || "",
+    t: m.tijd?.toDate?.()?.toISOString?.() || new Date().toISOString(), naam: t.naam, door: String(m.door || "").slice(0, 60), taak: m.taak };
+}
+/** Taken (of na toestemming deelprojecten) die een agent zelf aanmaakt in zijn project. Geeft een regel voor het logboek terug. */
+function aiNieuw(t, m) {
+  let l = []; try { l = JSON.parse(m.nieuw) || []; } catch { return ""; }
+  const p = project(m.taak) || project(taak(m.taak)?.project);
+  if (!p || !aiMag(t, p.id) || p.status === "klaar") return "";
+  const gemaakt = [];
+  for (const x of l.slice(0, 20)) {
+    const titel = String(x?.titel || "").trim().slice(0, 200); if (!titel) continue;
+    const log = [{ id: "n" + uid(), t: new Date().toISOString(), door: t.naam, tekst: "Aangemaakt door " + t.naam }];
+    if (x.soort === "deelproject" && isLang(p)) {
+      nieuwProject({ titel, omschrijving: String(x.omschrijving || "").slice(0, 4000), looptijd: "kort", ouder: p.id, overzicht: p.overzicht, urgent: false, belangrijk: true,
+        ai: { aan: true, agent: t.aid, status: "open", deeltaken: [], log, chat: [] } });
+      gemaakt.push("deelproject „" + titel + "”");
+    } else {
+      nieuweTaak({ titel, omschrijving: String(x.omschrijving || "").slice(0, 4000), project: p.id, overzicht: p.overzicht, urgent: !!p.urgent, belangrijk: p.belangrijk ?? true,
+        schatting: Math.max(0, Math.min(10000, +x.geschat_minuten || 0)), ...(p.ai?.aan ? { ai: { aan: false, status: "open", deeltaken: [], log, chat: [] } } : { ai: { aan: true, agent: t.aid, status: "open", deeltaken: [], log, chat: [] } }) });
+      gemaakt.push("„" + titel + "”");
+    }
+  }
+  if (gemaakt.length) toast(`🤖 ${t.naam} maakte ${gemaakt.length === 1 ? "een taak" : gemaakt.length + " taken"} aan in „${p.titel}”`);
+  return gemaakt.length ? "Aangemaakt: " + gemaakt.join(", ") : "";
+}
+/** Bovenaan Vandaag: agenten die niet verder kunnen (toestemming nodig in hun eigen omgeving, limiet bereikt) */
+function aiWachtBlok() {
+  const w = Object.entries(d().aiWacht || {}).filter(([, x]) => !(x.soort === "limiet" && x.tot && Date.parse(x.tot) < Date.now()));
+  if (!w.length) return "";
+  const tijd = (iso) => { const x = new Date(iso), nu = new Date(), dag = x.toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam" }) === nu.toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam" });
+    return (dag ? "" : x.toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam", weekday: "short", day: "numeric", month: "short" }) + " ") + x.toLocaleTimeString("nl-NL", { timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit" }); };
+  return `<div class="paneel aiwacht">${w.map(([aid, x]) => {
+    const naam = esc(agentNaam(aid) !== "AI" ? agentNaam(aid) : x.naam || "AI"), waar = x.waar ? esc(x.waar) : naam;
+    const kop = x.soort === "toestemming" ? `🔐 ${naam} wacht op jouw toestemming in <b>${waar}</b>` : x.soort === "limiet" ? `⏳ ${naam} kan even niet verder: limiet bereikt${x.tot ? ` — weer verder om <b>${esc(tijd(x.tot))}</b>` : ""}` : `⏸ ${naam} kan niet verder`;
+    return `<div class="aiwachtrij"><div><div>${kop}</div>${x.tekst ? `<div class="hint">${esc(x.tekst)}</div>` : ""}<div class="hint">sinds ${esc(tijd(x.t))}${x.taak && x.taak !== "algemeen" && (taak(x.taak) || project(x.taak)) ? ` · bij „${esc((taak(x.taak) || project(x.taak)).titel)}”` : ""}</div></div>
+      <button type="button" class="knop klein" data-aiwachtweg="${esc(aid)}" title="Melding weghalen (bijv. als je het geregeld hebt)">Gezien</button></div>`; }).join("")}</div>`;
+}
 async function aiVerwerk() {
   if (aiBezig || !ingelogd() || !cloudGeladen() || !alleAgenten().length) return;
   aiBezig = true;
@@ -761,9 +806,16 @@ async function aiVerwerk() {
       let lijst = [];
       try { lijst = await aiMeldingen(t.id); } catch { continue; }
       for (const m of lijst.slice(0, 200)) {
+        // wacht: de agent kan niet verder (toestemming, limiet) of weer wel; elke andere melding betekent: hij is weer bezig
+        if (typeof m.wacht === "string") { aiWachtZet(t, m); iets = true; }
+        else if (d().aiWacht?.[t.aid]) { delete d().aiWacht[t.aid]; iets = true; }
+        const nieuwTekst = typeof m.nieuw === "string" ? aiNieuw(t, m) : "";
+        if (nieuwTekst) iets = true;
         const x = taak(m.taak) || project(m.taak);
-        if (x && isAi(x) && aiMag(t, x.id) && x.status !== "klaar" && !(x.ai?.log || []).some(l => l.id === m.id)) {
+        const naAf = x && x.status === "klaar" && typeof m.bericht === "string" && m.bericht.trim();   // na goedkeuren: alleen het bericht, status blijft
+        if (x && isAi(x) && aiMag(t, x.id) && (x.status !== "klaar" || naAf) && !(x.ai?.log || []).some(l => l.id === m.id)) {
           const ai = { aan: !!x.ai?.aan, agent: x.ai?.agent || "", status: aiStatus(x), deeltaken: x.ai?.deeltaken || [], log: x.ai?.log || [], opmerking: x.ai?.opmerking || "" };
+          if (naAf) { m.status = null; delete m.deeltaken; }
           if (m.status && AISTATUS[m.status]) ai.status = m.status;
           else if (ai.status === "open" && (typeof m.deeltaken === "string" || (m.tekst && !m.vraag) || (m.bericht && !m.vraag))) ai.status = "bezig";   // meldt voortgang → opgepakt (ook als de AI vergat 'bezig' te zetten)
           if (typeof m.deeltaken === "string") { try { const dl = JSON.parse(m.deeltaken);
@@ -773,7 +825,7 @@ async function aiVerwerk() {
             toast(m.vraag ? `❓ ${t.naam} heeft een vraag over „${x.titel}”` : `💬 ${t.naam} over „${x.titel}”`);
           } else if (x.ai?.chat) ai.chat = x.ai.chat;
           const door = String(t.naam + (m.door && m.door !== t.naam ? ` (${m.door})` : "")).slice(0, 60);
-          const delen = [m.status ? "Status: " + AISTATUS[m.status] : "", m.bericht ? (m.vraag ? "Vraag gesteld (zie gesprek)" : "Bericht (zie gesprek)") : "", typeof m.deeltaken === "string" ? `Deeltaken bijgewerkt (${ai.deeltaken.filter(y => y.klaar).length}/${ai.deeltaken.length} klaar)` : "", m.tekst ? String(m.tekst) : ""].filter(Boolean);
+          const delen = [nieuwTekst, m.status ? "Status: " + AISTATUS[m.status] : "", m.bericht ? (m.vraag ? "Vraag gesteld (zie gesprek)" : "Bericht (zie gesprek)") : "", typeof m.deeltaken === "string" ? `Deeltaken bijgewerkt (${ai.deeltaken.filter(y => y.klaar).length}/${ai.deeltaken.length} klaar)` : "", m.tekst ? String(m.tekst) : ""].filter(Boolean);
           ai.log = [...ai.log, { id: m.id, t: m.tijd?.toDate?.()?.toISOString?.() || new Date().toISOString(), door, tekst: delen.join(" — ").slice(0, 4000) }].slice(-30);
           x.ai = ai; iets = true;
           if (m.status === "beoordelen") toast(`🤖 „${x.titel}” staat ter beoordeling`);
@@ -4468,6 +4520,8 @@ function kiesBestand(accept) {
 // ---------- event-delegatie in hoofdvenster ----------
 async function hoofdKlik(e) {
   if (e.target.closest(".bspagina")) return;            // boodschappen: eigen afhandeling (boodschappen.js)
+  const aw = e.target.closest("[data-aiwachtweg]");
+  if (aw) { delete d().aiWacht?.[aw.dataset.aiwachtweg]; bewaar(); return; }
   const gs = e.target.closest("[data-gesloten]");
   if (gs) { zetGeslotenTerug(+gs.dataset.gesloten); return; }
   const ti = e.target.closest("[data-taakin]");
