@@ -113,9 +113,10 @@ export async function syncTaken({ maakLijst } = {}) {
         for (const t of D.taken.filter(t => t.ext?.bron === k && ouders.has(t.ext.id))) maakProject(t);
 
         // bestaande: vergelijken (projecten eerst, zodat subtaken hun project kunnen vinden)
+        const zoekWeg = [];   // daar niet (meer) gevonden: NOOIT vanzelf hier weggooien — de eigenaar kiest (melding met details)
         for (const x of [...D.projecten.filter(p => p.ext?.bron === k), ...D.taken.filter(t => t.ext?.bron === k)]) {
           const e = daar.get(x.ext.id); daar.delete(x.ext.id);
-          if (!e) { if (x.status === "klaar") delete x.ext; else { delete x.ext; verwijder(x); } r.weg++; continue; }   // daar weggegooid
+          if (!e) { if (x.status === "klaar") delete x.ext; else zoekWeg.push(x); continue; }
           const h = hier(x, k, v.soort), sDaar = staat(e), sHier = staat(h);
           if (sDaar === sHier) { x.ext.h = sDaar; continue; }
           if (sDaar !== x.ext.h && sHier === x.ext.h) { neemOver(x, e, k); x.ext.h = staat(hier(x, k, v.soort)); r.bij++; }   // alleen daar gewijzigd
@@ -124,6 +125,11 @@ export async function syncTaken({ maakLijst } = {}) {
             if (v.soort === "google" && (h.parent || "") !== (e.parent || "")) await verplaatsTaak(v, lijstId, x.ext.id, h.parent || "");
             x.ext.h = sHier; r.naar++;
           }
+        }
+        if (zoekWeg.length) {
+          const tekst = `„${info.naam}”: ${zoekWeg.length} ${zoekWeg.length === 1 ? "taak of project staat" : "taken of projecten staan"} niet meer in ${v.soort === "google" ? "Google Taken" : "To Do"}; hier is niets weggegooid. Kies per taak wat ermee moet (Details).`;
+          r.fouten.push(tekst);
+          r.twijfel.push({ tekst, details: { k, naam: info.naam, soort: v.soort, weghier: [], wegdaar: zoekWeg.map(x => ({ id: x.id, titel: x.titel })).slice(0, 100) } });
         }
         // nieuw daar → hier (afgeronde taken van vroeger laten we liggen). Eerst het bovenste niveau, dan subtaken.
         const nieuwDaar = [...daar.values()].filter(e => !e.klaar && !bekend.has(e.id));

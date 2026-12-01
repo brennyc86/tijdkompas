@@ -2449,9 +2449,11 @@ function instOverig() {
   <div style="display:flex;gap:8px;flex-wrap:wrap">
     <button class="knop" data-actie="exportJson">⬇ Back-up downloaden</button>
     <button class="knop" data-actie="importJson">⬆ Back-up terugzetten</button>
+    <button class="knop prim" data-actie="herstelProjecten" title="Haalt verdwenen projecten terug en hangt losgeraakte taken weer aan hun project; wat er sindsdien bij kwam blijft staan">🛟 Projecten herstellen uit back-up</button>
     ${ingelogd() ? "" : `<button class="knop" data-actie="demo">Voorbeelddata laden</button>`}
     <button class="knop gevaar" data-actie="leeg">Alles wissen en opnieuw beginnen</button>
   </div>
+  ${herstelpuntenBlok()}
   <p class="hint">${ingelogd() ? `Je planning staat online in je account (${esc(cloud.gebruiker.email)}) en is op elk apparaat hetzelfde, ook offline bruikbaar.` : "Je planning staat nu alleen in deze browser. Log in om hem op al je apparaten te hebben en lijsten te delen."}</p>`;
 }
 
@@ -4826,6 +4828,54 @@ function download(naam, inhoud, type) {
   a.href = URL.createObjectURL(new Blob([inhoud], { type })); a.download = naam; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
+/**
+ * Samenvoegend herstel uit een back-up of herstelpunt: projecten (en deelprojecten) die er nu niet meer zijn komen terug,
+ * en taken die nu los staan maar toen bij een project hoorden, worden er weer aan gehangen. Niets wat er nu is wordt
+ * overschreven of weggegooid.
+ */
+function herstelProjecten(x, bron) {
+  const D = d(), nuP = new Set(D.projecten.map(p => p.id)), lijsten = new Set(D.overzichten.map(o => o.id));
+  const terug = (x.projecten || []).filter(p => p && p.id && !nuP.has(p.id) && lijsten.has(p.overzicht));
+  const pBestaat = (id) => nuP.has(id) || terug.some(p => p.id === id);
+  const taakLinks = (x.taken || []).filter(bt => bt.project && pBestaat(bt.project)).map(bt => [taak(bt.id), bt.project]).filter(([t]) => t && !t.project);
+  const ouderLinks = (x.projecten || []).filter(bp => bp.ouder && pBestaat(bp.ouder)).map(bp => [project(bp.id), bp.ouder]).filter(([p]) => p && !p.ouder);
+  if (!terug.length && !taakLinks.length && !ouderLinks.length) { toast("Niets te herstellen: alles uit " + bron + " is er nog"); return; }
+  const namen = terug.slice(0, 12).map(p => "• " + p.titel).join("\n") + (terug.length > 12 ? `\n… en nog ${terug.length - 12}` : "");
+  if (!confirm(`Uit ${bron}:\n\n${terug.length} ${terug.length === 1 ? "project komt" : "projecten komen"} terug${terug.length ? ":\n" + namen : ""}\n\n${taakLinks.length} losse ${taakLinks.length === 1 ? "taak wordt" : "taken worden"} weer aan hun project gehangen${ouderLinks.length ? `, ${ouderLinks.length} deelproject(en) weer onder hun project` : ""}.\n\nWat er nu staat, blijft staan. Doorgaan?`)) return;
+  for (const p of terug) { const kopie = structuredClone(p); delete kopie.ext; D.projecten.push(kopie); }   // ext niet: anders weer meteen "weg" bij de takenlijst
+  for (const [t, pid] of taakLinks) t.project = pid;
+  for (const [p, oid] of ouderLinks) p.ouder = oid;
+  bewaar(); render();
+  toast(`🛟 Hersteld: ${terug.length} projecten terug, ${taakLinks.length} taken weer bij hun project`);
+}
+// ---------- herstelpunten: elke paar uur een kopie van je gegevens op dit apparaat (IndexedDB, laatste 12) ----------
+const HP_DB = "tijdkompas_herstel";
+function hpOpen() {
+  return new Promise((ok, nee) => { const r = indexedDB.open(HP_DB, 1); r.onupgradeneeded = () => r.result.createObjectStore("punten", { keyPath: "t" }); r.onsuccess = () => ok(r.result); r.onerror = () => nee(r.error); });
+}
+async function herstelpunten() {
+  try { const db = await hpOpen(); return await new Promise(ok => { const q = db.transaction("punten").objectStore("punten").getAll(); q.onsuccess = () => ok((q.result || []).sort((a, b) => b.t - a.t)); q.onerror = () => ok([]); }); }
+  catch { return []; }
+}
+async function maakHerstelpunt() {
+  try {
+    if (d().demo || !(d().taken || []).length) return;
+    const l = await herstelpunten(); if (l[0] && Date.now() - l[0].t < 3 * 36e5) return;   // hooguit elke 3 uur
+    const db = await hpOpen(), st = db.transaction("punten", "readwrite").objectStore("punten");
+    st.put({ t: Date.now(), p: (d().projecten || []).length, n: (d().taken || []).length, data: structuredClone(d()) });
+    for (const oud of l.slice(11)) st.delete(oud.t);
+  } catch {}
+}
+setTimeout(maakHerstelpunt, 20e3); setInterval(maakHerstelpunt, 30 * 6e4);
+let hpLijst = null;
+function herstelpuntenBlok() {
+  if (!hpLijst) { herstelpunten().then(l => { hpLijst = l; if (l.length) render(); }); return ""; }
+  if (!hpLijst.length) return `<p class="hint">🛟 Herstelpunten: Tijdkompas bewaart voortaan elke paar uur een kopie op dit apparaat, zodat je verdwenen projecten kunt terughalen.</p>`;
+  return `<details class="herstelpunten"><summary>🛟 Herstelpunten op dit apparaat (${hpLijst.length})</summary>
+    <p class="hint">Een kopie van je gegevens van dat moment. <b>Projecten herstellen</b> haalt verdwenen projecten terug en hangt losgeraakte taken er weer aan; wat er nu staat blijft staan.</p>
+    ${hpLijst.map(h => `<div class="feedrij" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span>${esc(new Date(h.t).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))} · ${h.p} projecten, ${h.n} taken</span>
+      <button class="knop klein" data-actie="herstelpunt" data-w="${h.t}" data-soort="herstel">🛟 Projecten herstellen</button><button class="knop klein" data-actie="herstelpunt" data-w="${h.t}" data-soort="download">⬇ Downloaden</button></div>`).join("")}</details>`;
+}
 function kiesBestand(accept) {
   return new Promise(res => { const i = document.createElement("input"); i.type = "file"; i.accept = accept; i.multiple = true;
     i.onchange = async () => res(await Promise.all([...i.files].map(f => f.text().then(t => ({ naam: f.name, tekst: t }))))); i.click(); });
@@ -4981,6 +5031,16 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
     }
     else if (a === "wisBezet") { e.preventDefault(); d().bezet = d().bezet.filter(b => verbindingVanBron(b.bron)); bewaar(); }
     else if (a === "exportJson") download(`tijdkompas-backup-${vandaagStr()}.json`, JSON.stringify(d(), null, 1), "application/json");
+    else if (a === "herstelProjecten") {
+      const [b] = await kiesBestand(".json,application/json"); if (!b) return;
+      let x; try { x = JSON.parse(b.tekst); if (!Array.isArray(x.taken) || !Array.isArray(x.projecten)) throw 0; } catch { toast("Dit is geen geldige Tijdkompas-back-up"); return; }
+      herstelProjecten(x, b.naam || "de back-up");
+    }
+    else if (a === "herstelpunt") {
+      const p = (await herstelpunten()).find(h => String(h.t) === el.dataset.w); if (!p) return;
+      if (el.dataset.soort === "download") download(`tijdkompas-herstelpunt-${new Date(p.t).toISOString().slice(0, 16).replace(":", "")}.json`, JSON.stringify(p.data, null, 1), "application/json");
+      else herstelProjecten(p.data, "het herstelpunt van " + new Date(p.t).toLocaleString("nl-NL"));
+    }
     else if (a === "importJson") {
       const [b] = await kiesBestand(".json,application/json"); if (!b) return;
       try { const x = JSON.parse(b.tekst); if (!Array.isArray(x.taken)) throw 0; if (confirm("Huidige gegevens vervangen door deze back-up?")) { opslag.vervang(x); toast("Back-up teruggezet"); } }

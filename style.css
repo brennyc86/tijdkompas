@@ -1008,3 +1008,4 @@ dialog.mdlg{width:min(520px,calc(100vw - 16px));padding:14px;overflow:auto}
 .melddetails{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--rand);padding-top:8px}
 .meldtaak{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 0;border-bottom:1px dashed var(--rand)}
 .meldtaak>span:first-child{overflow-wrap:anywhere}
+.herstelpunten summary{cursor:pointer;font-weight:600;margin:8px 0}
