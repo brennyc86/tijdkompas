@@ -298,7 +298,8 @@ function aiTag(it) {
   if (!isAi(it) || it.status === "klaar") return "";
   const st = aiStatus(it), n = (it.ai?.deeltaken || []).length, k = (it.ai?.deeltaken || []).filter(x => x.klaar).length;
   const naam = esc(agentNaam(aiAgent(it)));
-  if (aiVraagOpen(it)) return `<span class="tag aitag ai-beoordelen" title="${naam} heeft een vraag — open de taak om te antwoorden">🤖 ${naam} · ❓ vraag</span>`;
+  if (aiVraagOpen(it)) return `<span class="tag aitag actie" title="${naam} wacht op je antwoord — open de taak om te antwoorden">❓ Vraag van ${naam}</span>`;
+  if (st === "beoordelen") return `<span class="tag aitag actie" title="${naam} is klaar — open de taak om goed te keuren of terug te sturen">👀 ${naam} is klaar · beoordelen</span>`;
   return `<span class="tag aitag ai-${st}" title="${it.ai?.aan ? "Gegeven aan agent " + naam : "Hoort bij AI-project „" + esc(aiProject(it)?.titel || "") + "”"}: ${AISTATUS[st]}">🤖 ${naam}${st === "beoordelen" ? " · ter beoordeling" : st === "bezig" ? " · bezig" : ""}${n ? ` · ${k}/${n}` : ""}</span>`;
 }
 function linkjes(it) {
@@ -358,7 +359,7 @@ const planKlasse = (t) => t.status === "klaar" ? "" : " pl-" + planStatus(t).soo
 function itemRij(t, { toonProject = true, toonOv = true } = {}) {
   const p = t.project ? project(t.project) : null;
   const ov = overzicht(t.overzicht);
-  return `<div class="item ${t.status === "klaar" ? "klaar" : ""} ${t.status !== "klaar" && wachtNogOp(t).length ? "geblokt" : ""}${planKlasse(t)}" data-id="${t.id}" data-type="taak" style="--ok:${ovKleur(t.overzicht)}">
+  return `<div class="item ${t.status === "klaar" ? "klaar" : ""} ${t.status !== "klaar" && wachtNogOp(t).length ? "geblokt" : ""}${planKlasse(t)}${actieKlasse(t)}" data-id="${t.id}" data-type="taak" style="--ok:${ovKleur(t.overzicht)}">
     <button class="vink" type="button" aria-label="${t.status === "klaar" ? "Heropenen" : "Afronden"}">${t.status === "klaar" ? "✓" : ""}</button>
     <div class="ibody"><div class="ititel">${esc(t.titel)}</div>
       <div class="imeta">${planTag(t)}${qTag(t)}${toonProject && p ? `<span class="tag proj">${pIcoon(p)} ${esc(p.titel)}</span>` : ""}${datumTags(t)}
@@ -756,12 +757,30 @@ function aiEditorBlok(c, item, nieuw) {
       : `<span class="hint">Maak eerst een agent aan in <a href="#instellingen" data-tab="koppelingen">Instellingen → Agenda's &amp; accounts → AI-agenten</a> (bijv. Claude, ChatGPT).</span>`}
     ${aan ? `<span class="hint">${c.type === "project" ? `${esc(agentNaam(huidig))} werkt aan dit project en al zijn taken en mag zelf deeltaken maken. Jij vinkt alleen af wat je gaf.` : `${esc(agentNaam(huidig))} werkt hieraan en mag zelf deeltaken maken. Jij vinkt af na beoordeling.`} Wordt niet in jouw agenda ingepland.${o?.opslag ? " ⚠️ Deze lijst staat in je eigen Drive/OneDrive: die gaat nooit naar buiten, dus de agent ziet hem niet." : ""}</span>` : ""}
     ${aan && !nieuw ? omschrijvingVeld(c, agentNaam(huidig)) + aiGesprek(c) + aiVoortgang(c) : ""}
-    ${aan && !nieuw && aiStatus(c) === "beoordelen" && item?.status !== "klaar" ? `<div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="knop klein prim" data-aigoed="${c.id}" data-aitype="${c.type}">✓ Goedkeuren en afvinken</button>
-      <button type="button" class="knop klein" data-aiterug="${c.id}" data-aitype="${c.type}">↩ Terug naar ${esc(agentNaam(huidig))}</button></div>` : ""}
   </div>`;
 }
 /** Staat er een vraag van de agent open (laatste bericht is een vraag van hem)? */
 const aiVraagOpen = (x) => { const l = (x?.ai?.chat || []).at(-1); return !!(l && l.van === "ai" && l.vraag); };
+/** Moet jij iets doen voor deze AI-taak/project? "vraag" (de agent wacht op je antwoord), "beoordelen" (de agent is klaar) of "" */
+const aiActie = (x) => !x || x.status === "klaar" || !isAi(x) ? "" : aiVraagOpen(x) ? "vraag" : aiStatus(x) === "beoordelen" ? "beoordelen" : "";
+/** Taken in een project (en zijn deelprojecten) waar een agent op jou wacht */
+const aiActiesIn = (p) => [p, ...deelprojecten(p.id)].flatMap(x => [...(x === p ? [] : [x]), ...takenVan(x.id)]).filter(aiActie);
+const actieKlasse = (x) => aiActie(x) ? " actie" : "";
+/** Bovenaan in de taak: de open vraag (met antwoordvak) of de beoordeling, zodat je niet hoeft te zoeken */
+function aiActieBlok(c) {
+  const a = aiActie(c); if (!a) return "";
+  const naam = esc(agentNaam(aiAgent(c)));
+  if (a === "vraag") { const v = c.ai.chat.at(-1);
+    return `<div class="paneel aiactie"><b>❓ ${esc(v.naam || agentNaam(aiAgent(c)))} heeft een vraag</b> <small class="hint">${esc(v.t ? fmtDatum(dagStr(new Date(v.t))) + " " + fmtTijd(v.t) : "")}</small>
+      <div class="aitekst">${esc(v.tekst)}</div>
+      <div class="aiinvoer"><textarea data-aichattekst rows="3" placeholder="Je antwoord aan ${naam}…"></textarea><button type="button" class="knop klein prim" data-aichatstuur="${c.id}" data-aitype="${c.type}">Antwoorden</button></div>
+      <a href="#" class="hint" data-naargesprek>Hele gesprek bekijken ↓</a></div>`; }
+  const laatste = (c.ai?.log || []).at(-1);
+  return `<div class="paneel aiactie"><b>👀 ${naam} is klaar — ter beoordeling</b>
+    ${laatste ? `<div class="aitekst">${esc(laatste.tekst)}</div>` : ""}
+    <div class="aiknoppen"><button type="button" class="knop klein prim" data-aigoed="${c.id}" data-aitype="${c.type}">✓ Goedkeuren en afvinken</button>
+      <button type="button" class="knop klein" data-aiterug="${c.id}" data-aitype="${c.type}">↩ Terug naar ${naam}</button></div></div>`;
+}
 function aiGesprek(c) {
   const chat = c.ai?.chat || [], naam = agentNaam(aiAgent(c));
   const tijd = (t) => t ? new Date(t).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
@@ -804,10 +823,10 @@ function koersVandaag() {
 }
 
 function projectRij(p) {
-  const v = projectVoortgang(p);
-  return `<div class="item" data-id="${p.id}" data-type="project" style="--ok:${ovKleur(p.overzicht)}">
+  const v = projectVoortgang(p), wacht = p.status === "klaar" ? [] : aiActiesIn(p);
+  return `<div class="item${actieKlasse(p) || (wacht.length ? " actie" : "")}" data-id="${p.id}" data-type="project" style="--ok:${ovKleur(p.overzicht)}">
     <span class="picoon" style="color:var(--ok);font-size:18px">${pIcoon(p)}</span>
-    <div class="ibody"><div class="ititel">${esc(p.titel)}</div><div class="imeta">${qTag(p)}${datumTags(p)}<span>${v.klaar}/${v.totaal} taken</span></div></div>
+    <div class="ibody"><div class="ititel">${esc(p.titel)}</div><div class="imeta">${qTag(p)}${aiWachtTag(wacht)}${datumTags(p)}<span>${v.klaar}/${v.totaal} taken</span></div></div>
     ${linkjes(p)}${p.schatting ? `<span class="duur">${fmtDuur(p.schatting)}</span>` : ""}</div>`;
 }
 
@@ -948,16 +967,16 @@ function projecten() {
 }
 function kortKaart(p) {
   const v = projectVoortgang(p), ov = overzicht(p.overzicht);
-  const open = takenVan(p.id).filter(t => t.status !== "klaar").sort((a, b) => prioriteit(b) - prioriteit(a));
-  const schat = p.schatting || v.schatTaken;
-  return `<article class="pkaart" data-id="${p.id}" data-type="project" style="--ok:${ovKleur(p.overzicht)}">
-      <div class="imeta">${qTag(p)}${datumTags(p)}<span>${ov ? esc(ov.icoon) + " " + esc(ov.naam) : ""}</span>${andereLeden(ov).length ? `<span title="Gedeelde lijst">👥 ${andereLeden(ov).length + 1}</span>` : ""}</div>
+  const open = takenVan(p.id).filter(t => t.status !== "klaar").sort((a, b) => !!aiActie(b) - !!aiActie(a) || prioriteit(b) - prioriteit(a));
+  const schat = p.schatting || v.schatTaken, wacht = p.status === "klaar" ? [] : aiActiesIn(p);
+  return `<article class="pkaart${actieKlasse(p) || (wacht.length ? " actie" : "")}" data-id="${p.id}" data-type="project" style="--ok:${ovKleur(p.overzicht)}">
+      <div class="imeta">${qTag(p)}${aiWachtTag(wacht)}${datumTags(p)}<span>${ov ? esc(ov.icoon) + " " + esc(ov.naam) : ""}</span>${andereLeden(ov).length ? `<span title="Gedeelde lijst">👥 ${andereLeden(ov).length + 1}</span>` : ""}</div>
       <h2>${projectIcoon(p) ? `<span class="picoon">${esc(projectIcoon(p))}</span> ` : ""}${esc(p.titel)}</h2>
       ${p.doel ? `<div class="pdoel">🏁 ${esc(p.doel)}</div>` : ""}
       <div class="balk"><i style="width:${v.pct}%"></i></div>
       <div class="cijfers"><span>${v.klaar}/${v.totaal} taken klaar</span><span title="Bestede tijd / geschatte tijd">${fmtDuur(v.werkelijk) || "0"} / ${fmtDuur(schat) || "?"}</span></div>
       ${p.schatting && v.schatTaken && Math.abs(p.schatting - v.schatTaken) > 30 ? `<div class="vergelijk">Projectschatting ${fmtDuur(p.schatting)} · som van taken ${fmtDuur(v.schatTaken)}</div>` : ""}
-      ${open.length ? `<div class="lijst subtaken">${open.slice(0, 3).map(t => `<div class="imeta">○ ${esc(t.titel)} ${t.schatting ? "· " + fmtDuur(t.schatting) : ""}</div>`).join("")}${open.length > 3 ? `<div class="imeta">+ ${open.length - 3} meer</div>` : ""}</div>` : ""}
+      ${open.length ? `<div class="lijst subtaken">${open.slice(0, 3).map(t => `<div class="imeta">${{ vraag: "❓", beoordelen: "👀" }[aiActie(t)] || "○"} ${esc(t.titel)} ${t.schatting ? "· " + fmtDuur(t.schatting) : ""}</div>`).join("")}${open.length > 3 ? `<div class="imeta">+ ${open.length - 3} meer</div>` : ""}</div>` : ""}
       ${linkjes(p)}
     </article>`;
 }
@@ -966,8 +985,9 @@ function langKaart(p) {
   const deel = deelprojecten(p.id), open = deel.filter(x => x.status !== "klaar").sort((a, b) => (doelDatum(a) || "9999").localeCompare(doelDatum(b) || "9999") || prioriteit(b) - prioriteit(a));
   const gehaald = deel.filter(x => x.status === "klaar").sort((a, b) => (b.klaarOp || "").localeCompare(a.klaarOp || ""));
   const los = takenVan(p.id).filter(t => t.status !== "klaar");
-  return `<article class="pkaart lang" data-id="${p.id}" data-type="project" style="--ok:${ovKleur(p.overzicht)}">
-      <div class="imeta"><span class="tag">♾️ doorlopend</span><span>${ov ? esc(ov.icoon) + " " + esc(ov.naam) : ""}</span>${andereLeden(ov).length ? `<span title="Gedeelde lijst">👥 ${andereLeden(ov).length + 1}</span>` : ""}</div>
+  const wacht = aiActiesIn(p);
+  return `<article class="pkaart lang${actieKlasse(p) || (wacht.length ? " actie" : "")}" data-id="${p.id}" data-type="project" style="--ok:${ovKleur(p.overzicht)}">
+      <div class="imeta"><span class="tag">♾️ doorlopend</span>${aiActie(p) ? aiTag(p) : ""}${aiWachtTag(wacht)}<span>${ov ? esc(ov.icoon) + " " + esc(ov.naam) : ""}</span>${andereLeden(ov).length ? `<span title="Gedeelde lijst">👥 ${andereLeden(ov).length + 1}</span>` : ""}</div>
       <h2>${projectIcoon(p) ? `<span class="picoon">${esc(projectIcoon(p))}</span> ` : ""}${esc(p.titel)}</h2>
       <div class="pdoel">${p.doel ? `🧭 ${esc(p.doel)}` : `<span class="hint">🧭 Stip op de horizon nog niet geformuleerd</span>`}</div>
       ${open.length ? `<div class="tussendoelen">${open.map((x, i) => { const w = projectVoortgang(x), dl = doelDatum(x);
@@ -2416,7 +2436,8 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
       <button type="button" class="sluit" data-sluit aria-label="Sluiten">×</button></div>
     <div class="dlijf">
       ${isProj ? `<div class="titelrij"><button type="button" class="emojiknop" data-emoji="project" data-pemoji title="Icoon van het project (komt ook in je agenda)" aria-label="Icoon kiezen">${pIcoon(c)}</button>` : ""}
-      <input class="grootTitel" type="text" name="titel" value="${esc(c.titel)}" placeholder="${isProj ? "Naam van het project" : "Wat moet er gebeuren?"}" required autofocus>
+      <input class="grootTitel" type="text" name="titel" value="${esc(c.titel)}" placeholder="${isProj ? "Naam van het project" : "Wat moet er gebeuren?"}" required ${!nieuw && aiActie(c) ? "" : "autofocus"}>
+      ${nieuw ? "" : aiActieBlok(c)}
       ${isProj ? `${c.icoon ? `<button type="button" class="x" data-pemojiweg title="Terug naar de ruit">✕</button>` : ""}</div>
       <label class="veld">Korte naam voor in de agenda <small class="hint">(mag leeg; dan de hele naam)</small><input type="text" name="kort" value="${esc(c.kort || "")}" maxlength="40" placeholder="bv. Camper"></label>
       ${looptijdBlok(c, item)}` : ""}
@@ -2455,7 +2476,7 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
 
       ${isProj ? (nieuw ? `<label class="veld">Opdelen in taken — één per regel, optioneel met ~duur<textarea name="opdeling" placeholder="Slides opzetten ~2u&#10;Testopstelling controleren ~1u30&#10;Generale repetitie ~1u"></textarea></label>`
         : `<div><div class="veld" style="font-size:13px;color:var(--meta);margin-bottom:6px">${c.looptijd === "lang" ? "Losse taken in dit project <small class=\"hint\">(doorlopend werk; wat bij een tussendoel hoort, zet je in dat deelproject)</small>" : "Taken in dit project"}</div>
-          <div class="lijst subtaken">${takenVan(item.id).sort((a, b) => (a.status === "klaar") - (b.status === "klaar") || prioriteit(b) - prioriteit(a)).map(t => `<div class="item ${t.status === "klaar" ? "klaar" : ""}" data-sub="${t.id}" style="--ok:${ovKleur(t.overzicht)}">
+          <div class="lijst subtaken">${takenVan(item.id).sort((a, b) => (a.status === "klaar") - (b.status === "klaar") || prioriteit(b) - prioriteit(a)).map(t => `<div class="item ${t.status === "klaar" ? "klaar" : ""}${actieKlasse(t)}" data-sub="${t.id}" style="--ok:${ovKleur(t.overzicht)}">
             <button class="vink" type="button" data-subvink="${t.id}">${t.status === "klaar" ? "✓" : ""}</button><div class="ibody"><div class="ititel">${esc(t.titel)}</div><div class="imeta">${qTag(t)}${datumTags(t)}</div></div>${duurTekst(t)}
             ${t.status === "klaar" ? "" : `<button type="button" class="x" data-subplan="${t.id}" title="Inplannen">📅</button>`}
             <button type="button" class="x" data-loskoppel="${t.id}" title="Uit project halen (taak blijft bestaan)">⤴</button></div>`).join("")}
@@ -2548,6 +2569,7 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
       naSluiten(dlg, () => openEditor(t, {}, { terug: () => { const p = project(pid); if (!p) return; openEditor(p); const l = $(".dlijf", dlg); if (l) l.scrollTop = y; } }));
       return;
     }
+    if (e.target.closest("[data-naargesprek]")) { e.preventDefault(); $(".aigesprek", dlg)?.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
     const b = e.target.closest("button,[data-q]"); if (!b) return;
     if (b.dataset.pemoji !== undefined) { lees(); kiesEmoji(b, { naam: c.titel, soort: "project", huidig: c.icoon || "" }, (v) => { c.icoon = v; teken(); }); return; }
     if (b.dataset.pemojiweg !== undefined) { lees(); c.icoon = ""; teken(); return; }
@@ -2584,7 +2606,7 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
       teken(); return;
     }
     if (b.dataset.aichatstuur) {
-      const veld = $("[data-aichattekst]", dlg), x = aiItem(b.dataset.aichatstuur, b.dataset.aitype);
+      const veld = b.closest(".aiinvoer")?.querySelector("[data-aichattekst]") || $("[data-aichattekst]", dlg), x = aiItem(b.dataset.aichatstuur, b.dataset.aitype);
       if (!aiStuur(x, veld?.value)) { veld?.focus(); return; }
       lees(); c.ai = { ...(c.ai || {}), chat: x.ai.chat }; teken();
       const l = $("[data-aichatlijst]", dlg); if (l) l.scrollTop = l.scrollHeight;
@@ -2886,8 +2908,15 @@ function maakRelevant(van, tot) {
 
 // ---------- zelf inplannen: voorstellen op basis van je beschikbaarheid ----------
 function projectRijPlan(p) {
-  return `<div class="item${planKlasse(p)}" data-id="${p.id}" data-type="project" style="--ok:${ovKleur(p.overzicht)}"><span class="picoon" style="color:var(--ok)">${pIcoon(p)}</span>
-    <div class="ibody"><div class="ititel">${esc(p.titel)}</div><div class="imeta">${planTag(p)}${qTag(p)}${datumTags(p)}</div></div>${duurTekst(p)}</div>`;
+  const wacht = p.status === "klaar" ? [] : aiActiesIn(p);
+  return `<div class="item${planKlasse(p)}${actieKlasse(p) || (wacht.length ? " actie" : "")}" data-id="${p.id}" data-type="project" style="--ok:${ovKleur(p.overzicht)}"><span class="picoon" style="color:var(--ok)">${pIcoon(p)}</span>
+    <div class="ibody"><div class="ititel">${esc(p.titel)}</div><div class="imeta">${planTag(p)}${qTag(p)}${aiWachtTag(wacht)}${datumTags(p)}</div></div>${duurTekst(p)}</div>`;
+}
+/** Bij een project: hoeveel taken erin op jou wachten (vraag of beoordelen) */
+function aiWachtTag(l) {
+  if (!l.length) return "";
+  const v = l.filter(x => aiActie(x) === "vraag").length, b = l.length - v;
+  return `<span class="tag aitag actie" title="${l.map(x => "„" + esc(x.titel) + "”").join(", ")}">${[v ? `❓ ${v} ${v === 1 ? "vraag" : "vragen"}` : "", b ? `👀 ${b} te beoordelen` : ""].filter(Boolean).join(" · ")}</span>`;
 }
 const dagKort = (x) => fmtDatum(dagStr(x));
 function planTaak(it) {

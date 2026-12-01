@@ -861,6 +861,13 @@ a.koersitem{text-decoration:none;color:inherit}
 /* ---------- AI-taken ---------- */
 .tag.aitag{border-color:var(--accent);color:var(--accent)}
 .tag.aitag.ai-beoordelen{border-color:var(--q-delegeren);color:var(--q-delegeren);font-weight:600}
+/* AI-agent wacht op jou (vraag of beoordelen): opvallende label, rij en blok bovenaan de taak */
+.tag.aitag.actie{background:var(--q-delegeren);border-color:var(--q-delegeren);color:#1b1405;font-weight:700}
+.pkaart.actie{border-color:var(--q-delegeren);box-shadow:0 0 0 1px var(--q-delegeren)}
+.item.actie{border-color:var(--q-delegeren);box-shadow:0 0 0 1px var(--q-delegeren);background:color-mix(in srgb,var(--q-delegeren) 8%,var(--kaart))}
+.paneel.aiactie{border:1px solid var(--q-delegeren);background:color-mix(in srgb,var(--q-delegeren) 10%,var(--kaart));display:flex;flex-direction:column;gap:8px}
+.paneel.aiactie .aitekst{white-space:pre-wrap}
+.paneel.aiactie .aiknoppen{display:flex;gap:8px;flex-wrap:wrap}
 .aibeoordeel{border-left:3px solid var(--q-delegeren)}
 .airij{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--rand)}
 .airij .ibody{flex:1;min-width:0}
