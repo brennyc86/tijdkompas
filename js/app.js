@@ -676,6 +676,7 @@ function vandaag() {
         <div class="stat"><b>${open.filter(t => kwadrant(t) === "doen").length}</b><span>urgent &amp; belangrijk</span></div>
         <div class="stat" title="Werkelijke tijd gedeeld door geschatte tijd (afgeronde taken)"><b>${kal.n >= 3 ? "×" + kal.factor.toFixed(2) : "–"}</b><span>schatfactor${kal.n < 3 ? " (na 3 taken)" : ""}</span></div>
       </div>
+      ${aiWerkBlok()}
       ${opMij.length ? `<h3>⏳ Anderen wachten op jou</h3><div class="lijst">${opMij.map(t => itemRij(t)).join("")}</div>` : ""}
       ${koersVandaag()}
       ${binnenWeek.length ? `<h3>Deadlines komende 7 dagen</h3>
@@ -685,6 +686,18 @@ function vandaag() {
 }
 
 // ===== AI-taken =====
+/** Op Vandaag: waar je agenten nu aan werken en wat klaarstaat om opgepakt te worden. Wat nog op een andere taak wacht,
+ *  komt pas als die af is; vragen en "ter beoordeling" staan al bovenaan (aiBeoordelenBlok). */
+function aiWerkBlok() {
+  const alle = [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && isAi(x) && zichtbaar(x) && !aiActie(x)
+    && !(x.type === "taak" && wachtNogOp(x).length));
+  const bezig = alle.filter(x => aiStatus(x) === "bezig"), klaar = alle.filter(x => aiStatus(x) !== "bezig");
+  if (!alle.length) return "";
+  const rij = (x) => x.type === "taak" ? itemRij(x) : projectRij(x);
+  return `<h3>🤖 Je AI-agenten</h3>
+    ${bezig.length ? `<div class="hint" style="margin:-2px 0 6px">Mee bezig</div><div class="lijst">${bezig.map(rij).join("")}</div>` : ""}
+    ${klaar.length ? `<div class="hint" style="margin:${bezig.length ? 10 : -2}px 0 6px">Klaar om opgepakt te worden</div><div class="lijst">${klaar.map(rij).join("")}</div>` : ""}`;
+}
 function aiBeoordelenBlok() {
   const vragen = [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && isAi(x) && aiVraagOpen(x) && zichtbaar(x));
   return aiVragenBlok(vragen) + aiKlaarBlok();
