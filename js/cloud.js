@@ -211,6 +211,19 @@ function stop() {
 }
 
 // JSON met gesorteerde sleutels, zodat Firestore-volgorde geen schijnverschillen geeft
+const ITEMPAD = /^lijsten\/[^/]+\/items\/[^/]+$/;
+/** Welke velden verschillen van wat we het laatst van de server kenden: { veld: nieuwe waarde | verwijderen } — null als niets */
+function gewijzigdeVelden(oudJson, obj) {
+  let oud; try { oud = JSON.parse(oudJson); } catch { return null; }
+  if (!oud || typeof oud !== "object") return null;
+  const uit = {};
+  for (const k of new Set([...Object.keys(oud), ...Object.keys(obj)])) {
+    const nu = obj[k] === undefined ? undefined : obj[k];
+    if (nu === undefined) { if (k in oud) uit[k] = F.deleteField(); continue; }
+    if (!(k in oud) || stabiel(nu) !== stabiel(oud[k])) uit[k] = nu;
+  }
+  return Object.keys(uit).length ? uit : null;
+}
 function stabiel(x) {
   if (Array.isArray(x)) return "[" + x.map(stabiel).join(",") + "]";
   if (x && typeof x === "object") return "{" + Object.keys(x).filter(k => x[k] !== undefined).sort().map(k => JSON.stringify(k) + ":" + stabiel(x[k])).join(",") + "}";
@@ -892,7 +905,14 @@ function schrijf(gewenst, oud, opruimen = false) {
   const ik = sessie.ik, ops = [], metInhoud = [];
   for (const [pad, obj] of gewenst) {
     const s = stabiel(obj);
-    if (oud.get(pad) !== s) { ops.push(["set", pad, obj]); if (oud === bekend) bekend.set(pad, s); }
+    if (oud.get(pad) !== s) {
+      // Een taak/project dat al bestond: alleen de velden die híer veranderden. Zo kan een apparaat of tabblad dat nog een
+      // oude stand had (bijv. net wakker, of de synchronisatie liep achter) bij een kleine wijziging — zoals de planning —
+      // niet ongemerkt een afgevinkte taak weer op "open" zetten.
+      const velden = oud === bekend && oud.has(pad) && ITEMPAD.test(pad) ? gewijzigdeVelden(oud.get(pad), obj) : null;
+      ops.push(velden ? ["velden", pad, velden] : ["set", pad, obj]);
+      if (oud === bekend) bekend.set(pad, s);
+    }
     inGeheugen.add(pad);
   }
   if (opruimen) for (const pad of [...bekend.keys()]) {
@@ -918,6 +938,7 @@ function schrijf(gewenst, oud, opruimen = false) {
     const ref = F.doc(db, pad);
     if (soort === "set" && pad.startsWith("gebruikers/")) b.set(ref, obj, { mergeFields: Object.keys(obj).filter(k => !BESCHERMD.includes(k)) });
     else if (soort === "set") b.set(ref, obj);
+    else if (soort === "velden") b.update(ref, obj);
     else if (soort === "del") b.delete(ref);
     else b.update(ref, { leden: F.arrayRemove(...familie()), ...Object.fromEntries(familie().map(u => [`ledenInfo.${u}`, F.deleteField()])) });
   };
@@ -931,7 +952,10 @@ function schrijf(gewenst, oud, opruimen = false) {
       if (deel.length === 1) { geweigerd.push([deel[0], e]); return; }
       for (const o of deel) {
         const los = F.writeBatch(db); zet(los, o);
-        try { await los.commit(); } catch (e2) { geweigerd.push([o, e2]); }
+        try { await los.commit(); } catch (e2) {
+          if (o[0] === "velden" && /not-found|no document/i.test(String(e2?.code || e2?.message))) continue;   // elders weggegooid: niet terughalen (de synchronisatie haalt hem hier ook weg)
+          geweigerd.push([o, e2]);
+        }
       }
     }));
   }

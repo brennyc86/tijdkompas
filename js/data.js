@@ -240,9 +240,16 @@ export function nieuwProject(v = {}) {
   const p = { ...basis(), overzicht: data.overzichten[0]?.id, ...v, type: "project" };
   data.projecten.push(p); bewaar(); return p;
 }
-export function werkBij(item, v) { Object.assign(item, v); bewaar(); }
+/** Het actuele object met dit id. Na een synchronisatie (vervang) zijn alle taken nieuwe objecten; een venster dat al open
+ *  stond, houdt dan nog de oude kopie vast. Wat je daarin afvinkt of wijzigt, moet op de echte taak terechtkomen. */
+export function actueel(item) {
+  if (!item?.id) return item;
+  return data.taken.find(x => x.id === item.id) || data.projecten.find(x => x.id === item.id) || item;
+}
+export function werkBij(item, v) { const x = actueel(item); Object.assign(x, v); if (x !== item) Object.assign(item, v); bewaar(); }
 
 export function verwijder(item) {
+  item = actueel(item);
   data.koers.forEach(a => { a.taken = a.taken.filter(x => x !== item.id); });
   data.taken.forEach(t => { if (t.wachtOp?.includes(item.id)) t.wachtOp = t.wachtOp.filter(x => x !== item.id); });
   if (item.type === "project") {
@@ -264,13 +271,15 @@ export function koppel(t, pid) {
 }
 
 export function rondAf(item, minuten, op = new Date()) {
+  const kopie = item; item = actueel(item);
+  if (kopie !== item) Object.assign(kopie, { status: "klaar" });        // ook het venster dat hem nog vasthoudt
   item.status = "klaar"; item.klaarOp = new Date(op).toISOString(); item.klaarDoor = mijnId();
   if (minuten != null) item.werkelijk = minuten;
   delete item.gepland;
   data.planning = data.planning.filter(b => !(b.item === item.id && new Date(b.start) > new Date()));
   bewaar();
 }
-export function heropen(item) { item.status = "open"; delete item.klaarOp; delete item.klaarDoor; bewaar(); }
+export function heropen(item) { const kopie = item; item = actueel(item); if (kopie !== item) kopie.status = "open"; item.status = "open"; delete item.klaarOp; delete item.klaarDoor; bewaar(); }
 
 // ---------- mappen ----------
 export const map = id => data.mappen.find(m => m.id === id);
