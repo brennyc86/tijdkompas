@@ -4939,7 +4939,8 @@ function herstelpuntenBlok() {
   return `<details class="herstelpunten"><summary>🛟 Herstelpunten op dit apparaat (${hpLijst.length})</summary>
     <p class="hint">Een kopie van je gegevens van dat moment. <b>Projecten herstellen</b> haalt verdwenen projecten terug en hangt losgeraakte taken er weer aan; wat er nu staat blijft staan.</p>
     ${hpLijst.map(h => `<div class="feedrij" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span>${esc(new Date(h.t).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))} · ${h.p} projecten, ${h.n} taken${h.reden ? ` · <i>${esc(h.reden)}</i>` : ""}</span>
-      <button class="knop klein" data-actie="herstelpunt" data-w="${h.t}" data-soort="herstel">🛟 Projecten herstellen</button><button class="knop klein" data-actie="herstelpunt" data-w="${h.t}" data-soort="download">⬇ Downloaden</button></div>`).join("")}</details>`;
+      <button class="knop klein prim" data-actie="herstelpunt" data-w="${h.t}" data-soort="alles" title="Alles terugzetten zoals het op dat moment was (wat er daarna bij kwam, verdwijnt)">⏪ Alles terugzetten</button>
+      <button class="knop klein" data-actie="herstelpunt" data-w="${h.t}" data-soort="herstel">🛟 Alleen projecten herstellen</button><button class="knop klein" data-actie="herstelpunt" data-w="${h.t}" data-soort="download">⬇ Downloaden</button></div>`).join("")}</details>`;
 }
 function kiesBestand(accept) {
   return new Promise(res => { const i = document.createElement("input"); i.type = "file"; i.accept = accept; i.multiple = true;
@@ -5105,6 +5106,13 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
     else if (a === "herstelpunt") {
       const p = (await herstelpunten()).find(h => String(h.t) === el.dataset.w); if (!p) return;
       if (el.dataset.soort === "download") download(`tijdkompas-herstelpunt-${new Date(p.t).toISOString().slice(0, 16).replace(":", "")}.json`, JSON.stringify(p.data, null, 1), "application/json");
+      else if (el.dataset.soort === "alles") {
+        const wanneer = new Date(p.t).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+        if (!confirm(`Alles terugzetten naar ${wanneer}?\n\nDan heb je weer ${p.p} projecten en ${p.n} taken, zoals op dat moment. Wat er daarna bij kwam (ook dubbel binnengehaalde taken) verdwijnt.\n\nVoor de zekerheid wordt eerst een herstelpunt van de huidige stand gemaakt.`)) return;
+        doeTakenSync.bezig = true;
+        try { await maakHerstelpunt("vóór terugzetten naar " + wanneer); opslag.vervang(structuredClone(p.data)); toast(`⏪ Teruggezet naar ${wanneer}: ${p.p} projecten, ${p.n} taken`); render(); }
+        finally { setTimeout(() => { doeTakenSync.bezig = false; }, 60e3); }   // de takenlijst-koppeling pas na een minuut weer laten afstemmen
+      }
       else herstelProjecten(p.data, "het herstelpunt van " + new Date(p.t).toLocaleString("nl-NL"));
     }
     else if (a === "importJson") {
