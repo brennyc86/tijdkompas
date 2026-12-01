@@ -145,7 +145,7 @@ export function herkenLocatie(tekst) {
 }
 
 // [a,b]-intervallen min andere intervallen
-function aftrekken(vensters, weg) {
+export function aftrekken(vensters, weg) {
   let uit = vensters.map(([a, b]) => [a, b]);
   for (const [x, y] of weg) {
     const nieuw = [];

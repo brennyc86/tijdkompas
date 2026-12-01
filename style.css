@@ -300,6 +300,13 @@ details.meer summary::-webkit-details-marker{display:none}
 details.meer .menu{position:absolute;right:0;top:calc(100% + 6px);z-index:15;display:flex;flex-direction:column;gap:6px;padding:8px;background:var(--paneel);border:1px solid var(--rand);border-radius:12px;box-shadow:var(--schaduw);min-width:190px}
 /* agenda-lagen */
 .beschikb{position:absolute;left:0;right:0;background:color-mix(in srgb,var(--tekst) 3.5%,transparent)}
+.standaardtijd{display:flex;flex-direction:column;gap:8px;margin:6px 0 10px}
+.stddagen button{min-width:40px}
+.nietbeschikb{position:absolute;left:0;right:0;background:color-mix(in srgb,var(--bg2) 80%,transparent);pointer-events:none}
+.vastvak{position:absolute;left:0;right:0;border-top:1px dashed color-mix(in srgb,var(--meta) 45%,transparent);pointer-events:none}
+.vastvak .vplek{pointer-events:auto;border:1px solid var(--rand);background:var(--kaart);border-radius:6px;padding:0 4px;cursor:pointer;font-size:12px;line-height:18px;z-index:3}
+.legenda .lg.nietbeschikb{background:var(--bg2);border:1px solid var(--rand)}
+.legenda .lg.vastvak{border-top:1px dashed var(--meta)}
 .venster{z-index:1}
 .vlabel{position:absolute;right:3px;top:2px;font-size:11px;opacity:.85}
 .reisband{position:absolute;left:0;right:0;z-index:1;background:repeating-linear-gradient(45deg,color-mix(in srgb,var(--oranje) 22%,transparent) 0 4px,transparent 4px 9px);font-size:10px;display:flex;align-items:center;justify-content:flex-end;padding-right:3px;overflow:hidden}

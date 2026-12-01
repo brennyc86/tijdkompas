@@ -606,7 +606,7 @@ function bouw() {
 }
 
 // ---------- van het geheugen naar Firestore ----------
-const PERSOONLIJK = ["modus", "locatie", "tijden", "afwijkingen", "genegeerd", "doelAgenda", "map"];
+const PERSOONLIJK = ["modus", "locatie", "tijden", "standaard", "afwijkingen", "genegeerd", "doelAgenda", "map"];
 // Alle inlogs van dit Tijdkompas horen in elke lijst/map (zonder losgekoppelde: die staan niet meer in familie)
 const exFamilie = new Set();
 // Als hoofd: een gelinkt account pas toevoegen als het zelf ook naar mij wijst (wederzijds; zo eisen de regels het ook)

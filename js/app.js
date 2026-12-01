@@ -4,7 +4,7 @@ import { opslag, bewaar, KWADRANTEN, kwadrant, IMPACTVAKKEN, impactVak, isAi, ai
          map, submappen, lijstenIn, lijstenOnder, mappenOnder, mapPad, boom, lijstVolgorde, idsVan,
          afspraak, koersVan, binnenDoel, koersScore, koersSuggesties, koppelKoers, mijnId, isIk, personen, naamVanPersoon, isMijn, isTeam, wie, wachtNogOp, wachtenOp, maaktKring, anderen as andereLeden, agentHaak, actueel } from "./data.js";
 import { familieHaak, planAutomatisch, werkGeplandBij, doelDatum, harde, prioriteit, googleLink, outlookLink, maakIcs, leesIcs, dagStr, dagIndeling, eventSoort, SOORTEN,
-  AFWIJKING, maakRuimte, magWijkenVoor, wijkbaar, plekGebonden, plaatsMetWijken, telt, isHerinnering, buitenBeschikbaarheid, regelVoor, rolKeuze, afspraakSleutel, standaardTijden, afwijkingOp, afwijkingDatums, zetAfwijking, dagTijden, tijdenZonder, tijdenMet, effLijst, rolBotsingen, planStatus, grootsteGat, voorstellen as planVoorstellen, botsingen, raster, metVoorrang, plaatsVanaf, vrijkomend, vrijeTijd, trekAllesNaarVoren, nogNodig, plaatsBlok, haalBlokWeg, plekVan, doorGelinktIngepland, reisRond, plaatsVan, herkenLocatie } from "./plan.js";
+  AFWIJKING, aftrekken, maakRuimte, magWijkenVoor, wijkbaar, plekGebonden, plaatsMetWijken, telt, isHerinnering, buitenBeschikbaarheid, regelVoor, rolKeuze, afspraakSleutel, standaardTijden, afwijkingOp, afwijkingDatums, zetAfwijking, dagTijden, tijdenZonder, tijdenMet, effLijst, rolBotsingen, planStatus, grootsteGat, voorstellen as planVoorstellen, botsingen, raster, metVoorrang, plaatsVanaf, vrijkomend, vrijeTijd, trekAllesNaarVoren, nogNodig, plaatsBlok, haalBlokWeg, plekVan, doorGelinktIngepland, reisRond, plaatsVan, herkenLocatie } from "./plan.js";
 import { ids, verbindingen as alleVerbindingen, heeft, isVerlopen, voorbereiden, koppelGoogle, koppelMs, vernieuw, ontkoppel, zonderDoel, koppelHaak, neemGedeeldeOver } from "./koppeling.js";
 import { schijf, opSchijf, startSchijf, schijfVerbindingen, verplaats, synchroniseerAlles, naamVan, lijstWeg } from "./schijf.js";
 import { verversAgendas, zetNaarAgendas, verversLinks, linkBron, doelAgendaVan, standaardAgenda, agendaNaam, AGENDA_STANDAARD, eigenAgenda, viaEigenaar, vingerafdruk, kanVerplaatsen, verplaatsAgendaAfspraak, schrijfAgendas, maakAfspraak, verwijderAgendaAfspraak, kanVerwijderen, wijzigAgendaAfspraak, zetReisNaarAgendas, reisNaarAgendaAan, haalReisUitAgendas, reisStand, reisSleutel, reisDoel } from "./sync.js";
@@ -1174,11 +1174,22 @@ function agenda() {
       return h > 0 ? `<div class="${cls}" style="top:${t}px;height:${h}px;${stijl}" title="${esc(titel)}" ${extra}>${inhoud}</div>` : "";
     };
     const inDag = (b) => new Date(b.start) < eindDag && new Date(b.eind) > dag;
-    const beschikb = I.beschikbaar.map(([a, b]) => band(a, b, "beschikb", "", "Beschikbaar")).join("");
+    // Zoals de werktijden in Outlook: wat beschikbaar is blijft licht, de rest wordt donkerder. Kijk je met je werk-account
+    // (alleen lijsten met vaste tijden), dan zijn de werktijden de beschikbare tijd; anders je vrije tijd mínus de vaste
+    // tijden van (andere) lijsten, zoals je werk. Reistijd blijft gewoon zichtbaar.
+    const eigenAct = act.filter(id => inFocus(id) && overzicht(id) && !overzicht(id).slot);
+    const werkModus = eigenAct.length > 0 && eigenAct.every(id => effLijst(overzicht(id)).modus === "vast");
+    const vastVak = I.vast.map(v => [v.a, v.b]);
+    const beschikbaarVak = werkModus ? I.vast.filter(v => eigenAct.includes(v.lijst)).map(v => [v.a, v.b]) : aftrekken(I.beschikbaar, vastVak);
+    const dagVan = new Date(dag.getTime() + UUR_VAN * 36e5), dagTot = new Date(dag.getTime() + UUR_TOT * 36e5);
+    const beschikb = I.weg ? "" : aftrekken([[dagVan, dagTot]], beschikbaarVak).map(([a, b]) => band(a, b, "nietbeschikb", "", werkModus ? "Buiten je werktijden" : "Niet beschikbaar (vaste tijden van een lijst, of buiten je vrije tijd)")).join("");
     const vast = I.vast.map(v => {
-      const o = overzicht(v.lijst), l = locatie(v.locatie), licht = !act.includes(v.lijst) || doorGelinktIngepland({ overzicht: v.lijst });
-      return band(v.a, v.b, licht ? "venster licht" : "venster", `--vk:${licht ? "var(--zacht)" : esc(o.kleur)}`, `${o.naam}${l ? " · " + l.naam : ""}${v.bron === "rooster" ? " (rooster uit agenda)" : ""}`,
-        `<span class="vlabel">${esc(o.icoon)}${l ? " " + esc(l.icoon) : ""}</span>`);
+      const o = overzicht(v.lijst), l = locatie(v.locatie), eigen = werkModus && eigenAct.includes(v.lijst);
+      const titel = `${o.naam}${l ? " · " + l.naam : ""}${v.bron === "rooster" ? " (rooster uit agenda)" : ""}`;
+      // het label bovenin het tijdvak; bij je eigen werktijden aantikbaar om die dag thuis ↔ op kantoor te wisselen
+      const lab = eigen && v.bron !== "rooster" ? `<button type="button" class="vlabel vplek" data-thuis="${esc(v.lijst)}|${ds}" title="${esc(titel)} — klik: ${v.locatie === "thuis" ? "deze dag op kantoor" : "deze dag thuis werken"}">${esc(o.icoon)} ${l ? esc(l.icoon) : "📍"}</button>`
+        : `<span class="vlabel" title="${esc(titel)}">${esc(o.icoon)}${l ? " " + esc(l.icoon) : ""}</span>`;
+      return band(v.a, v.b, "vastvak", "", titel, lab);
     }).join("");
     const elders = I.elders.map(v => { const o = overzicht(v.lijst), l = locatie(v.locatie);
       return band(v.a, v.b, "eldersband", "", `${v.reden || "Cursus / elders"}${l ? " · " + l.naam : ""} (${o?.naam || ""}) — hier wordt niets ingepland`, `<span class="vlabel">🎓 ${esc(v.reden || "")}</span>`); }).join("")
@@ -1267,7 +1278,7 @@ function agenda() {
     return open.length ? `<details class="nietgepland" open><summary><h3>○ Nog in te plannen ${n === 7 ? "deze week" : "deze dagen"} <span class="tel">${open.length}</span></h3></summary>
       <p class="hint">Doen-taken die nog niet zijn ingepland, taken die hier al deels gepland staan, en andere taken als er ${n === 7 ? "deze week" : "deze dagen"} een echt vrij gat voor is (minstens een uur, of lang genoeg voor de geschatte tijd). Klik op „Nog niet ingepland” voor voorstellen.</p>
       <div class="lijst">${open.slice(0, 30).map(([t]) => t.type === "taak" ? itemRij(t) : projectRijPlan(t)).join("")}${open.length > 30 ? `<div class="hint">+ ${open.length - 30} meer — zie Taken → „Ingepland of niet”</div>` : ""}</div></details>` : ""; })()}
-  <div class="legenda"><span><i class="lg venster"></i> vaste tijden van een lijst</span><span><i class="lg reisband"></i> reistijd (+ marge)</span><span><i class="lg lgrood"></i> reis past niet</span><span><i class="lg lggeel"></i> krap: opschieten</span><span><i class="lg beschikb"></i> beschikbaar (vrije tijd)</span><span><i class="lg eldersband"></i> cursus / elders</span>
+  <div class="legenda"><span><i class="lg nietbeschikb"></i> niet beschikbaar</span><span><i class="lg vastvak"></i> vaste tijden (🏢/🏠 aantikken: die dag thuis of op kantoor)</span><span><i class="lg reisband"></i> reistijd (+ marge)</span><span><i class="lg lgrood"></i> reis past niet</span><span><i class="lg lggeel"></i> krap: opschieten</span><span><i class="lg beschikb"></i> beschikbaar (vrije tijd)</span><span><i class="lg eldersband"></i> cursus / elders</span>
     <span><i class="lg bezet"></i> afspraak uit je agenda</span>${(sessie.familie || []).length > 1 ? `<span><i class="lg famblok"></i> licht: je andere inlogs ${sessie.familie.filter(u => u !== sessie.ik).map(u =>
       `<button type="button" class="faminlog" data-actie="famToggle" data-w="${esc(u)}" aria-pressed="${!famUit().includes(u)}" title="Agenda en planning van deze inlog tonen of verbergen (de werktijden blijven altijd zichtbaar)">${famUit().includes(u) ? "🙈" : "👁"} ${esc(emailVan(u) || "gelinkt account")}</button>`).join(" ")}</span>` : ""}<span>📌 vastgezet · ✓ staat in je agenda</span>
     ${d().bezet.some(b => !verbindingVanBron(b.bron)) ? `<span>${d().bezet.filter(b => !verbindingVanBron(b.bron)).length} afspraken uit .ics · <a href="#" data-actie="wisBezet">wissen</a></span>` : ""}</div>
@@ -1712,7 +1723,7 @@ function instRij(r) {
     </div>
     <div class="tijden">
       <div class="hint">${esc(VERDELING[o.verdeling || "samen"][1])}</div>
-      ${o.modus === "vast" ? `<div class="hint"><b>Weekrooster</b> — per dag hoe lang en waar (bijv. ma/di/do op kantoor, wo thuis, vr vrij). Reistijd naar de plek gaat automatisch af van je vrije tijd.</div>
+      ${o.modus === "vast" ? `${standaardTijdBlok(o)}<div class="hint"><b>Weekrooster</b> — per dag hoe lang en waar; wijkt één dag af van je standaard (andere tijd of thuis), pas hem hier aan. Reistijd naar de plek gaat automatisch af van je vrije tijd.</div>
         ${weekRooster(o.tijden || [], "ov:" + o.id, { metLocatie: true, leeg: "vrij" })}
         <div class="rij" style="align-items:center"><button type="button" class="knop klein" data-actie="werkweek">🗓️ Afwijkende week (vakantie, cursus, ruildag, dagdeel vrij)</button>
         ${(() => { const n = Object.keys(o.afwijkingen || {}).filter(k => k >= vandaagStr()).length; return n ? `<span class="hint">${n} ${n === 1 ? "dag" : "dagen"} met een afwijking gepland</span>` : ""; })()}</div>`
@@ -4227,6 +4238,46 @@ function weekRooster(lijst, sleutel, { metLocatie = false, leeg = "vrij" } = {})
   }).join("");
   return `<div class="rooster" data-rooster="${esc(sleutel)}">${rijen}<div class="rtotaal">Per week: <b>${fmtDuur(week) || "0"}</b></div></div>`;
 }
+// ---------- standaard werktijd: eerst de tijd, dan de dagen aanvinken; een dag die afwijkt pas je in het weekrooster aan ----------
+const zelfdeVak = (t, s) => t.van === s.van && t.tot === s.tot && (t.locatie || "") === (s.locatie || "");
+function standaardTijd(o) {
+  if (o.standaard?.van) return o.standaard;
+  const tel = new Map();                                   // anders: het tijdvak dat op de meeste dagen staat
+  for (const t of o.tijden || []) { const k = `${t.van}|${t.tot}|${t.locatie || ""}`; tel.set(k, (tel.get(k) || 0) + (t.dagen || []).length); }
+  const [k] = [...tel].sort((a, b) => b[1] - a[1])[0] || [];
+  if (k) { const [van, tot, locatie] = k.split("|"); return { van, tot, locatie }; }
+  return { van: "09:00", tot: "17:00", locatie: o.locatie || "" };
+}
+function standaardTijdBlok(o) {
+  const st = standaardTijd(o), aan = (dg) => (o.tijden || []).some(t => (t.dagen || []).includes(dg));
+  return `<div class="paneel standaardtijd" data-std="${esc(o.id)}"><b>⏰ Standaard werktijd</b>
+    <div class="rij" style="align-items:center;gap:8px;flex-wrap:wrap">
+      <input type="time" value="${esc(st.van)}" data-stdveld="van" aria-label="Standaard van"><span>–</span><input type="time" value="${esc(st.tot)}" data-stdveld="tot" aria-label="Standaard tot">
+      <select data-stdveld="locatie" aria-label="Standaard plek">${locOpties(st.locatie || "", "geen vaste plek")}</select></div>
+    <div class="segment stddagen" role="group" aria-label="Werkdagen">${DAGVOLGORDE.map(dg => `<button type="button" data-actie="stdDag" data-w="${dg}" aria-pressed="${aan(dg)}" title="${DAGLANG[dg]}: ${aan(dg) ? "uitzetten" : "werken op de standaardtijd"}">${DAG[dg]}</button>`).join("")}</div>
+    <div class="hint">Vink de dagen aan waarop je werkt: ze krijgen de standaardtijd. Pas je de standaardtijd aan, dan gaan de dagen die hem volgden mee; een dag met een eigen tijd blijft zoals hij is.</div></div>`;
+}
+function stdDagKlik(el) {
+  const o = overzicht(el.closest("[data-std]")?.dataset.std); if (!o) return;
+  const dg = +el.dataset.w, st = standaardTijd(o); o.tijden ||= [];
+  if (o.tijden.some(t => (t.dagen || []).includes(dg))) {
+    for (const t of o.tijden) t.dagen = (t.dagen || []).filter(x => x !== dg);
+    o.tijden = o.tijden.filter(t => t.dagen.length);
+  } else {
+    const zelfde = o.tijden.find(t => zelfdeVak(t, st));
+    if (zelfde) zelfde.dagen = [...zelfde.dagen, dg].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)); else o.tijden.push({ dagen: [dg], van: st.van, tot: st.tot, locatie: st.locatie || "" });
+  }
+  o.standaard = { ...st }; bewaar();
+}
+function stdWijzig(e) {
+  const o = overzicht(e.target.closest("[data-std]")?.dataset.std); if (!o) return false;
+  const veld = e.target.dataset.stdveld, w = e.target.value, oud = standaardTijd(o);
+  if ((veld === "van" || veld === "tot") && !/^\d{2}:\d{2}$/.test(w)) { render(); return true; }
+  const nieuw = { ...oud, [veld]: w };
+  if (minVan(nieuw.tot) <= minVan(nieuw.van)) toast("Let op: de eindtijd ligt vóór de begintijd");
+  for (const t of o.tijden || []) if (zelfdeVak(t, oud)) Object.assign(t, { van: nieuw.van, tot: nieuw.tot, locatie: nieuw.locatie || "" });
+  o.standaard = nieuw; bewaar(); return true;
+}
 function roosterKlik(el, a) {
   const r = el.closest("[data-rooster]"), lijst = r && roosterLijst(r.dataset.rooster); if (!lijst) return;
   const besch = r.dataset.rooster === "besch";
@@ -4236,6 +4287,7 @@ function roosterKlik(el, a) {
     // tweede tijdvak op dezelfde dag (bijv. gesplitste dienst) of de tijden van de dag ervoor overnemen
     const vorige = DAGVOLGORDE.slice(0, DAGVOLGORDE.indexOf(dg)).reverse().map(x => lijst.find(t => t.dagen.includes(x))).find(Boolean) || lijst[0];
     const nieuw = zelfde ? { van: hhmm(Math.min(minVan(zelfde.tot) + 60, 22 * 60)), tot: hhmm(Math.min(minVan(zelfde.tot) + 240, 23 * 60 + 45)), locatie: zelfde.locatie || "" }
+      : !besch && overzicht(r.dataset.rooster.slice(3)) ? { ...standaardTijd(overzicht(r.dataset.rooster.slice(3))) }
       : vorige ? { van: vorige.van, tot: vorige.tot, locatie: vorige.locatie || "" } : besch ? { van: "07:00", tot: "22:30" } : { van: "09:00", tot: "17:00", locatie: "" };
     if (besch) delete nieuw.locatie;
     lijst.push({ dagen: [dg], ...nieuw });
@@ -4255,6 +4307,22 @@ function roosterWijzig(e) {
   t[veld] = w;
   if (minVan(t.tot) <= minVan(t.van)) toast("Let op: de eindtijd ligt vóór de begintijd; dit tijdvak telt zo niet mee");
   bewaar(); return true;
+}
+
+/** Eén dag thuis ↔ op kantoor: zelfde tijden, andere plek (als afwijking, net als in "Afwijkende week") */
+function wisselThuis(lijstId, ds) {
+  const o = overzicht(lijstId); if (!o) return;
+  const wd = new Date(ds + "T12:00").getDay(), e = effLijst(o);
+  const std = standaardTijden(o, wd).map(t => ({ van: t.van, tot: t.tot, locatie: t.locatie ?? e.locatie ?? "" }));
+  const nu = afwijkingOp(o, ds), basis = nu?.soort === "anders" ? nu.tijden : std;
+  if (!basis?.length) return;
+  const thuis = basis.every(t => t.locatie === "thuis");
+  const kantoor = std.find(t => t.locatie && t.locatie !== "thuis")?.locatie || (e.locatie !== "thuis" ? e.locatie : "") || "";
+  const nieuw = basis.map(t => ({ van: t.van, tot: t.tot, locatie: thuis ? kantoor : "thuis" }));
+  const zoalsAltijd = JSON.stringify(nieuw) === JSON.stringify(std);
+  zetAfwijking(o, ds, zoalsAltijd ? null : { soort: "anders", tijden: nieuw, reden: thuis ? "Op kantoor" : "Thuis werken" });
+  bewaar();
+  toast(`${fmtDatum(ds)}: ${thuis ? (kantoor && locatie(kantoor) ? locatie(kantoor).naam : "op de vaste plek") : "thuis werken"}${zoalsAltijd ? " (zoals altijd)" : ""} — Tijdkompas past de reistijd en planning aan`);
 }
 
 // ---------- afwijkende weken: vakantie, cursus, geruilde dag, dagdeel vrij ----------
@@ -4520,6 +4588,8 @@ function kiesBestand(accept) {
 // ---------- event-delegatie in hoofdvenster ----------
 async function hoofdKlik(e) {
   if (e.target.closest(".bspagina")) return;            // boodschappen: eigen afhandeling (boodschappen.js)
+  const th = e.target.closest("[data-thuis]");
+  if (th) { const [lid, ds] = th.dataset.thuis.split("|"); wisselThuis(lid, ds); return; }
   const aw = e.target.closest("[data-aiwachtweg]");
   if (aw) { delete d().aiWacht?.[aw.dataset.aiwachtweg]; bewaar(); return; }
   const gs = e.target.closest("[data-gesloten]");
@@ -4603,6 +4673,7 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
     else if (a === "thema" && w) { voorkeur.zet("thema", w); zetThema(); render(); }
     else if (a === "themaKies" && w) { d().instellingen.thema = w; voorkeur.zet("thema", w); bewaar(); zetThema(); }
     else if (a === "roosterBij" || a === "roosterWeg") roosterKlik(el, a);
+    else if (a === "stdDag") stdDagKlik(el);
     else if (a?.startsWith("feed")) feedActie(a, el);
     else if (["aiBij", "aiKopieLink", "aiKopieOpdracht", "aiTest", "aiNieuw", "aiIntrekken", "aiSeinTest"].includes(a)) aiToegangActie(a, el);
     else if (a === "herplanAlles") { const r = planAutomatisch(actieveOverzichten()); laatsteWaarschuwingen = r.waarschuwingen; bewaar(); toast(`${r.blokken} blokken ingepland`); }
@@ -4831,6 +4902,7 @@ function hoofdWijzig(e) {
     bewaar(); aiBijwerken().then(render).catch(() => {}); return;
   }
   if (e.target.dataset?.rveld && roosterWijzig(e)) return;
+  if (e.target.dataset?.stdveld && stdWijzig(e)) return;
   if (e.target.matches?.("[data-linkkleur]")) {
     const l = d().agendaLinks.find(x => x.id === e.target.closest("[data-link]").dataset.link);
     l.kleur = e.target.value; if (d().agendas[linkBron(l)]) d().agendas[linkBron(l)].kleur = l.kleur; bewaar(); return;
