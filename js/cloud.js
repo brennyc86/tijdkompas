@@ -799,7 +799,11 @@ export const aiMag = (t, id) => aiKeuze(t).ids.has(id);
 function aiAandacht(items) {
   const uit = [];
   for (const x of items) {
-    if (x.status === "klaar") continue;
+    if (x.status === "klaar") {                                           // al goedgekeurd: alleen een nieuw bericht van jou vraagt nog aandacht
+      const lc = (x.ai?.chat || []).at(-1), naJou = lc?.van === "ik" && (x.ai?.log || []).some(l => l.door && l.door !== "jij" && Date.parse(l.t) > Date.parse(lc.t));
+      if (lc?.van === "ik" && !naJou) uit.push({ taak: x.id, titel: x.titel, reden: "antwoord", k: `${x.id}|a|${lc.id || lc.t}` });
+      continue;
+    }
     if (x.type === "taak" && wachtNogOp(x).length) continue;           // wacht nog op een andere taak: pas aandacht (en seintje) als die af is
     const ai = x.ai || {}, chat = ai.chat || [], log = ai.log || [], st = ["open", "bezig", "beoordelen"].includes(ai.status) ? ai.status : "open";
     const actief = log.some(l => l.door && l.door !== "jij") || chat.some(m => m.van === "ai");
