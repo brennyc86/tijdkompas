@@ -95,7 +95,8 @@ export function veiligeAi(a) {
     .map(x => ({ id: veiligId(x.id) ? x.id : "", t: tekst(x.t, 40), door: tekst(x.door, 60), tekst: tekst(x.tekst, 4000) }));
   const chat = (Array.isArray(a.chat) ? a.chat : []).filter(x => x && typeof x.tekst === "string" && x.tekst.trim()).slice(-100)
     .map(x => ({ id: veiligId(x.id) ? x.id : "", t: tekst(x.t, 40), van: x.van === "ai" ? "ai" : "ik", naam: tekst(x.naam, 100), tekst: tekst(x.tekst, 4000), vraag: !!x.vraag }));
-  return { chat, aan: !!a.aan, agent: veiligId(a.agent) ? a.agent : "", status: ["open", "bezig", "beoordelen"].includes(a.status) ? a.status : "open", deeltaken: deel, log, opmerking: tekst(a.opmerking, 2000) };
+  return { chat, aan: !!a.aan, agent: veiligId(a.agent) ? a.agent : "", status: ["open", "bezig", "beoordelen"].includes(a.status) ? a.status : "open", deeltaken: deel, log, opmerking: tekst(a.opmerking, 2000),
+    ...(typeof a.sinds === "string" && !isNaN(Date.parse(a.sinds)) ? { sinds: tekst(a.sinds, 40) } : {}) };   // sinds = wanneer hij aan de agent gegeven is
 }
 
 /**

@@ -785,17 +785,46 @@ function aiNieuw(t, m) {
   if (gemaakt.length) toast(`🤖 ${t.naam} maakte ${gemaakt.length === 1 ? "een taak" : gemaakt.length + " taken"} aan in „${p.titel}”`);
   return gemaakt.length ? "Aangemaakt: " + gemaakt.join(", ") : "";
 }
+/** Agenten die al langer dan hun normale reactietijd niet reageren op iets dat op hen wacht (nieuwe taak, jouw antwoord,
+ *  teruggestuurd) — dan is er misschien iets vastgelopen. [{ aid, naam, sinds, titel, minuten }] */
+function aiStiltes() {
+  const uit = [], nu = Date.now(), gezien = d().aiStilGezien || {};
+  for (const t of alleAgenten()) {
+    const items = [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && aiAgent(x) === t.aid && !(x.type === "taak" && wachtNogOp(x).length));
+    let laatst = 0, oudste = null;
+    for (const x of items) {
+      const ai = x.ai || {}, log = ai.log || [], chat = ai.chat || [];
+      for (const l of log) if (l.door && l.door !== "jij") laatst = Math.max(laatst, Date.parse(l.t) || 0);
+      for (const m of chat) if (m.van === "ai") laatst = Math.max(laatst, Date.parse(m.t) || 0);
+      const lc = chat.at(-1), ll = log.at(-1);
+      let sinds = 0;
+      if (lc?.van === "ik") sinds = Date.parse(lc.t) || 0;                                                     // jouw antwoord
+      else if (aiStatus(x) === "open" && ai.opmerking && ll?.door === "jij") sinds = Date.parse(ll.t) || 0;    // teruggestuurd
+      else if (aiStatus(x) === "open" && ai.aan && !log.some(l => l.door && l.door !== "jij") && !chat.some(m => m.van === "ai")) sinds = Date.parse(ai.sinds || x.gemaakt || 0) || 0;   // nieuw
+      if (sinds && (!oudste || sinds < oudste.sinds)) oudste = { sinds, titel: x.titel };
+    }
+    if (!oudste || laatst > oudste.sinds) continue;
+    const min = Math.round((nu - oudste.sinds) / 60000);
+    if (min >= (t.reactie || 30) && gezien[t.aid] !== oudste.sinds) uit.push({ aid: t.aid, naam: t.naam, ...oudste, minuten: min });
+  }
+  return uit;
+}
 /** Bovenaan Vandaag: agenten die niet verder kunnen (toestemming nodig in hun eigen omgeving, limiet bereikt) */
 function aiWachtBlok() {
   const w = Object.entries(d().aiWacht || {}).filter(([, x]) => !(x.soort === "limiet" && x.tot && Date.parse(x.tot) < Date.now()));
-  if (!w.length) return "";
+  const stil = aiStiltes().filter(s => !w.some(([aid]) => aid === s.aid));                // al een wacht-melding: die zegt meer
+  const duur = (m) => m < 90 ? m + " min" : m < 48 * 60 ? Math.round(m / 60) + " uur" : Math.round(m / 1440) + " dagen";
+  const stilHtml = stil.map(s => `<div class="aiwachtrij"><div><div>⚠️ <b>${esc(s.naam)}</b> reageert niet: „${esc(s.titel)}” wacht al ${duur(s.minuten)} op een reactie</div>
+      <div class="hint">Misschien is de agent vastgelopen of draait hij niet (bijv. Claude Code-venster gesloten). Even kijken waar hij draait?</div></div>
+      <button type="button" class="knop klein" data-aistilgezien="${esc(s.aid)}|${s.sinds}" title="Deze melding weghalen tot er weer iets nieuws op de agent wacht">Gezien</button></div>`).join("");
+  if (!w.length) return stilHtml ? `<div class="paneel aiwacht">${stilHtml}</div>` : "";
   const tijd = (iso) => { const x = new Date(iso), nu = new Date(), dag = x.toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam" }) === nu.toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam" });
     return (dag ? "" : x.toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam", weekday: "short", day: "numeric", month: "short" }) + " ") + x.toLocaleTimeString("nl-NL", { timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit" }); };
   return `<div class="paneel aiwacht">${w.map(([aid, x]) => {
     const naam = esc(agentNaam(aid) !== "AI" ? agentNaam(aid) : x.naam || "AI"), waar = x.waar ? esc(x.waar) : naam;
     const kop = x.soort === "toestemming" ? `🔐 ${naam} wacht op jouw toestemming in <b>${waar}</b>` : x.soort === "limiet" ? `⏳ ${naam} kan even niet verder: limiet bereikt${x.tot ? ` — weer verder om <b>${esc(tijd(x.tot))}</b>` : ""}` : `⏸ ${naam} kan niet verder`;
     return `<div class="aiwachtrij"><div><div>${kop}</div>${x.tekst ? `<div class="hint">${esc(x.tekst)}</div>` : ""}<div class="hint">sinds ${esc(tijd(x.t))}${x.taak && x.taak !== "algemeen" && (taak(x.taak) || project(x.taak)) ? ` · bij „${esc((taak(x.taak) || project(x.taak)).titel)}”` : ""}</div></div>
-      <button type="button" class="knop klein" data-aiwachtweg="${esc(aid)}" title="Melding weghalen (bijv. als je het geregeld hebt)">Gezien</button></div>`; }).join("")}</div>`;
+      <button type="button" class="knop klein" data-aiwachtweg="${esc(aid)}" title="Melding weghalen (bijv. als je het geregeld hebt)">Gezien</button></div>`; }).join("")}${stilHtml}</div>`;
 }
 async function aiVerwerk() {
   if (aiBezig || !ingelogd() || !cloudGeladen() || !alleAgenten().length) return;
@@ -840,6 +869,12 @@ async function aiVerwerk() {
   } finally { aiBezig = false; }
 }
 setInterval(() => aiVerwerk().catch(() => {}), 30000);
+// Een agent die te lang niet reageert, moet ook zonder klikken op Vandaag verschijnen (alleen hertekenen als dat verandert)
+let stilAfdruk = "";
+setInterval(() => {
+  const nu = aiStiltes().map(x => x.aid + ":" + x.sinds).join();
+  if (nu !== stilAfdruk) { stilAfdruk = nu; if (huidige() === "vandaag" && !document.querySelector("dialog[open]") && !document.activeElement?.matches?.("input,textarea,select")) render(); }
+}, 60000);
 setTimeout(() => aiVerwerk().catch(() => {}), 6000);
 
 function omschrijvingVeld(c, agent = "") {
@@ -899,7 +934,7 @@ function aiSamen(item, ai) {
   const nu = actueel(item)?.ai;                     // de echte taak: de agent kan intussen iets gemeld hebben
   if (!nu) return ai;
   const ander = ai.agent !== nu.agent;
-  return { ...nu, aan: ai.aan, agent: ai.agent, ...(ander ? { status: "open", deeltaken: [] } : {}) };
+  return { ...nu, aan: ai.aan, agent: ai.agent, ...(ander ? { status: "open", deeltaken: [], sinds: ai.sinds || new Date().toISOString() } : {}) };
 }
 /** Bericht van jou in het gesprek bij een AI-taak */
 function aiStuur(x, tekst) {
@@ -2019,6 +2054,7 @@ function aiToegangBlok() {
   const rij = (t) => { const st = aiStand.get(t.id) || {}, n = vanAgent(t.aid), bo = n.filter(x => aiStatus(x) === "beoordelen").length;
     return `<div class="paneel feedrij" data-aitoegang="${esc(t.id)}">
       <label class="veld">Naam van de agent <small class="hint">(bijv. Claude, ChatGPT, Copilot — zo kies je hem bij een taak)</small><input type="text" data-aiveld="naam" value="${esc(t.naam)}" maxlength="100"></label>
+      <label class="veld">Reageert normaal binnen <small class="hint">(minuten; reageert de agent langer niet op een nieuwe taak of jouw antwoord, dan zie je dat bovenaan Vandaag — misschien is hij vastgelopen)</small><input type="number" min="5" max="1440" step="5" data-aiveld="reactie" value="${t.reactie || 30}" style="max-width:110px"></label>
       <div class="feedurl"><input type="text" readonly value="${esc(aiUrl(t.id))}" aria-label="AI-link" data-aiurl>
         <button type="button" class="knop klein" data-actie="aiKopieLink">📋 Link</button>
         <button type="button" class="knop klein prim" data-actie="aiKopieOpdracht" title="Link plus uitleg, om in een chat met je AI te plakken">📋 Opdracht voor je AI</button></div>
@@ -2731,7 +2767,7 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
     if (q) { lees(); Object.assign(c, { urgent: KWADRANTEN[q].urgent, belangrijk: KWADRANTEN[q].belangrijk }); teken(); return; }
     if (b.dataset.aiagent !== undefined) {
       lees(); const aid = b.dataset.aiagent;
-      c.ai = { status: "open", deeltaken: [], log: [], opmerking: "", ...(c.ai || {}), aan: !!aid, agent: aid };
+      c.ai = { status: "open", deeltaken: [], log: [], opmerking: "", ...(c.ai || {}), aan: !!aid, agent: aid, ...(aid && c.ai?.agent !== aid ? { sinds: new Date().toISOString() } : {}) };
       if (aid && item?.ai?.agent && item.ai.agent !== aid) c.ai = { ...c.ai, status: "open", deeltaken: [] };   // andere agent: begint opnieuw
       teken(); return;
     }
@@ -4593,6 +4629,8 @@ async function hoofdKlik(e) {
   if (e.target.closest(".bspagina")) return;            // boodschappen: eigen afhandeling (boodschappen.js)
   const th = e.target.closest("[data-thuis]");
   if (th) { const [lid, ds] = th.dataset.thuis.split("|"); wisselThuis(lid, ds); return; }
+  const sg = e.target.closest("[data-aistilgezien]");
+  if (sg) { const [aid, t] = sg.dataset.aistilgezien.split("|"); d().aiStilGezien = { ...(d().aiStilGezien || {}), [aid]: +t }; bewaar(); return; }
   const aw = e.target.closest("[data-aiwachtweg]");
   if (aw) { delete d().aiWacht?.[aw.dataset.aiwachtweg]; bewaar(); return; }
   const gs = e.target.closest("[data-gesloten]");
@@ -4901,7 +4939,8 @@ function hoofdWijzig(e) {
       const v = e.target.value.trim();
       if (v && !/^https:\/\/[^\s<>"']{3,490}$/.test(v)) { toast("Een webhook-adres begint met https://"); return; }
       t.sein = v;
-    } else t.naam = e.target.value.trim().slice(0, 100) || "AI";
+    } else if (e.target.dataset.aiveld === "reactie") t.reactie = Math.max(5, Math.min(1440, Math.round(+e.target.value) || 30));
+    else t.naam = e.target.value.trim().slice(0, 100) || "AI";
     bewaar(); aiBijwerken().then(render).catch(() => {}); return;
   }
   if (e.target.dataset?.rveld && roosterWijzig(e)) return;
