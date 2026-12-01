@@ -981,15 +981,13 @@ function activeerSlepen() {
 function projecten() {
   const toonKlaar = voorkeur.lees("toonKlaarProj", false);
   const lijst = d().projecten.filter(p => zichtbaar(p) && (toonKlaar || p.status !== "klaar") && !ouderVan(p))
-    .sort((a, b) => (a.status === "klaar") - (b.status === "klaar") || vanGekoppeld(a) - vanGekoppeld(b) || prioriteit(b) - prioriteit(a));
-  const lang = lijst.filter(isLang), kort = lijst.filter(p => !isLang(p));
-  const sectie = (kop, uitleg, items, kaart) => { if (!items.length) return ""; const g = items.filter(vanGekoppeld);
-    return `${lang.length && kort.length ? `<h3 class="projsectie">${kop} <small class="hint">${uitleg}</small></h3>` : ""}<div class="kaarten">${items.filter(p => !vanGekoppeld(p)).map(kaart).join("")}${gekoppeldKop(g, g.length)}${g.map(kaart).join("")}</div>`; };
+    // geen groepen: één overzicht, gesorteerd — eerst je eigen account, dan gekoppelde; daarbinnen eerst langlopend, dan kortlopend
+    .sort((a, b) => (a.status === "klaar") - (b.status === "klaar") || vanGekoppeld(a) - vanGekoppeld(b) || isLang(b) - isLang(a) || prioriteit(b) - prioriteit(a));
+  const lang = lijst.filter(isLang);
   return `<div class="titelbalk"><h1>Projecten</h1><span class="sub">${lijst.length} ${lijst.length === 1 ? "project" : "projecten"}</span>
     <div class="rechts"><label class="schakel"><input type="checkbox" data-actie="toonKlaarProj" ${toonKlaar ? "checked" : ""}> afgerond tonen</label>
     <button class="knop prim" data-actie="nieuwProject">＋ Project</button></div></div>
-  ${sectie("♾️ Langlopend", "doorlopend, met tussendoelen", lang, langKaart)}
-  ${sectie("🏁 Kortlopend", "met een duidelijk eind", kort, kortKaart)}
+  ${lijst.length ? `<div class="kaarten">${lijst.map(p => isLang(p) ? langKaart(p) : kortKaart(p)).join("")}</div>` : ""}
   ${lijst.length ? (lang.length ? "" : `<p class="hint">Tip: heeft een project geen duidelijk eind (of is het nog niet in zicht)? Maak het <b>♾️ langlopend</b> en knip het op in tussendoelen: kortlopende deelprojecten met een concreet resultaat.</p>`)
     : `<div class="leeg">Nog geen projecten. Begin met „＋ Project” en deel het op in taken.</div>`}`;
 }
