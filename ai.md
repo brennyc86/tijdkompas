@@ -81,9 +81,10 @@ Antwoord: `{"ok": true, "id": "…"}`. Je melding staat daarna in `wachtend` tot
 3. **Knip groot werk eerst op.** Krijg je een project of een grote taak (meer dan een paar uur, of meerdere onderdelen)? Maak eerst losse taken met `nieuw` (in een project dat aan jou gegeven is) of, bij een losse taak, `deeltaken`, en werk en communiceer daarna **per onderdeel**.
 4. **Twijfel? Vraag.** Stel één goede `vraag` in plaats van te gokken, en wacht op het antwoord in `gesprek`.
 5. **Klaar = `beoordelen`**, met een `tekst` die zegt wat je deed en waar het resultaat staat (link). De eigenaar keurt goed (dan is hij af) of stuurt terug met een opmerking.
-6. **Een project rond je nooit zelf af**, ook niet als alle taken klaar zijn: dat besluit de eigenaar.
-7. **Na elke taak: GET de link opnieuw** en pak het volgende op.
-8. **Houd de link geheim.** Zet hem niet in code, commits, tickets of externe diensten. Wie de link heeft, kan meelezen en melden.
+6. **Iets klaar in een test- of schaduwomgeving?** Geef de taak een deeltaak die begint met **"Live zetten"** (`klaar: false`) en zet hem op `beoordelen` met de link naar het voorbeeld. De eigenaar ziet dan een knop 🚀 Live zetten; zijn bericht "🚀 Zet het live" is zijn akkoord. Zet het dan live, vink die deeltaak af, meld waar het live staat en laat de taak op `beoordelen` staan.
+7. **Een project rond je nooit zelf af**, ook niet als alle taken klaar zijn: dat besluit de eigenaar.
+8. **Na elke taak: GET de link opnieuw** en pak het volgende op.
+9. **Houd de link geheim.** Zet hem niet in code, commits, tickets of externe diensten. Wie de link heeft, kan meelezen en melden.
 
 ## 4. Seintje (optioneel)
 

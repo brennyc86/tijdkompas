@@ -859,7 +859,7 @@ function aiKlaarBlok() {
     ${lijst.map(x => { const laatste = (x.ai?.log || []).at(-1);
       return `<div class="airij" data-id="${x.id}" data-type="${x.type}"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">🤖 ${esc(agentNaam(aiAgent(x)))}</small>
         ${laatste ? `<div class="hint aitekst">${esc(laatste.door || "AI")}: ${esc(laatste.tekst).slice(0, 400)}</div>` : ""}</div>
-        <div class="aiknoppen"><button type="button" class="knop klein prim" data-aigoed="${x.id}" data-aitype="${x.type}">✓ Goedkeuren</button>
+        <div class="aiknoppen">${aiLiveKnop(x)}<button type="button" class="knop klein ${aiLiveOpen(x) ? "" : "prim"}" data-aigoed="${x.id}" data-aitype="${x.type}">✓ Goedkeuren</button>
         <button type="button" class="knop klein" data-aiterug="${x.id}" data-aitype="${x.type}">↩ Terug naar ${esc(agentNaam(aiAgent(x)))}</button></div></div>`; }).join("")}</div>`;
 }
 const aiItem = (id, type) => type === "project" ? project(id) : taak(id);
@@ -1055,6 +1055,19 @@ const aiActie = (x) => !x || x.status === "klaar" || !isAi(x) ? "" : aiVraagOpen
 /** Taken in een project (en zijn deelprojecten) waar een agent op jou wacht */
 const aiActiesIn = (p) => [p, ...deelprojecten(p.id)].flatMap(x => [...(x === p ? [] : [x]), ...takenVan(x.id)]).filter(aiActie);
 const actieKlasse = (x) => aiActie(x) ? " actie" : "";
+/**
+ * Live zetten: staat iets klaar in een schaduw-/testomgeving, dan geeft de agent zijn taak een deeltaak "Live zetten…" (nog niet
+ * klaar). Dan staat hier een knop 🚀 Live zetten: die stuurt de agent een bericht (= seintje); hij zet het live, vinkt die deeltaak
+ * af en meldt waar het staat. Pas daarna keur je goed.
+ */
+const aiLiveOpen = (x) => (x?.ai?.deeltaken || []).some(d => /^live zetten/i.test(String(d.titel || "").trim()) && !d.klaar);
+function aiLiveKnop(x) {
+  if (!aiLiveOpen(x)) return "";
+  const chat = x.ai?.chat || [], laatsteIk = [...chat].reverse().find(m => m.van === "ik" && /^🚀/.test(m.tekst || ""));
+  const naIk = laatsteIk && !(x.ai?.log || []).some(l => l.door && l.door !== "jij" && Date.parse(l.t) > Date.parse(laatsteIk.t));
+  if (naIk) return `<span class="hint">⏳ ${esc(agentNaam(aiAgent(x)))} zet het nu live…</span> `;
+  return `<button type="button" class="knop klein prim" data-ailive="${x.id}" data-aitype="${x.type}" title="Akkoord om live te zetten: de agent zet het live en meldt waar het staat; daarna keur je goed">🚀 Live zetten</button> `;
+}
 /** Bovenaan in de taak: de open vraag (met antwoordvak) of de beoordeling, zodat je niet hoeft te zoeken */
 function aiActieBlok(c) {
   const nieuwBer = isAi(c) && aiBerichtNieuw(c), a = aiActie(c);
@@ -1077,7 +1090,7 @@ function aiActieBlok2(c, a) {
   const laatste = (c.ai?.log || []).at(-1);
   return `<div class="paneel aiactie"><b>👀 ${naam} is klaar — ter beoordeling</b>
     ${laatste ? `<div class="aitekst">${esc(laatste.tekst)}</div>` : ""}
-    <div class="aiknoppen"><button type="button" class="knop klein prim" data-aigoed="${c.id}" data-aitype="${c.type}">✓ Goedkeuren en afvinken</button>
+    <div class="aiknoppen">${aiLiveKnop(c)}<button type="button" class="knop klein ${aiLiveOpen(c) ? "" : "prim"}" data-aigoed="${c.id}" data-aitype="${c.type}">✓ Goedkeuren en afvinken</button>
       <button type="button" class="knop klein" data-aiterug="${c.id}" data-aitype="${c.type}">↩ Terug naar ${naam}</button></div></div>`;
 }
 function aiGesprek(c) {
@@ -5055,6 +5068,13 @@ async function hoofdKlik(e) {
     else if (kk.dataset.koppel) { koppelKoers(taak(tid), aid); bewaar(); }
     else if (kk.dataset.nee) { a.nee.push(tid); bewaar(); }
     else { a.taken = a.taken.filter(x => x !== tid); bewaar(); }
+    return;
+  }
+  const ail = e.target.closest("[data-ailive]");
+  if (ail) {
+    const x = aiItem(ail.dataset.ailive, ail.dataset.aitype); if (!x) return;
+    if (!confirm(`„${x.titel}” live zetten? ${agentNaam(aiAgent(x))} krijgt een seintje, zet het live en meldt waar het staat. Daarna keur je het goed.`)) return;
+    if (aiStuur(x, "🚀 Zet het live — akkoord.")) { toast(`🚀 ${agentNaam(aiAgent(x))} zet „${x.titel}” live`); render(); }
     return;
   }
   const aig = e.target.closest("[data-aigelezen]");
