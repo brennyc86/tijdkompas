@@ -125,6 +125,7 @@ const AANBIEDERS = {
   // OpenAI via de Responses API met function calling (zie autoOpenAi); model instelbaar met OPENAI_MODEL of &model=
   openai:     { url: "https://api.openai.com/v1/responses", model: "gpt-4.1-mini", reserve: ["gpt-4o-mini"] },
   openrouter: { url: "https://openrouter.ai/api/v1/chat/completions", model: "openrouter/auto" },
+  grok:       { url: "https://api.x.ai/v1/chat/completions", model: "grok-4.7", reserve: ["grok-4"] },
 };
 const AUTO_REGELS = (agent) => `Je bent "${agent}", een AI-agent die taken uitvoert voor de eigenaar van Tijdkompas (een planner).
 Je krijgt JSON met 'aandacht' (waar je nu iets moet doen) en 'taken' (wat aan jou gegeven is; taken binnen een project staan genest in 'taken').
@@ -148,8 +149,8 @@ function autoAlle(ts, ouder = null, uit = []) { for (const t of ts || []) { uit.
 const vandaagStr = () => new Date(Date.now() + 36e5).toISOString().slice(0, 10);   // ± Nederlandse dag
 async function autoAi(sleutel, f, params, env) {
   const naam = (params.get("ai") || "gemini").toLowerCase(), a = AANBIEDERS[naam];
-  if (!a) return { status: 400, json: { fout: "Onbekende AI; kies gemini, openai of openrouter" } };
-  const eigen = params.get("sleutel") || "", eigenOk = /^[A-Za-z0-9_.-]{20,200}$/.test(eigen);
+  if (!a) return { status: 400, json: { fout: "Onbekende AI; kies gemini, openai, openrouter of grok" } };
+  const eigen = params.get("sleutel") || "", eigenOk = /^[A-Za-z0-9_.-]{20,200}$/.test(eigen) || /^xai-[A-Za-z0-9]{20,}$/.test(eigen);
   // eigen sleutel van de agent; alleen voor OpenAI kan de beheerder een centrale sleutel voor iedereen aanzetten
   // (Cloudflare: secret OPENAI_API_KEY + variabele OPENAI_VOOR_IEDEREEN = ja). Standaard uit.
   const centraal = naam === "openai" && String(env?.OPENAI_VOOR_IEDEREEN || "").toLowerCase() === "ja" ? (env?.OPENAI_API_KEY || "") : "";
