@@ -196,6 +196,11 @@ const mapDocs = new Map();      // mapId → data
 let wachtend = new Map();       // id → {soort, data}: uitnodigingen (lijsten en mappen) waar ik nog niet in zit
 let gebruikerDoc = null;
 const bekend = new Map();       // pad → stabiele JSON zoals laatst gezien/geschreven
+// De stand waarop het geheugen (opslag.d) gebouwd is. Wat je hier wijzigt = verschil met déze stand, niet met de nieuwste
+// serverstand: anders schrijft een apparaat dat net wakker wordt (oude kopie uit de cache) alles wat intussen elders
+// veranderde terug naar zijn oude stand zodra er toevallig iets op opslaan wacht (5 dec: AI-statussen en -logboeken weg).
+const basis = new Map();
+let gebouwd = false;
 // Paden die ook in het geheugen (opslag.d) zitten. Alleen die mogen bij opruimen weg: iets wat net binnenkwam
 // en nog niet in het geheugen staat, is niet "door jou verwijderd" maar gewoon nieuw.
 let inGeheugen = new Set();
@@ -206,7 +211,7 @@ function stop() {
   itemSubs.forEach(f => f()); itemSubs.clear();
   koersSubs.forEach(f => f()); koersSubs.clear(); koersDocs.clear();
   koppelStop();
-  lijstDocs.clear(); itemDocs.clear(); mapDocs.clear(); wachtend = new Map(); bekend.clear(); gebruikerDoc = null; inGeheugen = new Set();
+  lijstDocs.clear(); itemDocs.clear(); mapDocs.clear(); wachtend = new Map(); bekend.clear(); basis.clear(); gebouwd = false; gebruikerDoc = null; inGeheugen = new Set();
   geladen = { gebruiker: false, lijsten: false, mappen: false };
   clearTimeout(schrijfTimer); schrijfTimer = null;
   familieSubs.forEach(f => f()); familieSubs.clear(); familieDocs.clear(); cloud.familieFout.clear();
@@ -593,6 +598,9 @@ function bouw() {
   const itemTitel = new Map([...d.taken, ...d.projecten].map(x => [x.id, x.titel]));
   d.planning = d.planning.map(b => b.titel ? b : { ...b, titel: itemTitel.get(b.item) || titels.blok?.[b.id] || "🔒 Niet geladen" });
   opslag.vervang(d, { stil: true });
+  // basis = hoe dít geheugen er als documenten uitziet (na aanvullen), alleen voor taken/projecten en je gebruikersdocument
+  basis.clear(); for (const [k, v] of naarDocs(opslag.d)) if (ITEMPAD.test(k) || k.startsWith("gebruikers/")) basis.set(k, stabiel(v));
+  gebouwd = true;
   verhuisStraks();
   inGeheugen = new Set([...d.overzichten.map(o => "lijsten/" + o.id), ...(d.mappen || []).map(m => "mappen/" + m.id),
                         ...[...d.taken, ...d.projecten].map(x => `lijsten/${x.overzicht}/items/${x.id}`),
@@ -924,21 +932,29 @@ export function planSchrijven() {
   schrijfTimer = setTimeout(() => { schrijfTimer = null; schrijfVerschil(); }, 400);
 }
 function schrijfVerschil() {
-  if (!cloud.gebruiker) return 0;
+  if (!cloud.gebruiker || !gebouwd) return 0;   // vóór de eerste opbouw is opslag.d nog een oude lokale kopie: niets terugschrijven
   return schrijf(naarDocs(opslag.d), bekend, true);
 }
 // Schrijft wat verschilt van 'oud'; geeft het aantal bewerkingen terug (commit loopt asynchroon door)
 function schrijf(gewenst, oud, opruimen = false) {
   const ik = sessie.ik, ops = [], metInhoud = [];
+  const normaal = oud === bekend;
   for (const [pad, obj] of gewenst) {
     const s = stabiel(obj);
-    if (oud.get(pad) !== s) {
-      // Een taak/project dat al bestond: alleen de velden die híer veranderden. Zo kan een apparaat of tabblad dat nog een
-      // oude stand had (bijv. net wakker, of de synchronisatie liep achter) bij een kleine wijziging — zoals de planning —
-      // niet ongemerkt een afgevinkte taak weer op "open" zetten.
-      const velden = oud === bekend && oud.has(pad) && ITEMPAD.test(pad) ? gewijzigdeVelden(oud.get(pad), obj) : null;
-      ops.push(velden ? ["velden", pad, velden] : ["set", pad, obj]);
-      if (oud === bekend) bekend.set(pad, s);
+    // gewijzigd = anders dan de stand waarop dit geheugen gebouwd is (basis); is alleen de server intussen veranderd,
+    // dan niets schrijven — de volgende opbouw neemt dat over
+    const was = normaal && basis.has(pad) ? basis.get(pad) : oud.get(pad);
+    if (was !== s) {
+      // Een taak/project (of je gebruikersdocument) dat al bestond: alleen de velden die híer veranderden. Zo kan een apparaat
+      // of tabblad met een oude stand (net wakker, synchronisatie liep achter) bij een kleine wijziging — zoals de planning —
+      // niet ongemerkt een afgevinkte taak op "open" zetten of het logboek van een AI wissen.
+      const velden = normaal && was !== undefined && (ITEMPAD.test(pad) || pad.startsWith("gebruikers/")) ? gewijzigdeVelden(was, obj) : null;
+      if (velden && pad.startsWith("gebruikers/")) {
+        for (const k of BESCHERMD) delete velden[k];
+        if (Object.keys(velden).length) ops.push(["gvelden", pad, velden]);
+      } else if (velden) ops.push(["velden", pad, velden]);
+      else if (!normaal || was === undefined || !(ITEMPAD.test(pad) || pad.startsWith("gebruikers/"))) ops.push(["set", pad, obj]);
+      if (normaal) { bekend.set(pad, s); basis.set(pad, s); }
     }
     inGeheugen.add(pad);
   }
@@ -954,7 +970,7 @@ function schrijf(gewenst, oud, opruimen = false) {
       const l = (delen[0] === "lijsten" ? lijstDocs : mapDocs).get(delen[1]);
       if (gewenst.has(delen[0] + "/" + delen[1]) || isIk(l?.eigenaar)) ops.push(["del", pad]);
     }
-    bekend.delete(pad);
+    bekend.delete(pad); basis.delete(pad);
   }
   if (!ops.length && !metInhoud.length) return oud !== bekend ? Promise.resolve(0) : 0;
   cloud.bezig = true; meld();
@@ -966,6 +982,7 @@ function schrijf(gewenst, oud, opruimen = false) {
     if (soort === "set" && pad.startsWith("gebruikers/")) b.set(ref, obj, { mergeFields: Object.keys(obj).filter(k => !BESCHERMD.includes(k)) });
     else if (soort === "set") b.set(ref, obj);
     else if (soort === "velden") b.update(ref, obj);
+    else if (soort === "gvelden") b.set(ref, obj, { mergeFields: Object.keys(obj) });
     else if (soort === "del") b.delete(ref);
     else b.update(ref, { leden: F.arrayRemove(...familie()), ...Object.fromEntries(familie().map(u => [`ledenInfo.${u}`, F.deleteField()])) });
   };
@@ -990,7 +1007,7 @@ function schrijf(gewenst, oud, opruimen = false) {
   // sub-verzamelingen niet vanzelf weg, en de regels willen dat de lijst nog bestaat zolang je de inhoud weghaalt.
   Promise.all(klaar).then(() => Promise.all(metInhoud.map(verwijderMetInhoud))).then(() => {
     // wat niet opgeslagen is, niet als "opgeslagen" onthouden: bij de volgende wijziging wordt het opnieuw geprobeerd
-    for (const [[, pad]] of geweigerd) bekend.delete(pad);
+    for (const [[, pad]] of geweigerd) { bekend.delete(pad); basis.delete(pad); }
     if (geweigerd.length) {
       console.warn("Tijdkompas: niet opgeslagen", geweigerd.map(([[soort, pad, obj], e]) => ({ soort, pad, fout: e?.code || e?.message, obj })));
       const [[, pad], e] = geweigerd[0];
