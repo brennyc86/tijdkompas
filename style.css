@@ -1013,3 +1013,20 @@ dialog.mdlg{width:min(520px,calc(100vw - 16px));padding:14px;overflow:auto}
 /* versie bovenin (v130): direct zien welke versie je gebruikt en of er een nieuwere klaarstaat */
 .versielabel{flex:none;border:1px solid var(--rand);background:transparent;color:var(--meta);border-radius:999px;padding:2px 8px;font-size:12px;cursor:pointer;margin-left:-4px}
 .versielabel.nieuwer{border-color:var(--q-delegeren,#e0a000);color:var(--q-delegeren,#e0a000);font-weight:700}
+
+/* AI-scherm (v138) */
+.paneel.aiaandacht{display:flex;gap:8px;align-items:center;flex-wrap:wrap;text-decoration:none;color:inherit;border-left:3px solid var(--q-delegeren,#e0a000)}
+.aitabelwrap{overflow-x:auto}
+.aitabel{width:100%;border-collapse:collapse;font-size:14px}
+.aitabel th,.aitabel td{text-align:left;padding:8px;border-bottom:1px solid var(--rand);vertical-align:top}
+.aitabel th{color:var(--meta);font-weight:600}
+#nav a{position:relative}
+.navteller{position:absolute;top:2px;right:6px;min-width:16px;height:16px;border-radius:8px;background:var(--q-doen,#d33);color:#fff;font-size:10px;line-height:16px;text-align:center;padding:0 3px}
+.navteller:empty{display:none}
+/* v138: 9 knoppen onderin passen ook op een smalle telefoon */
+@media (max-width:760px){
+  .nav a{min-width:0;padding:6px 1px;font-size:10px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .navteller{right:2px}
+  .airij{flex-wrap:wrap}
+  .airij .ibody{flex-basis:100%}
+}

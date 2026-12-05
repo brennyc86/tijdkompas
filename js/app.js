@@ -651,7 +651,7 @@ $("#ovChips").addEventListener("click", (e) => {
 // ---------- weergaves ----------
 // Boodschappen: eigen module; de invoer (wat je aan het typen bent) blijft staan als de pagina opnieuw getekend wordt
 const boodschappen = () => `<div class="bspagina">${boodschappenWeergave()}</div>`;
-const weergaves = { vandaag, matrix, projecten, taken, agenda, boodschappen, inzicht, koers, instellingen };
+const weergaves = { vandaag, matrix, projecten, taken, agenda, boodschappen, inzicht, koers, ai: aiPagina, instellingen };
 function huidige() { const h = location.hash.slice(1); return weergaves[h] ? h : "vandaag"; }
 
 // Koppelingen (agenda's, takenlijsten, schijf) horen bij het hele Tijdkompas: via de cloud gedeeld met al je inlogs
@@ -666,6 +666,7 @@ function render() {
   renderChips();
   const v = huidige();
   $$("#nav a").forEach(a => a.classList.toggle("actief", a.dataset.v === v));
+  try { const n = aiTelling().totaal, t = document.querySelector("#nav a[data-v='ai'] .navteller"); if (t) t.textContent = n ? String(n) : ""; } catch {}
   const scroll = window.scrollY;
   const inv = $("#bsInvoer"), bsTekst = inv?.value, bsFocus = inv && document.activeElement === inv, bsPos = inv?.selectionStart;
   // half getypte antwoorden aan een AI-agent (op Vandaag) niet kwijtraken bij het verversen
@@ -790,8 +791,7 @@ function vandaag() {
   ${weekplanBlok()}
   ${herplanBlok()}
   ${botsingBlok()}
-  ${aiWachtBlok()}
-  ${aiBeoordelenBlok()}
+  ${aiVandaagRegel()}
   ${buitenBlok()}
   ${snelInvoer()}
   <div class="raster2">
@@ -816,7 +816,6 @@ function vandaag() {
         <div class="stat"><b>${open.filter(t => kwadrant(t) === "doen").length}</b><span>urgent &amp; belangrijk</span></div>
         <div class="stat" title="Werkelijke tijd gedeeld door geschatte tijd (afgeronde taken)"><b>${kal.n >= 3 ? "×" + kal.factor.toFixed(2) : "–"}</b><span>schatfactor${kal.n < 3 ? " (na 3 taken)" : ""}</span></div>
       </div>
-      ${aiWerkBlok()}
       ${opMij.length ? `<h3>⏳ Anderen wachten op jou</h3><div class="lijst">${opMij.map(t => itemRij(t)).join("")}</div>` : ""}
       ${koersVandaag()}
       ${binnenWeek.length ? `<h3>Deadlines komende 7 dagen</h3>
@@ -828,6 +827,47 @@ function vandaag() {
 // ===== AI-taken =====
 /** Op Vandaag: waar je agenten nu aan werken en wat klaarstaat om opgepakt te worden. Wat nog op een andere taak wacht,
  *  komt pas als die af is; vragen en "ter beoordeling" staan al bovenaan (aiBeoordelenBlok). */
+/** Wat er bij je AI-agenten op jou wacht (vragen, nieuwe berichten, ter beoordeling, vastgelopen/wachtend) */
+function aiTelling() {
+  const alle = [...d().projecten, ...d().taken].filter(isAi);
+  const vragen = alle.filter(x => (x.status !== "klaar" || x.ai?.aan) && aiVraagOpen(x)).length;
+  const berichten = alle.filter(x => aiBerichtNieuw(x)).length;
+  const klaar = alle.filter(x => x.status !== "klaar" && aiStatus(x) === "beoordelen").length;
+  const wacht = Object.keys(d().aiWacht || {}).length + aiStiltes().length;
+  return { vragen, berichten, klaar, wacht, totaal: vragen + berichten + klaar + wacht };
+}
+/** Op Vandaag nog maar één regel: wat er op jou wacht, met een knop naar het AI-scherm */
+function aiVandaagRegel() {
+  const n = aiTelling(); if (!n.totaal) return "";
+  const delen = [n.vragen && `❓ ${n.vragen} ${n.vragen === 1 ? "vraag" : "vragen"}`, n.berichten && `💬 ${n.berichten} ${n.berichten === 1 ? "nieuw bericht" : "nieuwe berichten"}`,
+                 n.klaar && `👀 ${n.klaar} ter beoordeling`, n.wacht && `⏸ ${n.wacht} ${n.wacht === 1 ? "agent wacht of reageert niet" : "agenten wachten of reageren niet"}`].filter(Boolean);
+  return `<a class="paneel aiaandacht" href="#ai"><b>🤖 Je AI-agenten:</b> ${delen.join(" · ")} <span class="knop klein prim" style="margin-left:auto">Naar AI →</span></a>`;
+}
+/** Het AI-scherm: alles van je agenten bij elkaar, plus een overzicht per agent */
+function aiPagina() {
+  const agenten = alleAgenten(), alle = [...d().projecten, ...d().taken].filter(isAi), dag = vandaagStr();
+  const NAAM = { gemini: "Gemini", openai: "OpenAI", grok: "Grok", openrouter: "OpenRouter" };
+  const auto = (t) => { const a = aiAutoInfo(t); return a ? `⚡ ${NAAM[a.ai] || a.ai} automatisch${a.sleutel ? "" : " (geen sleutel!)"}` : t.sein ? "🔔 met seintje" : "handmatig"; };
+  const rijen = agenten.map(t => {
+    const van = alle.filter(x => aiAgent(x) === t.aid), open = van.filter(x => x.status !== "klaar");
+    const logs = van.flatMap(x => (x.ai?.log || []).filter(l => l.door && l.door !== "jij")), laatst = logs.map(l => l.t).sort().at(-1);
+    const vandaag = logs.filter(l => String(l.t || "").slice(0, 10) === dag).length;
+    const w = d().aiWacht?.[t.aid], st = aiStand.get(t.id) || {};
+    const staat = w ? `⏸ ${esc(w.soort === "limiet" ? "limiet bereikt" : w.soort === "toestemming" ? "wacht op toestemming" : "wacht")}` : aiStiltes().some(x => x.aid === t.aid) ? "⚠️ reageert niet" : st.fout ? "⚠️ link werkt niet" : "✓ actief";
+    return `<tr><td><b>${esc(t.naam)}</b>${t.vanUid ? ` <small class="hint">🔗 ${esc((t.email || "").split("@")[0])}</small>` : ""}</td><td>${auto(t)}</td>
+      <td>${open.length}${open.length ? ` <small class="hint">(${open.filter(x => aiStatus(x) === "bezig").length} bezig, ${open.filter(x => aiStatus(x) === "beoordelen").length} ter beoordeling)</small>` : ""}</td>
+      <td>${laatst ? esc(new Date(laatst).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })) : "–"}</td>
+      <td>${vandaag}${aiAutoInfo(t) ? " / 30" : ""}</td><td>${staat}</td></tr>`;
+  }).join("");
+  return `<div class="titelbalk"><h1>🤖 AI</h1><span class="sub">je AI-agenten en wat ze voor je doen</span></div>
+  ${aiWachtBlok()}
+  ${aiBeoordelenBlok()}
+  <h3>Je agenten</h3>
+  ${agenten.length ? `<div class="aitabelwrap"><table class="aitabel"><thead><tr><th>Agent</th><th>Werkt</th><th>Open taken</th><th>Laatst actief</th><th>Meldingen vandaag</th><th>Status</th></tr></thead><tbody>${rijen}</tbody></table></div>
+    <p class="hint">Gebruik en resterend tegoed per AI (bijv. de 5-uurs- en weeklimiet van Claude) volgen: dat zoek ik nog uit. Agenten beheren: <a href="#instellingen" data-tab="koppelingen">Instellingen → Agenda's &amp; accounts → AI-agenten</a>.</p>`
+    : `<p class="hint">Nog geen agenten. Maak er een in <a href="#instellingen" data-tab="koppelingen">Instellingen → Agenda's &amp; accounts → AI-agenten</a>.</p>`}
+  ${aiWerkBlok() || `<p class="hint">Je agenten hebben nu niets onder handen.</p>`}`;
+}
 function aiWerkBlok() {
   // uit álle lijsten (ook die je bovenaan hebt uitgezet of van je gekoppelde account): wat niet in beeld is, licht
   // een AI-project met taken die allemaal af (goedgekeurd) zijn, hoeft hier niet meer: daar valt niets op te pakken
