@@ -3,6 +3,7 @@ import { opslag, bewaar, KWADRANTEN, kwadrant, IMPACTVAKKEN, impactVak, isAi, ai
          nieuweTaak, nieuwProject, werkBij, verwijder, koppel, rondAf, heropen, linkInfo, kalibratie, uid, locatie, effectieveLocatie, sessie,
          map, submappen, lijstenIn, lijstenOnder, mappenOnder, mapPad, boom, lijstVolgorde, idsVan,
          afspraak, koersVan, binnenDoel, koersScore, koersSuggesties, koppelKoers, mijnId, isIk, personen, naamVanPersoon, isMijn, isTeam, wie, wachtNogOp, wachtenOp, maaktKring, anderen as andereLeden, agentHaak, actueel } from "./data.js";
+import { aiLogo } from "./ailogo.js";
 import { familieHaak, planAutomatisch, werkGeplandBij, doelDatum, harde, prioriteit, googleLink, outlookLink, maakIcs, leesIcs, dagStr, dagIndeling, eventSoort, SOORTEN,
   AFWIJKING, aftrekken, maakRuimte, magWijkenVoor, wijkbaar, plekGebonden, plaatsMetWijken, telt, isHerinnering, buitenBeschikbaarheid, regelVoor, rolKeuze, afspraakSleutel, standaardTijden, afwijkingOp, afwijkingDatums, zetAfwijking, dagTijden, tijdenZonder, tijdenMet, effLijst, rolBotsingen, planStatus, grootsteGat, voorstellen as planVoorstellen, botsingen, raster, metVoorrang, plaatsVanaf, vrijkomend, vrijeTijd, trekAllesNaarVoren, nogNodig, plaatsBlok, haalBlokWeg, plekVan, doorGelinktIngepland, reisRond, plaatsVan, herkenLocatie } from "./plan.js";
 import { ids, verbindingen as alleVerbindingen, heeft, isVerlopen, voorbereiden, koppelGoogle, koppelMs, vernieuw, ontkoppel, zonderDoel, koppelHaak, neemGedeeldeOver, blijvendHaak, maakBlijvend, blijvendMogelijk, vernieuwStil } from "./koppeling.js";
@@ -323,6 +324,10 @@ function alsAllesDicht(verder, n = 0) {
 }
 function aiTag(it) {
   if (!isAi(it) || it.status === "klaar") return "";
+  const lg = aiLogo(agentNaam(aiAgent(it)), 14);
+  return aiTagKaal(it).replace(/<span class="tag aitag([^"]*)"([^>]*)>(?:🤖 )?/, (m, k, r) => `<span class="tag aitag${k}"${r}>${lg} `);
+}
+function aiTagKaal(it) {
   const st = aiStatus(it), n = (it.ai?.deeltaken || []).length, k = (it.ai?.deeltaken || []).filter(x => x.klaar).length;
   const naam = esc(agentNaam(aiAgent(it)));
   if (aiVraagOpen(it)) return `<span class="tag aitag actie" title="${naam} wacht op je antwoord — open de taak om te antwoorden">❓ Vraag van ${naam}</span>`;
@@ -858,7 +863,7 @@ function aiPagina() {
     const vandaag = logs.filter(l => String(l.t || "").slice(0, 10) === dag).length;
     const w = d().aiWacht?.[t.aid], st = aiStand.get(t.id) || {};
     const staat = w ? `⏸ ${esc(w.soort === "limiet" ? "limiet bereikt" : w.soort === "toestemming" ? "wacht op toestemming" : "wacht")}` : aiStiltes().some(x => x.aid === t.aid) ? "⚠️ reageert niet" : st.fout ? "⚠️ link werkt niet" : "✓ actief";
-    return `<tr><td><b>${esc(t.naam)}</b>${t.vanUid ? ` <small class="hint">🔗 ${esc((t.email || "").split("@")[0])}</small>` : ""}</td><td>${(t.toegang || []).map(esc).join(", ") || "–"}</td><td>${auto(t)}</td>
+    return `<tr><td class="ainaam">${aiLogo(t.naam, 18)} <b>${esc(t.naam)}</b>${t.vanUid ? ` <small class="hint">🔗 ${esc((t.email || "").split("@")[0])}</small>` : ""}</td><td>${(t.toegang || []).map(esc).join(", ") || "–"}</td><td>${auto(t)}</td>
       <td>${open.length}${open.length ? ` <small class="hint">(${open.filter(x => aiStatus(x) === "bezig").length} bezig, ${open.filter(x => aiStatus(x) === "beoordelen").length} ter beoordeling)</small>` : ""}</td>
       <td>${laatst ? esc(new Date(laatst).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })) : "–"}</td>
       <td>${vandaag}${aiAutoInfo(t) ? " / 30" : ""}</td><td>${staat}</td></tr>`;
@@ -894,7 +899,7 @@ function aiBerichtenBlok(lijst) {
   if (!lijst.length) return "";
   return `<div class="paneel aibeoordeel aiberichten"><h3 style="margin-top:0">💬 Nieuwe berichten van je agenten</h3>
     ${lijst.map(x => { const v = x.ai.chat.at(-1);
-      return `<div class="airij"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">🤖 ${esc(v.naam || agentNaam(aiAgent(x)))} · ${esc(v.t ? fmtTijd(v.t) : "")}${x.status === "klaar" ? " · al goedgekeurd" : ""}</small>
+      return `<div class="airij"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">${aiLogo(v.naam || agentNaam(aiAgent(x)), 13)} ${esc(v.naam || agentNaam(aiAgent(x)))} · ${esc(v.t ? fmtTijd(v.t) : "")}${x.status === "klaar" ? " · al goedgekeurd" : ""}</small>
         <div class="aitekst">${esc(v.tekst)}</div>
         <div class="aiinvoer"><textarea data-aiantwoord="${x.id}" rows="1" placeholder="Reageren (hoeft niet)…"></textarea><button type="button" class="knop klein" data-aiantwoordstuur="${x.id}" data-aitype="${x.type}">Reageren</button>
         <button type="button" class="knop klein" data-aigelezen="${x.id}" data-aitype="${x.type}">✓ Gelezen</button></div></div></div>`; }).join("")}</div>`;
@@ -903,7 +908,7 @@ function aiVragenBlok(lijst) {
   if (!lijst.length) return "";
   return `<div class="paneel aibeoordeel aivragen"><h3 style="margin-top:0">❓ Vragen van je agenten</h3>
     ${lijst.map(x => { const v = x.ai.chat.at(-1);
-      return `<div class="airij"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">🤖 ${esc(v.naam || agentNaam(aiAgent(x)))}</small>
+      return `<div class="airij"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">${aiLogo(v.naam || agentNaam(aiAgent(x)), 13)} ${esc(v.naam || agentNaam(aiAgent(x)))}</small>
         <div class="aitekst">${esc(v.tekst)}</div>
         <div class="aiinvoer"><textarea data-aiantwoord="${x.id}" rows="2" placeholder="Je antwoord…"></textarea><button type="button" class="knop klein prim" data-aiantwoordstuur="${x.id}" data-aitype="${x.type}">Antwoorden</button></div></div></div>`; }).join("")}</div>`;
 }
@@ -912,7 +917,7 @@ function aiKlaarBlok() {
   if (!lijst.length) return "";
   return `<div class="paneel aibeoordeel"><h3 style="margin-top:0">🤖 Ter beoordeling <small class="hint">${lijst.length === 1 ? "een agent is klaar met één taak" : `je agenten zijn klaar met ${lijst.length} taken`}</small></h3>
     ${lijst.map(x => { const laatste = (x.ai?.log || []).at(-1);
-      return `<div class="airij" data-id="${x.id}" data-type="${x.type}"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">🤖 ${esc(agentNaam(aiAgent(x)))}</small>
+      return `<div class="airij" data-id="${x.id}" data-type="${x.type}"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">${aiLogo(agentNaam(aiAgent(x)), 13)} ${esc(agentNaam(aiAgent(x)))}</small>
         ${laatste ? `<div class="hint aitekst">${esc(laatste.door || "AI")}: ${esc(laatste.tekst).slice(0, 400)}</div>` : ""}</div>
         <div class="aiknoppen">${aiLiveKnop(x)}<button type="button" class="knop klein ${aiLiveOpen(x) ? "" : "prim"}" data-aigoed="${x.id}" data-aitype="${x.type}">✓ Goedkeuren</button>
         <button type="button" class="knop klein" data-aiterug="${x.id}" data-aitype="${x.type}">↩ Terug naar ${esc(agentNaam(aiAgent(x)))}</button></div></div>`; }).join("")}</div>`;
@@ -1013,7 +1018,8 @@ function aiWachtBlok() {
     return (dag ? "" : x.toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam", weekday: "short", day: "numeric", month: "short" }) + " ") + x.toLocaleTimeString("nl-NL", { timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit" }); };
   return `<div class="paneel aiwacht">${w.map(([aid, x]) => {
     const naam = esc(agentNaam(aid) !== "AI" ? agentNaam(aid) : x.naam || "AI"), waar = x.waar ? esc(x.waar) : naam;
-    const kop = x.soort === "toestemming" ? `🔐 ${naam} wacht op jouw toestemming in <b>${waar}</b>` : x.soort === "limiet" ? `⏳ ${naam} kan even niet verder: limiet bereikt${x.tot ? ` — weer verder om <b>${esc(tijd(x.tot))}</b>` : ""}` : `⏸ ${naam} kan niet verder`;
+    const lg = aiLogo(agentNaam(aid) !== "AI" ? agentNaam(aid) : x.naam, 15);
+    const kop = x.soort === "toestemming" ? `🔐 ${lg} ${naam} wacht op jouw toestemming in <b>${waar}</b>` : x.soort === "limiet" ? `⏳ ${lg} ${naam} kan even niet verder: limiet bereikt${x.tot ? ` — weer verder om <b>${esc(tijd(x.tot))}</b>` : ""}` : `⏸ ${lg} ${naam} kan niet verder`;
     return `<div class="aiwachtrij"><div><div>${kop}</div>${x.tekst ? `<div class="hint">${esc(x.tekst)}</div>` : ""}<div class="hint">sinds ${esc(tijd(x.t))}${x.taak && x.taak !== "algemeen" && (taak(x.taak) || project(x.taak)) ? ` · bij „${esc((taak(x.taak) || project(x.taak)).titel)}”` : ""}</div></div>
       <button type="button" class="knop klein" data-aiwachtweg="${esc(aid)}" title="Melding weghalen (bijv. als je het geregeld hebt)">Gezien</button></div>`; }).join("")}${stilHtml}</div>`;
 }
@@ -2362,7 +2368,7 @@ function aiToegangBlok() {
   const vanAgent = (aid) => [...d().projecten, ...d().taken].filter(x => x.ai?.aan && x.ai.agent === aid && x.status !== "klaar");
   const wanneer = (iso) => iso ? new Date(iso).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
   const rij = (t) => { const st = aiStand.get(t.id) || {}, n = vanAgent(t.aid), bo = n.filter(x => aiStatus(x) === "beoordelen").length;
-    return `<div class="paneel feedrij" data-aitoegang="${esc(t.id)}">
+    return `<div class="paneel feedrij" data-aitoegang="${esc(t.id)}"><div class="ainaamkop">${aiLogo(t.naam, 22)} <b>${esc(t.naam)}</b></div>
       <label class="veld">Naam van de agent <small class="hint">(bijv. Claude, ChatGPT, Copilot — zo kies je hem bij een taak)</small><input type="text" data-aiveld="naam" value="${esc(t.naam)}" maxlength="100"></label>
       ${aiToegangKeuze(t)}
       <label class="veld">Reageert normaal binnen <small class="hint">(minuten; reageert de agent langer niet op een nieuwe taak of jouw antwoord, dan zie je dat bovenaan Vandaag — misschien is hij vastgelopen)</small><input type="number" min="2" max="1440" step="1" data-aiveld="reactie" value="${t.reactie || 5}" style="max-width:110px"></label>

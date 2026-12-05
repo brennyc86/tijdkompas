@@ -1057,3 +1057,8 @@ dialog.mdlg{width:min(520px,calc(100vw - 16px));padding:14px;overflow:auto}
 /* v142: ook tonen in andere lijsten */
 details.ookin summary{cursor:pointer;font-weight:600}
 details.ookin .ookinvink{display:flex;gap:8px;align-items:center;padding:3px 0;font-weight:400}
+
+/* logo's van AI-diensten (js/ailogo.js) */
+.ailogo{display:inline-block;vertical-align:-0.18em;flex:none;line-height:1}
+.ainaamkop{display:flex;align-items:center;gap:8px;font-size:1.05em;margin-bottom:6px}
+td.ainaam{white-space:nowrap}
