@@ -5521,6 +5521,22 @@ voorbereiden();
 cloudStart();
 startSchijf();
 verbindingen().filter(isVerlopen).forEach(v => verlopenSessies.set(v.id, v));
+// Google geeft een toegangssleutel die een uur geldig is, en een nieuwe vragen mag alleen tijdens een klik (pop-upregels).
+// Daarom: bij je eerstvolgende klik of toets, als een Google-koppeling (bijna) verlopen is, ongemerkt een nieuwe sleutel vragen.
+// Google geeft die zonder vragen omdat je al toestemming gaf (hooguit flitst er even een venstertje).
+const gVernieuwd = new Map();
+function googleBijKlik() {
+  for (const v of verbindingen()) {
+    if (v.soort !== "google" || !v.email) continue;
+    const bijna = !v.token || Date.now() > (v.verloopt || 0) - 10 * 6e4;
+    if (!bijna || Date.now() - (gVernieuwd.get(v.id) || 0) < 3 * 6e4) continue;
+    gVernieuwd.set(v.id, Date.now());
+    vernieuw(v).then(() => { verlopenSessies.delete(v.id); render(); }).catch(() => {});   // lukt het niet, dan blijft de bekende 'opnieuw verbinden'
+    break;   // één per klik
+  }
+}
+document.addEventListener("pointerdown", googleBijKlik, true);
+document.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") googleBijKlik(); }, true);
 
 // Gedeelde link / bookmarklet / Android-delen: ?nieuw=1&titel=…&url=…&tekst=…
 (() => {
