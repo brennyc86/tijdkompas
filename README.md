@@ -30,6 +30,7 @@ Planner voor werk, privé en hobby's: projecten en taken, de Eisenhower-matrix (
 
 - **Een lijst verwijderen**: je kiest wat er met de inhoud gebeurt: verplaatsen naar een andere lijst, naar een nieuwe lijst, of alles definitief verwijderen (taken én gedeelde koersafspraken; je eigen koersafspraken blijven bestaan, zonder lijst).
 
+- **Ook tonen in**: een taak of project staat in één lijst (daar wordt het ingepland en gesynchroniseerd), maar je kunt het bij *Ook tonen in* ook in andere lijsten laten zien, bijv. Tijdkompas in Werk én Privé. Taken in een project doen mee met hun project. Wie alleen die andere lijst met je deelt, ziet het niet: delen loopt via de eigen lijst.
 - Lijsten staan in **mappen**, zo diep als je wilt (📁 Werk → 💼 Team, 🌱 Werkgroep, 📁 Projecten 2027 → …). Een lijst bevat nooit een lijst.
 - Verplaatsen met „In map”, hernoemen in het naamveld (Instellingen → Mappen & lijsten). Map verwijderen = de inhoud schuift een niveau omhoog.
 - **⚙️ overal**: kijk je naar één lijst of map, dan staat bovenin „⚙️ naam” — daar wijzig je alles (soort, tijden, verdeling, map, delen, koersafspraken), ook later bij op- of afschalen. Ook via ⚙️ in het ▾-mapmenu.

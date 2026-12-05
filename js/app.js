@@ -113,7 +113,7 @@ const THEMAS = {
 const THEMASOORT = { gewoon: ["", "Kleuren", ""], contrast: ["◐", "Hoog contrast", "extra sterk contrast en duidelijke randen, voor als je slechter ziet of in fel licht werkt"], zw: ["◑", "Zwart-wit", "zonder kleur: de kwadranten verschillen in grijstint en hebben hun naam erbij"], kleurenblind: ["👁", "Voor kleurenblinden", "kleuren die ook bij kleurenblindheid uit elkaar te houden zijn; de vier verschillen onderling in licht/donker en blauw/geel, dus je kunt per account een ander kiezen"] };
 /** Lijsten van een gelinkt account (privé ↔ werk) blijven zichtbaar maar vallen minder op; die van jou vallen op. */
 /** Eerst wat van het account is waarmee je bent ingelogd, daarna wat van je gekoppelde account(s) komt */
-const vanGekoppeld = (x) => inFocus(x?.overzicht) ? 0 : 1;
+const vanGekoppeld = (x) => inFocus(x?.overzicht) || ookInVan(x).some(inFocus) ? 0 : 1;
 function inFocus(ovId) {
   const o = overzicht(ovId), fam = sessie.familie || [];
   return !(o?.eigenaar && fam.length > 1 && o.eigenaar !== sessie.ik && fam.includes(o.eigenaar));
@@ -137,7 +137,9 @@ function actieveOverzichten() {
   const a = actief.filter(i => ids.includes(i));
   return a.length ? a : ids;
 }
-const zichtbaar = (it) => actieveOverzichten().includes(it.overzicht);
+/** Lijsten waarin een item ook getoond wordt (opgeslagen blijft het in zijn eigen lijst); taken erven dat van hun project */
+const ookInVan = (it) => [...(it?.ookIn || []), ...(it?.project ? project(it.project)?.ookIn || [] : [])];
+const zichtbaar = (it) => { const a = actieveOverzichten(); return a.includes(it.overzicht) || ookInVan(it).some(i => a.includes(i)); };
 /** Waar komt iets nieuws zonder project standaard terecht: in de lijst die je nu actief hebt (bij meerdere: de eerste van
  *  je eigen account, niet van een gekoppeld account) */
 function standaardLijst() {
@@ -2997,6 +2999,11 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
           ? `<option disabled>${"\u2003".repeat(r.diepte)}${esc(r.x.icoon)} ${esc(r.x.naam)}</option>`
           : `<option value="${r.x.id}" ${r.x.id === c.overzicht ? "selected" : ""}>${"\u2003".repeat(r.diepte)}${esc(r.x.icoon)} ${esc(r.x.naam)}</option>`).join("")}</select></label>
         ${isProj ? "" : `<label class="veld">Project<select name="project"><option value="">— losse taak —</option>${projectOpties(c.project)}</select></label>`}
+        ${(() => { const ander = boom().filter(r => r.soort !== "map" && !r.x.slot && r.x.id !== c.overzicht); if (!ander.length) return "";
+          const aan = new Set(c.ookIn || []);
+          return `<details class="veld ookin"${aan.size ? " open" : ""}><summary>Ook tonen in${aan.size ? ` <small class="hint">(${aan.size})</small>` : ""}</summary>
+            <div class="hint">Het blijft in de lijst hierboven staan (daar wordt het ook ingepland en gesynchroniseerd), maar je ziet het ook bij deze lijsten.${isProj ? " Geldt ook voor de taken in dit project." : ""}</div>
+            ${ander.map(r => `<label class="ookinvink"><input type="checkbox" name="ookIn" value="${esc(r.x.id)}"${aan.has(r.x.id) ? " checked" : ""}> ${esc(r.x.icoon)} ${esc(r.x.naam)}</label>`).join("")}</details>`; })()}
         <label class="veld">📍 Locatie<select name="locatie">${(() => { const volg = locatie(effectieveLocatie({ ...c, locatie: "" }));
           return `<option value="">${volg ? "Zoals " + (c.project && !isProj ? "project/" : "") + "lijst: " + esc(volg.naam) : "Geen vaste plek"}</option>` +
             d().locaties.map(l => `<option value="${l.id}" ${l.id === c.locatie ? "selected" : ""}>${esc(l.icoon)} ${esc(l.naam)}${l.reistijd ? ` (${l.reistijd} min)` : ""}</option>`).join(""); })()}</select></label>
@@ -3050,7 +3057,8 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
   // concept bijwerken uit formuliervelden (zodat hertekenen niets kwijtraakt)
   const lees = () => {
     const f = $("#editForm"); if (!f) return;
-    c.titel = f.titel.value.trim(); c.overzicht = f.overzicht.value; c.notitie = f.notitie.value; if (f.omschrijving) c.omschrijving = f.omschrijving.value.slice(0, 20000);
+    c.titel = f.titel.value.trim(); c.overzicht = f.overzicht.value; c.notitie = f.notitie.value;
+    if (f.querySelector("[name=ookIn]")) { const ook = [...f.querySelectorAll("[name=ookIn]:checked")].map(x => x.value).filter(id => id !== c.overzicht); if (ook.length) c.ookIn = ook; else delete c.ookIn; } if (f.omschrijving) c.omschrijving = f.omschrijving.value.slice(0, 20000);
     if (f.deadline) { c.deadline = f.deadline.value; c.streef = f.streef.value; } c.locatie = f.locatie.value;
     const ks = $("[name=koers]", f); if (ks) c.koersId = ks.value;
     if (f.klaarOp?.value) c.klaarOp = new Date(f.klaarOp.value).toISOString();
@@ -3068,6 +3076,7 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
     const opdeling = $("#editForm").opdeling?.value || "";
     const velden = { titel: c.titel, overzicht: c.overzicht, notitie: c.notitie, deadline: c.deadline, streef: c.streef, schatting: c.schatting,
                      werkelijk: c.werkelijk, urgent: c.urgent, belangrijk: c.belangrijk, impact: c.impact ?? null, inspanning: c.inspanning ?? null, omschrijving: c.omschrijving || "", ...(c.ai ? { ai: aiSamen(item, c.ai) } : {}), links: c.links, gedeeldMet: c.gedeeldMet, locatie: c.locatie || "" };
+    velden.ookIn = (c.ookIn || []).filter(id => id !== c.overzicht);   // ook tonen in andere lijsten (leeg = alleen de eigen lijst)
     if (!isProj) { velden.wie = c.wie; velden.wachtOp = c.wachtOp; }
     else {
       velden.icoon = c.icoon || ""; velden.kort = c.kort || ""; velden.looptijd = c.looptijd; velden.doel = c.doel || "";

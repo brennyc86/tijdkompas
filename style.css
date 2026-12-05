@@ -1054,3 +1054,6 @@ dialog.mdlg{width:min(520px,calc(100vw - 16px));padding:14px;overflow:auto}
   .takentabs{display:flex}
   .nav.takenopen a.navsub{display:none}
 }
+/* v142: ook tonen in andere lijsten */
+details.ookin summary{cursor:pointer;font-weight:600}
+details.ookin .ookinvink{display:flex;gap:8px;align-items:center;padding:3px 0;font-weight:400}

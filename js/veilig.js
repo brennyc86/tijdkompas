@@ -135,6 +135,7 @@ export function ontsmet(n) {
       if (x.ouder != null && x.ouder !== "" && (!veiligId(x.ouder) || x.ouder === x.id)) x.ouder = "";
       if (x.project && !veiligId(x.project)) x.project = "";
       if (Array.isArray(x.wachtOp)) x.wachtOp = idLijst(x.wachtOp);
+      if (x.ookIn != null) { x.ookIn = Array.isArray(x.ookIn) ? idLijst(x.ookIn).filter(id => id !== x.overzicht).slice(0, 20) : []; if (!x.ookIn.length) delete x.ookIn; }
       for (const k of ["impact", "inspanning"]) if (x[k] != null && typeof x[k] !== "boolean") delete x[k];
       if (x.ai != null) x.ai = veiligeAi(x.ai);
       if (x.omschrijving != null) x.omschrijving = tekst(x.omschrijving, 20000);
