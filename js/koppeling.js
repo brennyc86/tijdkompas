@@ -151,8 +151,65 @@ export async function koppelGoogle(doelen = ["agenda"], email = "") {
   if (geweigerd.length === doelen.length) throw new Error(`Je hebt geen toestemming gegeven voor ${geweigerd.map(d => DOELNAAM[d] || d).join(" en ")}. Probeer opnieuw en vink het aan.`);
   return v;
 }
+// ---------- blijvende Google-koppeling (via het doorgeefluik) ----------
+// Google geeft de browser alleen sleutels van 1 uur. Met 'blijvend verbinden' wisselt het doorgeefluik een eenmalige code
+// in voor een vernieuwsleutel en geeft die versleuteld terug (v.blijvend). Alleen het doorgeefluik kan hem openen, en alleen
+// voor dezelfde Tijdkompas-inlog. Daarmee haalt de app ongemerkt een nieuwe toegangssleutel, ook na dagen.
+export const blijvendHaak = { idToken: null };   // de app zet hier een functie die het Firebase-ID-token geeft
+async function doorgeefluik(pad, body) {
+  const r = await fetch(CONFIG.icsProxy + "/google/" + pad, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const f = new Error(j.fout || `Doorgeefluik ${r.status}`); f.status = r.status; throw f; }
+  return j;
+}
+let blijvendStand = null;
+/** Is het doorgeefluik ingesteld voor blijvende koppelingen? (één keer per sessie gevraagd) */
+export function blijvendMogelijk() {
+  if (!blijvendStand) blijvendStand = doorgeefluik("status").then(j => !!j.klaar).catch(() => false);
+  return blijvendStand;
+}
+/** Blijvend verbinden: moet binnen een klik starten (Google opent een venster). */
+export function maakBlijvend(v) {
+  if (!ids().google) return Promise.reject(new Error("Google-koppeling is nog niet ingesteld"));
+  if (!window.google?.accounts?.oauth2) { googleClient().catch(() => {}); return Promise.reject(new Error("Google wordt nog geladen — klik nog een keer")); }
+  const code = new Promise((ok, fout) => {
+    google.accounts.oauth2.initCodeClient({
+      client_id: ids().google, scope: scopesVoor(G_SCOPES, doelenVan(v)).join(" "), ux_mode: "popup", select_account: false,
+      login_hint: v.email, hint: v.email, include_granted_scopes: true,
+      callback: (r) => r.error ? fout(new Error(r.error_description || r.error)) : ok(r.code),
+      error_callback: (e) => fout(new Error(e?.type === "popup_closed" ? "Venster gesloten" : (e?.message || e?.type || "Verbinden mislukt"))),
+    }).requestCode();
+  });
+  return code.then(async (c) => {
+    const idToken = await blijvendHaak.idToken?.();
+    if (!idToken) throw new Error("Log eerst in op Tijdkompas");
+    const r = await doorgeefluik("ruil", { code: c, idToken });
+    if (r.email && r.email.toLowerCase() !== String(v.email).toLowerCase()) throw new Error(`Je koos ${r.email}; kies ${v.email}`);
+    const nv = { ...(verbindingen().find(x => x.id === v.id) || v), blijvend: r.blob };
+    bewaarToken(nv, r); return werkV(nv);
+  });
+}
+const stilBezig = new Map();
+/** Ongemerkt een nieuwe toegangssleutel halen met de blijvende koppeling; null als dat niet kan. */
+export function vernieuwStil(v) {
+  if (v?.soort !== "google" || !v.blijvend || !blijvendHaak.idToken) return Promise.resolve(null);
+  if (stilBezig.has(v.id)) return stilBezig.get(v.id);
+  const p = (async () => {
+    try {
+      const idToken = await blijvendHaak.idToken(); if (!idToken) return null;
+      const r = await doorgeefluik("vernieuw", { blob: v.blijvend, idToken });
+      const nv = { ...(verbindingen().find(x => x.id === v.id) || v) }; bewaarToken(nv, r); return werkV(nv);
+    } catch (e) {
+      // ingetrokken of onleesbaar: niet blijven proberen (dan weer gewoon 'opnieuw verbinden')
+      if (e.status === 410) { const nv = { ...(verbindingen().find(x => x.id === v.id) || v) }; delete nv.blijvend; werkV(nv); }
+      return null;
+    } finally { stilBezig.delete(v.id); }
+  })();
+  stilBezig.set(v.id, p); return p;
+}
 export async function vernieuw(v) {
   if (v.soort === "ms") { await msToken(v, true); return v; }
+  const stil = await vernieuwStil(v); if (stil) return stil;
   const r = await vraagGoogleToken({ prompt: "", hint: v.email, login_hint: v.email, scope: scopesVoor(G_SCOPES, doelenVan(v)).join(" ") });
   bewaarToken(v, r); return werkV(v);
 }
@@ -227,12 +284,21 @@ export function maakPrimair(v) { bewaarV(verbindingen().map(x => ({ ...x, primai
 // ================= API-aanroepen =================
 export async function api(v, url, opties = {}) {
   let token;
-  if (v.soort === "google") { if (isVerlopen(v)) throw new VerlopenFout(v); token = v.token; }
+  if (v.soort === "google") {
+    if (isVerlopen(v)) { const nv = await vernieuwStil(v); if (!nv) throw new VerlopenFout(v); v = nv; }
+    token = v.token;
+  }
   else token = await msToken(v);
   const headers = { Authorization: "Bearer " + token, ...(opties.headers || {}) };
   if (typeof opties.body === "string" && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
   const r = await fetch(url, { ...opties, headers });
-  if (r.status === 401) { if (v.soort === "google") werkV({ ...v, verloopt: 0 }); throw new VerlopenFout(v); }
+  if (r.status === 401) {
+    if (v.soort === "google") {
+      werkV({ ...v, verloopt: 0 });
+      if (v.blijvend && !opties._nogmaals) { const nv = await vernieuwStil({ ...v, verloopt: 0 }); if (nv) return api(nv, url, { ...opties, _nogmaals: true }); }
+    }
+    throw new VerlopenFout(v);
+  }
   if ((r.status === 404 || r.status === 410) && opties.weg) return null;
   if (!r.ok) { const f = new Error(`${v.soort === "ms" ? "Microsoft" : "Google"} ${r.status}: ${(await r.text()).slice(0, 180)}`); f.status = r.status; throw f; }
   if (r.status === 204 || opties.tekst) return opties.tekst ? r.text() : null;

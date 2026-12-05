@@ -5,7 +5,7 @@ import { opslag, bewaar, KWADRANTEN, kwadrant, IMPACTVAKKEN, impactVak, isAi, ai
          afspraak, koersVan, binnenDoel, koersScore, koersSuggesties, koppelKoers, mijnId, isIk, personen, naamVanPersoon, isMijn, isTeam, wie, wachtNogOp, wachtenOp, maaktKring, anderen as andereLeden, agentHaak, actueel } from "./data.js";
 import { familieHaak, planAutomatisch, werkGeplandBij, doelDatum, harde, prioriteit, googleLink, outlookLink, maakIcs, leesIcs, dagStr, dagIndeling, eventSoort, SOORTEN,
   AFWIJKING, aftrekken, maakRuimte, magWijkenVoor, wijkbaar, plekGebonden, plaatsMetWijken, telt, isHerinnering, buitenBeschikbaarheid, regelVoor, rolKeuze, afspraakSleutel, standaardTijden, afwijkingOp, afwijkingDatums, zetAfwijking, dagTijden, tijdenZonder, tijdenMet, effLijst, rolBotsingen, planStatus, grootsteGat, voorstellen as planVoorstellen, botsingen, raster, metVoorrang, plaatsVanaf, vrijkomend, vrijeTijd, trekAllesNaarVoren, nogNodig, plaatsBlok, haalBlokWeg, plekVan, doorGelinktIngepland, reisRond, plaatsVan, herkenLocatie } from "./plan.js";
-import { ids, verbindingen as alleVerbindingen, heeft, isVerlopen, voorbereiden, koppelGoogle, koppelMs, vernieuw, ontkoppel, zonderDoel, koppelHaak, neemGedeeldeOver } from "./koppeling.js";
+import { ids, verbindingen as alleVerbindingen, heeft, isVerlopen, voorbereiden, koppelGoogle, koppelMs, vernieuw, ontkoppel, zonderDoel, koppelHaak, neemGedeeldeOver, blijvendHaak, maakBlijvend, blijvendMogelijk, vernieuwStil } from "./koppeling.js";
 import { schijf, opSchijf, startSchijf, schijfVerbindingen, verplaats, synchroniseerAlles, naamVan, lijstWeg } from "./schijf.js";
 import { verversAgendas, zetNaarAgendas, verversLinks, linkBron, doelAgendaVan, standaardAgenda, agendaNaam, AGENDA_STANDAARD, eigenAgenda, viaEigenaar, vingerafdruk, kanVerplaatsen, verplaatsAgendaAfspraak, schrijfAgendas, maakAfspraak, verwijderAgendaAfspraak, kanVerwijderen, wijzigAgendaAfspraak, zetReisNaarAgendas, reisNaarAgendaAan, haalReisUitAgendas, reisStand, reisSleutel, reisDoel } from "./sync.js";
 import { syncTaken, takenVerbindingen, koppelTakenlijst, takenlijstVan, takenVerbindingVan, takenBesluit, dubbelDaar, dubbelDaarUitvoeren } from "./takensync.js";
@@ -14,7 +14,7 @@ import { boodschappenWeergave, initBoodschappen, focusInvoer, winkelVelden, wink
 import { veiligeUrl, veiligeFoto } from "./veilig.js";
 import { initAdresZoeker } from "./adres.js";
 import { VERVOER, vervoer, bron as routeBron, routeStand, mapsSleutel, routesAan, opRoute, wisRoutes, isFysiek, routeUitleg, reistijdenLijst, reistijdWeg, reistijdZelf, isKamer, reistijd as routeReistijd } from "./route.js";
-import { familieSchrijfAgendas, verzoekenVoorMij, verzoekGedaan } from "./cloud.js";
+import { familieSchrijfAgendas, verzoekenVoorMij, verzoekGedaan, idToken } from "./cloud.js";
 import { appStaat, laadFouten, allesEchtGeladen, alleAgenten, aiSein, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink,
          koppel as koppelStaat, vraagKoppelcode, gebruikKoppelcode, beantwoordKoppel, stopKoppelcode, stuurBevestiging, controleerBevestiging } from "./cloud.js";
 familieHaak.agenda = familieAgenda;
@@ -39,6 +39,7 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const d = () => opslag.d;
 const verbindingen = () => alleVerbindingen().filter(v => heeft(v, "agenda"));   // agenda-koppelingen
+let blijvendKan = false;   // is het doorgeefluik ingesteld voor blijvende Google-koppelingen?
 const main = $("#main"), dlg = $("#dlg"), dlg2 = $("#dlg2"), dlg3 = $("#dlg3");
 
 // ---------- blijven staan waar je was ----------
@@ -2163,7 +2164,9 @@ function instKoppelingen() {
     ${v.foto ? `<img class="avatar" src="${esc(v.foto)}" alt="" referrerpolicy="no-referrer">` : `<span class="avatar">${esc((v.naam || v.email)[0].toUpperCase())}</span>`}
     <div class="ibody"><div class="ititel">${esc(v.email)} <span class="hint">${ms ? "Microsoft" : "Google"}</span></div>
       <div class="imeta" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">${doel("agenda", "Agenda")}${doel("taken", "Taken")}${isVerlopen(v) ? `<span style="color:var(--oranje)">${v.token ? "sessie verlopen" : "op dit apparaat nog niet verbonden"}</span>` : ""}</div></div>
-    ${isVerlopen(v) ? `<button class="knop klein" data-actie="vernieuw">${v.token ? "Opnieuw verbinden" : "Verbinden"}</button>` : ""}
+    ${isVerlopen(v) && !v.blijvend ? `<button class="knop klein" data-actie="vernieuw">${v.token ? "Opnieuw verbinden" : "Verbinden"}</button>` : ""}
+    ${!ms && ingelogd() ? (v.blijvend ? `<span class="tag" title="Tijdkompas vernieuwt de toegang zelf, ook na dagen; je hoeft niet meer opnieuw te verbinden">🔒 blijvend verbonden</span>`
+      : blijvendKan ? `<button class="knop klein prim" data-actie="blijvend" title="Eén keer toestemming geven; daarna blijft de verbinding actief">🔒 Blijvend verbinden</button>` : "") : ""}
     <button class="knop klein gevaar" data-actie="ontkoppel">Ontkoppelen</button>
   </div>`; }).join("")}</div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
@@ -5314,6 +5317,11 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
     else if (a === "koppelGoogle") doeKoppel("google", w || "agenda+taken", null, el.dataset.email || "");
     else if (a === "koppelMs") doeKoppel("ms", w || "agenda+taken", null, el.dataset.email || "");
     else if (a === "vernieuw") { const id = el.dataset.verbid || el.closest("[data-verb]")?.dataset.verb; doeVernieuw(alleVerbindingen().find(v => v.id === id)); }
+    else if (a === "blijvend") {
+      const v = alleVerbindingen().find(x => x.id === el.closest("[data-verb]")?.dataset.verb); if (!v) return;
+      maakBlijvend(v).then(() => { verlopenSessies.delete(v.id); toast("🔒 Blijvend verbonden: je hoeft niet meer opnieuw te verbinden"); render(); })
+        .catch(e => toast("⚠️ Blijvend verbinden lukte niet: " + (e?.message || e)));
+    }
     else if (a === "ontkoppel") {
       const v = alleVerbindingen().find(x => x.id === el.closest("[data-verb]").dataset.verb);
       if (confirm(`Agenda en takenlijsten van ${v.email} ontkoppelen?\nAfspraken uit dit account worden niet meer meegenomen. Taken blijven aan beide kanten staan, ze worden alleen niet meer bijgewerkt.`)) {
@@ -5580,8 +5588,8 @@ verbindingen().filter(isVerlopen).forEach(v => verlopenSessies.set(v.id, v));
 // Google geeft die zonder vragen omdat je al toestemming gaf (hooguit flitst er even een venstertje).
 const gVernieuwd = new Map();
 function googleBijKlik() {
-  for (const v of verbindingen()) {
-    if (v.soort !== "google" || !v.email) continue;
+  for (const v of alleVerbindingen()) {
+    if (v.soort !== "google" || !v.email || v.blijvend) continue;
     const bijna = !v.token || Date.now() > (v.verloopt || 0) - 10 * 6e4;
     if (!bijna || Date.now() - (gVernieuwd.get(v.id) || 0) < 3 * 6e4) continue;
     gVernieuwd.set(v.id, Date.now());
@@ -5590,6 +5598,16 @@ function googleBijKlik() {
   }
 }
 document.addEventListener("pointerdown", googleBijKlik, true);
+// Blijvende koppelingen: elke minuut kijken of de sleutel bijna verloopt, en dan ongemerkt vernieuwen (geen klik nodig)
+blijvendHaak.idToken = idToken;
+blijvendMogelijk().then(k => { blijvendKan = k; if (k && location.hash === "#instellingen") render(); });
+function blijvendWacht() {
+  for (const v of alleVerbindingen()) {
+    if (v.soort !== "google" || !v.blijvend || Date.now() < (v.verloopt || 0) - 10 * 6e4) continue;
+    vernieuwStil(v).then(nv => { if (nv && verlopenSessies.delete(v.id)) render(); });
+  }
+}
+setInterval(blijvendWacht, 6e4); setTimeout(blijvendWacht, 4000);
 document.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") googleBijKlik(); }, true);
 
 // Gedeelde link / bookmarklet / Android-delen: ?nieuw=1&titel=…&url=…&tekst=…

@@ -299,6 +299,26 @@ Wat de agent kan: alleen de taken zien die aan hém zijn gegeven, status (open /
 Wat hij niet kan: afvinken, wissen, wijzigen of andere taken zien. Meldingen verwerkt Tijdkompas zodra je de app open hebt (ingelogd).
 Link uitgelekt? **🔄 Nieuwe link** (de agent en zijn taken blijven, alleen de sleutel verandert).
 
+### D6. Blijvende Google-koppeling (geen 'opnieuw verbinden' meer)
+
+Google geeft een browser-app alleen sleutels die 1 uur geldig zijn. Met deze stap bewaart Tijdkompas een **vernieuwsleutel**,
+versleuteld, zodat de verbinding ook na dagen actief blijft. Het doorgeefluik bewaart zelf niets: de versleutelde sleutel staat
+bij de koppeling, en alleen het doorgeefluik kan hem openen, en alleen voor dezelfde Tijdkompas-inlog.
+
+1. **Client secret kopiëren.** [Google Cloud Console](https://console.cloud.google.com/apis/credentials) (project *brennycc86-apps*)
+   → *APIs & Services → Credentials* → de OAuth-client *Web client* (die van Tijdkompas) → kopieer het **Client secret**.
+   Een redirect-adres toevoegen is niet nodig (Tijdkompas gebruikt het pop-upvenster).
+2. **Publicatiestatus.** *OAuth consent screen* (Google Auth Platform → Audience): staat die op **Testing**, dan vervallen
+   vernieuwsleutels na 7 dagen. Zet hem op **In production** (je krijgt dan bij het verbinden een melding dat de app niet
+   geverifieerd is; klik *Geavanceerd → Doorgaan*). Dat is voor eigen gebruik prima.
+3. **Cloudflare.** Workers & Pages → *tijdkompas-agenda* → *Settings → Variables and Secrets* → **Add** (type *Secret*):
+   - `GOOGLE_CLIENT_SECRET` = het secret uit stap 1
+   - `TK_SLEUTEL` = een lange willekeurige tekst die je zelf verzint (minstens 30 tekens; bijv. een rare zin). Niet meer veranderen:
+     dan moeten alle blijvende koppelingen opnieuw.
+4. **Doorgeefluik bijwerken** met de nieuwste `worker/agenda-doorgeef.js` (zoals bij eerdere updates: *Edit code*, alles vervangen, *Deploy*).
+5. **In Tijdkompas:** Instellingen → *Agenda's & accounts* → bij je Google-account op **🔒 Blijvend verbinden**, toestemming geven.
+   Daarna staat er *🔒 blijvend verbonden*. Doe dit per Tijdkompas-inlog (privé/werk) waarmee je de koppeling gebruikt.
+
 ### Beveiligingsregels bijwerken
 
 **Doe dit vóórdat je de nieuwe functies gebruikt** (koppelcode, gedeelde Koers). Met de oude regels weigert Firebase die.

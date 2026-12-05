@@ -321,6 +321,86 @@ async function stuurSein(req, sleutel, f, env, ctx) {
   return r.ok ? aiJson({ ok: true }) : aiJson({ fout: `Webhook gaf ${r.status}` }, 502);
 }
 
+// ---------- Blijvende Google-koppeling ----------
+// Google geeft een browser-app alleen sleutels van 1 uur. Hiermee bewaart Tijdkompas een vernieuwsleutel (refresh token),
+// versleuteld met TK_SLEUTEL en gekoppeld aan de Tijdkompas-inlog (Firebase-uid). Het doorgeefluik bewaart zelf niets:
+// de versleutelde sleutel staat bij de koppeling in Tijdkompas, en alleen dit doorgeefluik kan hem openen,
+// alleen voor dezelfde ingelogde gebruiker. Nodig in Cloudflare: secrets GOOGLE_CLIENT_SECRET en TK_SLEUTEL.
+const G_CLIENT = "144197829489-mfos5cs0kvghs2et10i4evvsj4m1g8cs.apps.googleusercontent.com", FB_PROJECT = "brennycc86-apps";
+const tekstNaarBytes = (t) => new TextEncoder().encode(t);
+function b64uNaarBytes(s) { s = String(s).replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "="; return Uint8Array.from(atob(s), c => c.charCodeAt(0)); }
+const bytesNaarB64 = (b) => btoa(String.fromCharCode(...b));
+async function haalVers(url, opties = {}) {
+  try { return await fetch(url, { ...opties, cache: "no-store" }); }
+  catch (e) { if (!/cache/i.test(String(e?.message || e))) throw e; return fetch(url, opties); }
+}
+/** Controleert een Firebase-ID-token (RS256, sleutels van Google) en geeft de uid. */
+async function fbGebruiker(idToken, env) {
+  const [h, p, s] = String(idToken || "").split(".");
+  if (!h || !p || !s) throw new Error("Niet ingelogd op Tijdkompas");
+  let kop, pl;
+  try { kop = JSON.parse(new TextDecoder().decode(b64uNaarBytes(h))); pl = JSON.parse(new TextDecoder().decode(b64uNaarBytes(p))); }
+  catch { throw new Error("Niet ingelogd op Tijdkompas"); }
+  const project = env.FIREBASE_PROJECT || FB_PROJECT, nu = Date.now() / 1000;
+  if (kop.alg !== "RS256" || pl.aud !== project || pl.iss !== "https://securetoken.google.com/" + project || !(pl.exp > nu) || !(pl.iat < nu + 300) || !pl.sub)
+    throw new Error("Inlog niet geldig; log opnieuw in op Tijdkompas");
+  const jwks = await (await haalVers("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com")).json();
+  const jwk = (jwks.keys || []).find(k => k.kid === kop.kid);
+  if (!jwk) throw new Error("Inlog niet geldig (onbekende sleutel)");
+  const sleutel = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+  if (!await crypto.subtle.verify("RSASSA-PKCS1-v1_5", sleutel, b64uNaarBytes(s), tekstNaarBytes(h + "." + p))) throw new Error("Inlog niet geldig");
+  return { uid: pl.sub };
+}
+async function aesSleutel(env) {
+  const h = await crypto.subtle.digest("SHA-256", tekstNaarBytes("tijdkompas-google|" + env.TK_SLEUTEL));
+  return crypto.subtle.importKey("raw", h, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+async function versleutel(obj, env) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await aesSleutel(env), tekstNaarBytes(JSON.stringify(obj))));
+  const uit = new Uint8Array(12 + ct.length); uit.set(iv); uit.set(ct, 12);
+  return "v1." + bytesNaarB64(uit);
+}
+async function ontsleutel(blob, env) {
+  if (!/^v1\.[A-Za-z0-9+/=]{40,4000}$/.test(String(blob || ""))) throw new Error("Ongeldige koppeling");
+  const b = Uint8Array.from(atob(blob.slice(3)), c => c.charCodeAt(0));
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.slice(0, 12) }, await aesSleutel(env), b.slice(12));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+async function googleTokenVraag(velden) {
+  const r = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(velden) });
+  return { status: r.status, j: await r.json().catch(() => ({})) };
+}
+async function geefGoogle(req, pad, env, cors) {
+  const json = (x, st = 200) => new Response(JSON.stringify(x), { status: st, headers: { ...cors, "Content-Type": "application/json; charset=utf-8" } });
+  const klaar = !!(env.GOOGLE_CLIENT_SECRET && env.TK_SLEUTEL);
+  if (pad === "status") return json({ klaar });
+  if (!klaar) return json({ fout: "Het doorgeefluik is nog niet ingesteld voor een blijvende Google-koppeling (GOOGLE_CLIENT_SECRET en TK_SLEUTEL ontbreken)." }, 503);
+  if (req.method !== "POST") return json({ fout: "Gebruik POST" }, 405);
+  let body; try { body = await req.json(); } catch { return json({ fout: "Geen geldige vraag" }, 400); }
+  let wie; try { wie = await fbGebruiker(body.idToken, env); } catch (e) { return json({ fout: String(e.message || e) }, 401); }
+  const client = env.GOOGLE_CLIENT_ID || G_CLIENT;
+  if (pad === "ruil") {
+    if (!/^[\w\/.-]{10,500}$/.test(String(body.code || ""))) return json({ fout: "Geen geldige code" }, 400);
+    const { status, j } = await googleTokenVraag({ code: body.code, client_id: client, client_secret: env.GOOGLE_CLIENT_SECRET, redirect_uri: "postmessage", grant_type: "authorization_code" });
+    if (status !== 200 || !j.access_token) return json({ fout: "Google weigerde: " + String(j.error_description || j.error || status).slice(0, 200) }, 502);
+    let email = "";
+    try { email = JSON.parse(new TextDecoder().decode(b64uNaarBytes(String(j.id_token || "").split(".")[1] || ""))).email || ""; } catch {}
+    if (!j.refresh_token) return json({ fout: "Google gaf geen vernieuwsleutel. Probeer het nog eens; kies dan opnieuw alle vinkjes." }, 502);
+    const blob = await versleutel({ rt: j.refresh_token, uid: wie.uid, email, t: Date.now() }, env);
+    return json({ access_token: j.access_token, expires_in: j.expires_in || 3600, email, blob });
+  }
+  if (pad === "vernieuw") {
+    let x; try { x = await ontsleutel(body.blob, env); } catch { return json({ fout: "Deze koppeling kan niet (meer) worden gelezen; verbind opnieuw." }, 410); }
+    if (x.uid !== wie.uid) return json({ fout: "Deze blijvende koppeling hoort bij een andere Tijdkompas-inlog." }, 403);
+    const { status, j } = await googleTokenVraag({ refresh_token: x.rt, client_id: client, client_secret: env.GOOGLE_CLIENT_SECRET, grant_type: "refresh_token" });
+    if (j.error === "invalid_grant") return json({ fout: "Google heeft de toegang ingetrokken; verbind opnieuw." }, 410);
+    if (status !== 200 || !j.access_token) return json({ fout: "Google weigerde: " + String(j.error_description || j.error || status).slice(0, 200) }, 502);
+    return json({ access_token: j.access_token, expires_in: j.expires_in || 3600 });
+  }
+  return json({ fout: "Onbekend" }, 404);
+}
+
 export default {
   async fetch(req, env, ctx) {
     const ai = new URL(req.url).pathname.match(AI);
@@ -333,7 +413,9 @@ export default {
                    "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" };
     // Alleen vragen vanuit Tijdkompas zelf (een browser stuurt altijd Origin mee bij zo'n verzoek)
     if (!HERKOMST.includes(origin)) return new Response("Niet toegestaan", { status: 403, headers: cors });
-    if (req.method === "OPTIONS") return new Response(null, { headers: { ...cors, "Access-Control-Allow-Methods": "GET" } });
+    if (req.method === "OPTIONS") return new Response(null, { headers: { ...cors, "Access-Control-Allow-Methods": "GET, POST", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "600" } });
+    const gpad = new URL(req.url).pathname.match(/^\/google\/(status|ruil|vernieuw)$/);
+    if (gpad) { try { return await geefGoogle(req, gpad[1], env, cors); } catch (e) { return new Response(JSON.stringify({ fout: "Doorgeefluik: " + String(e?.message || e).slice(0, 200) }), { status: 502, headers: { ...cors, "Content-Type": "application/json" } }); } }
     if (req.method !== "GET") return new Response("Niet toegestaan", { status: 405, headers: cors });
     const ruw = (new URL(req.url).searchParams.get("url") || "").replace(/^webcals?:\/\//i, "https://");
     let doel;

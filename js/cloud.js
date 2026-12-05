@@ -112,6 +112,8 @@ export function login(soort) {
   if (!auth) return Promise.reject(new Error(cloudIngesteld() ? "Even geduld, inloggen wordt nog geladen…" : "Inloggen is nog niet geactiveerd"));
   return A.signInWithPopup(auth, aanbieder(soort));
 }
+/** Het Firebase-ID-token van wie nu is ingelogd (voor het doorgeefluik), of null */
+export const idToken = () => auth?.currentUser ? auth.currentUser.getIdToken().catch(() => null) : Promise.resolve(null);
 export function koppelAccount(soort) { return A.linkWithPopup(auth.currentUser, aanbieder(soort)); }
 
 // ---------- inloggen met een link per e-mail (zonder wachtwoord, zonder Google/Microsoft) ----------
