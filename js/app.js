@@ -670,7 +670,18 @@ function render() {
   const inv = $("#bsInvoer"), bsTekst = inv?.value, bsFocus = inv && document.activeElement === inv, bsPos = inv?.selectionStart;
   // half getypte antwoorden aan een AI-agent (op Vandaag) niet kwijtraken bij het verversen
   const antw = $$("[data-aiantwoord]", main).map(t => ({ id: t.dataset.aiantwoord, w: t.value, f: document.activeElement === t, p: t.selectionStart })).filter(x => x.w || x.f);
-  main.innerHTML = sessieBanner() + weergaves[v]();
+  // Een fout in één onderdeel mag de pagina niet laten 'hangen' (knop wel gekleurd, maar je bleef op de vorige pagina):
+  // dan de pagina tóch tonen met een melding wat er misging, zodat het te herstellen is.
+  let banner = "", inhoud = "";
+  try { banner = sessieBanner(); } catch (e) { console.error(e); banner = ""; }
+  try { inhoud = weergaves[v](); }
+  catch (e) {
+    console.error(e);
+    const tekst = `${e?.message || e}`.slice(0, 300), plek = String(e?.stack || "").split("\n").slice(1, 3).map(r => r.trim()).join(" · ").slice(0, 300);
+    inhoud = `<div class="paneel waarsch" style="margin:16px 0"><b>⚠️ Deze pagina kon niet goed worden opgebouwd.</b><br>${esc(tekst)}<br><small class="hint">${esc(plek)}</small><br><small class="hint">Ga terug naar een andere pagina of herlaad. Deze melding staat ook bij 🔔, zodat je hem kunt doorgeven.</small></div>`;
+    if (!render.gemeld?.[v + tekst]) { render.gemeld = { ...(render.gemeld || {}), [v + tekst]: 1 }; setTimeout(() => { toast.vast = true; waarschuw(`Pagina „${v}” kon niet worden opgebouwd: ${tekst} (${plek})`); }, 0); }
+  }
+  main.innerHTML = banner + inhoud;
   zetTerug(main);
   for (const a of antw) { const t = main.querySelector(`[data-aiantwoord="${CSS.escape(a.id)}"]`); if (t) { t.value = a.w; if (a.f) { t.focus(); try { t.setSelectionRange(a.p, a.p); } catch {} } } }
   if (v === "boodschappen" && inv) { const n = $("#bsInvoer"); if (n) { n.value = bsTekst; if (bsFocus) { n.focus(); try { n.setSelectionRange(bsPos, bsPos); } catch {} } } }
@@ -2252,19 +2263,19 @@ function aiToegangBlok() {
         <button type="button" class="knop klein" data-actie="aiKopieLink">📋 Link</button>
         <button type="button" class="knop klein prim" data-actie="aiKopieOpdracht" title="Link plus uitleg, om in een chat met je AI te plakken">📋 Opdracht voor je AI</button></div>
       ${(() => { const au = aiAutoInfo(t);
-        const AINAAM = { gemini: "Gemini", openai: "OpenAI (ChatGPT)", openrouter: "OpenRouter" }, SLEUTELURL = { gemini: "https://aistudio.google.com/apikey", openai: "https://platform.openai.com/api-keys" };
+        const AINAAM = { gemini: "Gemini", openai: "OpenAI (ChatGPT)", openrouter: "OpenRouter", grok: "Grok" }, SLEUTELURL = { gemini: "https://aistudio.google.com/apikey", openai: "https://platform.openai.com/api-keys", grok: "https://console.x.ai" };
         if (au) return `<div class="paneel aiauto"><b>⚡ ${esc(t.naam)} antwoordt automatisch via ${esc(AINAAM[au.ai] || au.ai)}</b>
           <div class="hint">Bij een nieuwe taak, jouw antwoord of een teruggestuurde taak roept het doorgeefluik ${esc(AINAAM[au.ai] || au.ai)} aan (max. 30 keer per dag). Sleutel: ${au.sleutel ? `je eigen (…${esc(au.sleutel.slice(-4))})` : "<b>nog geen — plak hieronder je eigen sleutel</b>"}.${au.ai === "openai" ? " Let op: OpenAI rekent per gebruik (geen gratis tegoed)." : ""}</div>
           <label class="veld">${au.sleutel ? "Andere API-sleutel" : "Eigen API-sleutel"} <small class="hint">(uit <a href="${SLEUTELURL[au.ai] || SLEUTELURL.gemini}" target="_blank" rel="noopener">${(SLEUTELURL[au.ai] || SLEUTELURL.gemini).replace("https://", "")}</a>${au.ai === "gemini" ? "; zonder betaling = gratis" : ""})</small>
-            <input type="password" data-aiveld="aisleutel" placeholder="Plak hier je sleutel (${au.ai === "openai" ? "sk-…" : "AIza…"})" autocomplete="off" spellcheck="false" maxlength="200"></label>
+            <input type="password" data-aiveld="aisleutel" placeholder="Plak hier je sleutel (${au.ai === "openai" ? "sk-…" : au.ai === "grok" ? "xai-…" : "AIza…"})" autocomplete="off" spellcheck="false" maxlength="200"></label>
           <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="knop klein prim" data-actie="aiAutoNu" title="Laat ${esc(t.naam)} nu meteen kijken of er iets voor hem is, en zie wat hij terugzegt">▶ Nu proberen</button><button type="button" class="knop klein" data-actie="aiAutoUit">Automatisch uitzetten</button></div>
           ${aiStand.get(t.id)?.auto ? `<div class="${aiStand.get(t.id).auto.ok ? "hint" : "waarsch"}" style="margin:0">${aiStand.get(t.id).auto.html}</div>` : ""}
           <div class="hint">Je sleutel wordt bij deze agent bewaard. Wie de geheime link van deze agent heeft, zou hem kunnen lezen; bij een automatische agent geef je die link aan niemand. Twijfel? Maak in AI Studio een nieuwe sleutel en plak die hier.</div></div>`;
         return `<label class="veld">🔔 Seintje als er iets voor ${esc(t.naam)} is <small class="hint">(optioneel: een webhook-adres, bijv. van n8n, Make, Zapier, Slack, Teams, Discord of ntfy.sh — die krijgt bericht bij een nieuwe taak, jouw antwoord of een teruggestuurde taak; de geheime link gaat niet mee)</small>
           <div class="feedurl"><input type="url" data-aiveld="sein" value="${esc(t.sein || "")}" placeholder="https://…" maxlength="500"><button type="button" class="knop klein" data-actie="aiSeinTest" ${t.sein ? "" : "disabled"}>Seintje testen</button></div></label>
         <div class="paneel aiauto"><b>⚡ Of: laat ${esc(t.naam)} automatisch antwoorden via Gemini of OpenAI (ChatGPT)</b>
-          <div class="hint">Het doorgeefluik roept dan zelf de AI aan bij elk seintje (max. 30 keer per dag). Plak je eigen sleutel: <b>Gemini</b> gratis via <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> (zet geen betaling aan), <b>OpenAI</b> via <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">platform.openai.com/api-keys</a> (betaald per gebruik). De AI kan alleen tekst maken. <a href="ai-koppelen.html#gemini-automatisch" target="_blank" rel="noopener">Meer uitleg</a></div>
-          <div class="feedurl"><input type="password" data-aisleutelnieuw placeholder="Plak je API-sleutel (AIza… of sk-…)" autocomplete="off" spellcheck="false" maxlength="200"><button type="button" class="knop klein prim" data-actie="aiAutoGemini" data-ai="gemini">Gemini automatisch</button><button type="button" class="knop klein prim" data-actie="aiAutoGemini" data-ai="openai">OpenAI automatisch</button></div></div>`; })()}
+          <div class="hint">Het doorgeefluik roept dan zelf de AI aan bij elk seintje (max. 30 keer per dag). Plak je eigen sleutel: <b>Gemini</b> gratis via <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> (zet geen betaling aan), <b>OpenAI</b> via <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">platform.openai.com/api-keys</a> (betaald per gebruik), <b>Grok</b> via <a href="https://console.x.ai" target="_blank" rel="noopener">console.x.ai</a>. De AI kan alleen tekst maken. <a href="ai-koppelen.html#gemini-automatisch" target="_blank" rel="noopener">Meer uitleg</a></div>
+          <div class="feedurl"><input type="password" data-aisleutelnieuw placeholder="Plak je API-sleutel (AIza…, sk-… of xai-…)" autocomplete="off" spellcheck="false" maxlength="200"><button type="button" class="knop klein prim" data-actie="aiAutoGemini" data-ai="gemini">Gemini automatisch</button><button type="button" class="knop klein prim" data-actie="aiAutoGemini" data-ai="openai">OpenAI automatisch</button><button type="button" class="knop klein prim" data-actie="aiAutoGemini" data-ai="grok">Grok automatisch</button></div></div>`; })()}
       <div class="hint">${n.length ? `${n.length} ${n.length === 1 ? "taak/project" : "taken/projecten"} gegeven${bo ? `, ${bo} ter beoordeling` : ""}` : "Nog niets aan deze agent gegeven"} · ${st.fout ? "" : st.bijgewerkt ? `✓ bijgewerkt ${esc(wanneer(st.bijgewerkt))}` : "nog niet gevuld"}</div>
       ${st.fout ? `<div class="waarsch" style="margin:0"><b>Deze AI-link werkt nog niet.</b> ${esc(st.fout)}${/permission|toestemming|rechten/i.test(st.fout) ? " — plak eerst de nieuwste Firebase-regels (zoals bij de abonneer-link)." : ""}</div>` : ""}
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="knop klein" data-actie="aiTest">🔍 Link testen</button>
@@ -2340,7 +2351,8 @@ async function aiToegangActie(a, el) {
   } else if (a === "aiAutoGemini") {
     const sl = (el.closest("[data-aitoegang]")?.querySelector("[data-aisleutelnieuw]")?.value || "").trim();
     if (sl && !/^[A-Za-z0-9_.-]{20,200}$/.test(sl)) { toast("Dat lijkt geen API-sleutel (alleen letters, cijfers, - en _)"); return; }
-    const ai = el.dataset.ai === "openai" ? "openai" : "gemini", aiNaam = ai === "openai" ? "OpenAI" : "Gemini";
+    const ai = ["openai", "grok"].includes(el.dataset.ai) ? el.dataset.ai : "gemini", aiNaam = { openai: "OpenAI", grok: "Grok", gemini: "Gemini" }[ai];
+    if (sl && ai !== "grok" && /^xai-/.test(sl)) { toast("Dat is een Grok-sleutel; klik op 'Grok automatisch'"); return; }
     if (sl && ai === "openai" && /^AIza/.test(sl)) { toast("Dat is een Gemini-sleutel; klik op 'Gemini automatisch'"); return; }
     if (sl && ai === "gemini" && /^sk-/.test(sl)) { toast("Dat is een OpenAI-sleutel; klik op 'OpenAI automatisch'"); return; }
     t.sein = aiAutoUrl(t, ai, sl); bewaar(); await aiBijwerken().catch(() => {}); render();
