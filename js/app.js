@@ -854,7 +854,7 @@ function aiPagina() {
     const vandaag = logs.filter(l => String(l.t || "").slice(0, 10) === dag).length;
     const w = d().aiWacht?.[t.aid], st = aiStand.get(t.id) || {};
     const staat = w ? `⏸ ${esc(w.soort === "limiet" ? "limiet bereikt" : w.soort === "toestemming" ? "wacht op toestemming" : "wacht")}` : aiStiltes().some(x => x.aid === t.aid) ? "⚠️ reageert niet" : st.fout ? "⚠️ link werkt niet" : "✓ actief";
-    return `<tr><td><b>${esc(t.naam)}</b>${t.vanUid ? ` <small class="hint">🔗 ${esc((t.email || "").split("@")[0])}</small>` : ""}</td><td>${auto(t)}</td>
+    return `<tr><td><b>${esc(t.naam)}</b>${t.vanUid ? ` <small class="hint">🔗 ${esc((t.email || "").split("@")[0])}</small>` : ""}</td><td>${(t.toegang || []).map(esc).join(", ") || "–"}</td><td>${auto(t)}</td>
       <td>${open.length}${open.length ? ` <small class="hint">(${open.filter(x => aiStatus(x) === "bezig").length} bezig, ${open.filter(x => aiStatus(x) === "beoordelen").length} ter beoordeling)</small>` : ""}</td>
       <td>${laatst ? esc(new Date(laatst).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })) : "–"}</td>
       <td>${vandaag}${aiAutoInfo(t) ? " / 30" : ""}</td><td>${staat}</td></tr>`;
@@ -863,7 +863,7 @@ function aiPagina() {
   ${aiWachtBlok()}
   ${aiBeoordelenBlok()}
   <h3>Je agenten</h3>
-  ${agenten.length ? `<div class="aitabelwrap"><table class="aitabel"><thead><tr><th>Agent</th><th>Werkt</th><th>Open taken</th><th>Laatst actief</th><th>Meldingen vandaag</th><th>Status</th></tr></thead><tbody>${rijen}</tbody></table></div>
+  ${agenten.length ? `<div class="aitabelwrap"><table class="aitabel"><thead><tr><th>Agent</th><th>Toegang</th><th>Werkt</th><th>Open taken</th><th>Laatst actief</th><th>Meldingen vandaag</th><th>Status</th></tr></thead><tbody>${rijen}</tbody></table></div>
     <p class="hint">Gebruik en resterend tegoed per AI (bijv. de 5-uurs- en weeklimiet van Claude) volgen: dat zoek ik nog uit. Agenten beheren: <a href="#instellingen" data-tab="koppelingen">Instellingen → Agenda's &amp; accounts → AI-agenten</a>.</p>`
     : `<p class="hint">Nog geen agenten. Maak er een in <a href="#instellingen" data-tab="koppelingen">Instellingen → Agenda's &amp; accounts → AI-agenten</a>.</p>`}
   ${aiWerkBlok() || `<p class="hint">Je agenten hebben nu niets onder handen.</p>`}`;
@@ -2291,6 +2291,14 @@ Werk ze één voor één af. Knip ze waar nodig op in je eigen deeltaken en meld
 Klaar met een taak? Zet hem op "beoordelen" met een korte toelichting van wat je deed en waar het resultaat staat; ik keur hem goed of stuur hem terug met een opmerking.
 Vink nooit zelf iets af en houd deze link geheim.`;
 }
+/** Waar heeft deze AI toegang toe (GitHub, websites, …)? Zo weten AI's van elkaar wie waarbij kan. */
+const AI_PLATFORMS = ["GitHub", "brendan.koster.cc", "autiuit.nl"];
+function aiToegangKeuze(t) {
+  const alle = [...new Set([...AI_PLATFORMS, ...alleAgenten().flatMap(a => a.toegang || [])])], heeft = new Set(t.toegang || []);
+  return `<fieldset class="veld aitoegangen"><legend>Toegang van deze AI <small class="hint">(waar kan ${esc(t.naam)} bij? Andere AI's zien dit, zodat ze weten wie iets kan oppakken)</small></legend>
+    <div class="chips">${alle.map(p => `<label class="chip"><input type="checkbox" data-aiveld="toegang" data-wat="${esc(p)}"${heeft.has(p) ? " checked" : ""}> ${esc(p)}</label>`).join("")}</div>
+    <input type="text" data-aiveld="toegangnieuw" placeholder="Andere toegang toevoegen, bijv. Google Drive of de Cloudflare-worker (Enter)" maxlength="60"></fieldset>`;
+}
 function aiToegangBlok() {
   const lijst = d().aiToegang || [];
   const vanAgent = (aid) => [...d().projecten, ...d().taken].filter(x => x.ai?.aan && x.ai.agent === aid && x.status !== "klaar");
@@ -2298,6 +2306,7 @@ function aiToegangBlok() {
   const rij = (t) => { const st = aiStand.get(t.id) || {}, n = vanAgent(t.aid), bo = n.filter(x => aiStatus(x) === "beoordelen").length;
     return `<div class="paneel feedrij" data-aitoegang="${esc(t.id)}">
       <label class="veld">Naam van de agent <small class="hint">(bijv. Claude, ChatGPT, Copilot — zo kies je hem bij een taak)</small><input type="text" data-aiveld="naam" value="${esc(t.naam)}" maxlength="100"></label>
+      ${aiToegangKeuze(t)}
       <label class="veld">Reageert normaal binnen <small class="hint">(minuten; reageert de agent langer niet op een nieuwe taak of jouw antwoord, dan zie je dat bovenaan Vandaag — misschien is hij vastgelopen)</small><input type="number" min="2" max="1440" step="1" data-aiveld="reactie" value="${t.reactie || 5}" style="max-width:110px"></label>
       <div class="feedurl"><input type="text" readonly value="${esc(aiUrl(t.id))}" aria-label="AI-link" data-aiurl>
         <button type="button" class="knop klein" data-actie="aiKopieLink">📋 Link</button>
@@ -5424,6 +5433,11 @@ function hoofdWijzig(e) {
       const v = e.target.value.trim();
       if (v && !/^https:\/\/[^\s<>"']{3,490}$/.test(v)) { toast("Een webhook-adres begint met https://"); return; }
       t.sein = v;
+    } else if (e.target.dataset.aiveld === "toegang") {
+      const w = e.target.dataset.wat, l = new Set(t.toegang || []); e.target.checked ? l.add(w) : l.delete(w); t.toegang = [...l].slice(0, 20);
+    } else if (e.target.dataset.aiveld === "toegangnieuw") {
+      const nieuw = e.target.value.split(",").map(x => x.trim().slice(0, 60)).filter(Boolean); if (!nieuw.length) return;
+      t.toegang = [...new Set([...(t.toegang || []), ...nieuw])].slice(0, 20); e.target.value = "";
     } else if (e.target.dataset.aiveld === "reactie") t.reactie = Math.max(2, Math.min(1440, Math.round(+e.target.value) || 5));
     else t.naam = e.target.value.trim().slice(0, 100) || "AI";
     bewaar(); aiBijwerken().then(render).catch(() => {}); return;

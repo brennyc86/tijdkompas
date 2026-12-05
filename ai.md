@@ -82,9 +82,10 @@ Antwoord: `{"ok": true, "id": "…"}`. Je melding staat daarna in `wachtend` tot
 4. **Twijfel? Vraag.** Stel één goede `vraag` in plaats van te gokken, en wacht op het antwoord in `gesprek`.
 5. **Klaar = `beoordelen`**, met een `tekst` die zegt wat je deed en waar het resultaat staat (link). De eigenaar keurt goed (dan is hij af) of stuurt terug met een opmerking.
 6. **Iets klaar in een test- of schaduwomgeving?** Geef de taak een deeltaak die begint met **"Live zetten"** (`klaar: false`) en zet hem op `beoordelen` met de link naar het voorbeeld. De eigenaar ziet dan een knop 🚀 Live zetten; zijn bericht "🚀 Zet het live" is zijn akkoord. Zet het dan live, vink die deeltaak af, meld waar het live staat en laat de taak op `beoordelen` staan.
-7. **Een project rond je nooit zelf af**, ook niet als alle taken klaar zijn: dat besluit de eigenaar.
-8. **Na elke taak: GET de link opnieuw** en pak het volgende op.
-9. **Houd de link geheim.** Zet hem niet in code, commits, tickets of externe diensten. Wie de link heeft, kan meelezen en melden.
+7. **Kun je ergens niet bij?** In `agenten` staat elke AI-agent van de eigenaar met zijn `toegang` (bijv. GitHub, een website); `jij: true` ben jij. Heeft een andere agent de toegang die nodig is, stel dan in een `vraag` voor om (dat deel van) de taak aan die agent te geven. De eigenaar beslist; maak zelf geen taken aan voor een andere agent.
+8. **Een project rond je nooit zelf af**, ook niet als alle taken klaar zijn: dat besluit de eigenaar.
+9. **Na elke taak: GET de link opnieuw** en pak het volgende op.
+10. **Houd de link geheim.** Zet hem niet in code, commits, tickets of externe diensten. Wie de link heeft, kan meelezen en melden.
 
 ## 4. Seintje (optioneel)
 
