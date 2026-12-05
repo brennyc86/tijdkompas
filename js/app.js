@@ -652,7 +652,7 @@ $("#ovChips").addEventListener("click", (e) => {
 // ---------- weergaves ----------
 // Boodschappen: eigen module; de invoer (wat je aan het typen bent) blijft staan als de pagina opnieuw getekend wordt
 const boodschappen = () => `<div class="bspagina">${boodschappenWeergave()}</div>`;
-const weergaves = { vandaag, matrix, projecten, taken, agenda, boodschappen, inzicht, koers, ai: aiPagina, instellingen };
+const weergaves = { vandaag, matrix, projecten, taken, afgerond, agenda, boodschappen, inzicht, koers, ai: aiPagina, instellingen };
 function huidige() { const h = location.hash.slice(1); return weergaves[h] ? h : "vandaag"; }
 
 // Koppelingen (agenda's, takenlijsten, schijf) horen bij het hele Tijdkompas: via de cloud gedeeld met al je inlogs
@@ -666,7 +666,8 @@ function render() {
   deelKoppelingen();
   renderChips();
   const v = huidige();
-  $$("#nav a").forEach(a => a.classList.toggle("actief", a.dataset.v === v));
+  $$("#nav a").forEach(a => a.classList.toggle("actief", a.dataset.v === v || (v === "afgerond" && a.dataset.v === "taken")));
+  document.getElementById("nav")?.classList.toggle("takenopen", v === "taken" || v === "afgerond");
   try { const n = aiTelling().totaal, t = document.querySelector("#nav a[data-v='ai'] .navteller"); if (t) t.textContent = n ? String(n) : ""; } catch {}
   const scroll = window.scrollY;
   const inv = $("#bsInvoer"), bsTekst = inv?.value, bsFocus = inv && document.activeElement === inv, bsPos = inv?.selectionStart;
@@ -1373,8 +1374,60 @@ function gekoppeldKop(items, inhoud) {
   const mails = [...new Set(items.map(x => gelinkteInfo(overzicht(x.overzicht))?.email).filter(Boolean))];
   return `<h3 class="gekoppeldkop">🔗 Van je gekoppelde account${mails.length > 1 ? "s" : ""}${mails.length ? " " + mails.map(esc).join(", ") : ""}</h3>`;
 }
+// ===== Afgerond: wat heb je in een week, maand, kwartaal of jaar afgerond? =====
+const PERIODES = { week: "Week", maand: "Maand", kwartaal: "Kwartaal", jaar: "Jaar" };
+function periodeGrenzen(soort, stap) {
+  const nu = new Date(); let van, tot;
+  if (soort === "week") { van = new Date(nu.getFullYear(), nu.getMonth(), nu.getDate() - ((nu.getDay() + 6) % 7) + 7 * stap); tot = new Date(van.getFullYear(), van.getMonth(), van.getDate() + 7); }
+  else if (soort === "maand") { van = new Date(nu.getFullYear(), nu.getMonth() + stap, 1); tot = new Date(van.getFullYear(), van.getMonth() + 1, 1); }
+  else if (soort === "kwartaal") { van = new Date(nu.getFullYear(), Math.floor(nu.getMonth() / 3) * 3 + 3 * stap, 1); tot = new Date(van.getFullYear(), van.getMonth() + 3, 1); }
+  else { van = new Date(nu.getFullYear() + stap, 0, 1); tot = new Date(van.getFullYear() + 1, 0, 1); }
+  const laatste = new Date(tot - 864e5);
+  const naam = soort === "week" ? `Week ${weekNr(van)} · ${van.getDate()} ${MAAND[van.getMonth()]} – ${laatste.getDate()} ${MAAND[laatste.getMonth()]} ${laatste.getFullYear()}`
+    : soort === "maand" ? `${MAANDLANG[van.getMonth()]} ${van.getFullYear()}` : soort === "kwartaal" ? `Q${van.getMonth() / 3 + 1} ${van.getFullYear()}` : `${van.getFullYear()}`;
+  return { van, tot, naam };
+}
+const takenTabs = (v) => `<div class="takentabs" role="tablist"><a href="#taken" role="tab" aria-selected="${v === "taken"}" class="${v === "taken" ? "aan" : ""}">✓ Taken</a><a href="#afgerond" role="tab" aria-selected="${v === "afgerond"}" class="${v === "afgerond" ? "aan" : ""}">🏁 Afgerond</a></div>`;
+function afgerond() {
+  const f = voorkeur.lees("afgerondFilter", { soort: "week", stap: 0, keus: {} });
+  const { van, tot, naam } = periodeGrenzen(f.soort, f.stap);
+  const inPeriode = (x) => x.status === "klaar" && x.klaarOp && new Date(x.klaarOp) >= van && new Date(x.klaarOp) < tot;
+  const taken = d().taken.filter(inPeriode), projAf = d().projecten.filter(inPeriode);
+  // groepen: projecten (ook van gekoppelde accounts) + losse taken per account; standaard aan = van je eigen account
+  const sleutel = (x) => x.project || (vanGekoppeld(x) ? "los:gekoppeld" : "los:eigen");
+  const groepen = [...new Set([...taken.map(sleutel), ...projAf.map(p => p.id)])].map(k => {
+    const p = k.startsWith("los:") ? null : d().projecten.find(x => x.id === k);
+    const gekoppeld = p ? !!vanGekoppeld(p) : k === "los:gekoppeld";
+    return { k, p, gekoppeld, naam: p ? p.titel : gekoppeld ? "Losse taken (gekoppeld account)" : "Losse taken", aan: f.keus[k] ?? !gekoppeld, taken: taken.filter(t => sleutel(t) === k) };
+  }).sort((a, b) => a.gekoppeld - b.gekoppeld || b.taken.length - a.taken.length || a.naam.localeCompare(b.naam));
+  const aan = groepen.filter(g => g.aan), n = aan.reduce((som, g) => som + g.taken.length, 0);
+  const minuten = aan.reduce((som, g) => som + g.taken.reduce((m, t) => m + (+t.werkelijk || 0), 0), 0);
+  const projKlaar = projAf.filter(p => f.keus[p.id] ?? !vanGekoppeld(p));
+  const chip = (g) => `<button type="button" class="chip${g.aan ? " aan" : ""}" data-actie="afgerondKeus" data-w="${esc(g.k)}" aria-pressed="${g.aan}">${g.gekoppeld ? "🔗 " : ""}${esc(g.naam)} <small>${g.taken.length}</small></button>`;
+  const dag = (iso) => { const x = new Date(iso); return `${DAG[x.getDay()]} ${x.getDate()} ${MAAND[x.getMonth()]}`; };
+  const rij = (t) => `<div class="afrij"><span class="afdatum">${esc(dag(t.klaarOp))}</span><span class="aftitel">${esc(t.titel)}</span>${t.werkelijk ? `<span class="hint">${fmtDuur(+t.werkelijk)}</span>` : ""}</div>`;
+  const inhoud = aan.filter(g => g.taken.length || (g.p && projKlaar.includes(g.p))).map(g => `<div class="groep"><div class="groepkop"><span class="picoon" style="color:${g.p ? ovKleur(g.p.overzicht) : "var(--meta)"}">${g.p ? "◆" : "○"}</span><h2>${esc(g.naam)}</h2>${g.p && projKlaar.includes(g.p) ? `<span class="tag">🏁 project afgerond</span>` : ""}<span class="tel">${g.taken.length}</span></div>
+      <div class="lijst">${[...g.taken].sort((a, b) => String(a.klaarOp).localeCompare(String(b.klaarOp))).map(rij).join("")}</div></div>`).join("");
+  return `${takenTabs("afgerond")}<div class="titelbalk"><h1>🏁 Afgerond</h1><span class="sub">${esc(naam)}</span></div>
+  <div class="afbalk"><div class="tabs" data-actie="afgerondSoort">${Object.entries(PERIODES).map(([k, t]) => `<button type="button" data-w="${k}" aria-pressed="${f.soort === k}">${t}</button>`).join("")}</div>
+    <div class="weeknav"><button type="button" class="knop klein" data-actie="afgerondStap" data-w="-1" aria-label="Vorige periode">‹</button>
+      <button type="button" class="knop klein" data-actie="afgerondStap" data-w="0"${f.stap === 0 ? " disabled" : ""}>Nu</button>
+      <button type="button" class="knop klein" data-actie="afgerondStap" data-w="1" aria-label="Volgende periode"${f.stap >= 0 ? " disabled" : ""}>›</button>
+      <button type="button" class="knop klein" data-actie="afgerondKopie" title="Als tekst kopiëren, bijv. voor een verslag">📋 Kopiëren</button></div></div>
+  <div class="statrij"><div class="stat"><b>${n}</b><span>taken afgerond</span></div><div class="stat"><b>${projKlaar.length}</b><span>projecten afgerond</span></div><div class="stat"><b>${minuten ? fmtDuur(minuten) : "–"}</b><span>gewerkte tijd (geregistreerd)</span></div></div>
+  ${groepen.length ? `<div class="afchips" aria-label="Projecten tonen of verbergen">${groepen.map(chip).join("")}</div>` : ""}
+  ${inhoud || `<div class="leeg">${groepen.length ? "Alles in deze periode staat uit; zet hierboven een project aan." : "In deze periode heb je niets afgerond."}</div>`}`;
+}
+function afgerondTekst() {
+  const f = voorkeur.lees("afgerondFilter", { soort: "week", stap: 0, keus: {} }), { naam } = periodeGrenzen(f.soort, f.stap);
+  const groepen = [...document.querySelectorAll("main .groep")].map(g => `${g.querySelector("h2")?.textContent || ""}\n${[...g.querySelectorAll(".afrij")].map(r => "- " + r.querySelector(".aftitel").textContent + " (" + r.querySelector(".afdatum").textContent + ")").join("\n")}`);
+  return `Afgerond — ${naam}\n\n${groepen.join("\n\n")}`;
+}
 // ===== Taken =====
 function taken() {
+  return takenTabs("taken") + takenInhoud();
+}
+function takenInhoud() {
   const f = voorkeur.lees("takenFilter", { status: "open", groep: "project", zoek: "" });
   let lijst = d().taken.filter(zichtbaar).filter(t => doorWie(t))
     .filter(t => f.status === "alles" || (f.status === "open" ? t.status !== "klaar" : t.status === "klaar"))
@@ -5271,6 +5324,14 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
       }
     }
     else if (a === "instTab" && w) { e.preventDefault(); voorkeur.zet("instTab", w); render(); window.scrollTo(0, 0); }
+    else if (a.startsWith("afgerond") && a !== "afgerondKopie") {
+      const f = voorkeur.lees("afgerondFilter", { soort: "week", stap: 0, keus: {} });
+      if (a === "afgerondSoort" && w) { f.soort = w; f.stap = 0; }
+      else if (a === "afgerondStap") f.stap = w === "0" ? 0 : Math.min(0, f.stap + (+w || 0));
+      else if (a === "afgerondKeus" && w) { const nu = el.getAttribute("aria-pressed") === "true"; f.keus = { ...f.keus, [w]: !nu }; }
+      voorkeur.zet("afgerondFilter", f); render();
+    }
+    else if (a === "afgerondKopie") { try { await navigator.clipboard.writeText(afgerondTekst()); toast("Gekopieerd — plak het in je verslag of mail"); } catch { toast("Kopiëren lukte niet"); } }
     else if (a === "modus" && w) {
       const o = overzicht(el.closest("[data-ov]").dataset.ov); o.modus = w;
       if (w === "vast" && !o.tijden?.length) o.tijden = [{ dagen: [1, 2, 3, 4, 5], van: "09:00", tot: "17:00", locatie: o.locatie || "" }];

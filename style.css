@@ -1035,3 +1035,22 @@ dialog.mdlg{width:min(520px,calc(100vw - 16px));padding:14px;overflow:auto}
 .aitoegangen legend{font-weight:600;padding:0;margin-bottom:4px}
 .aitoegangen label.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--rand);border-radius:16px;padding:4px 10px;cursor:pointer}
 .aitoegangen input[type=text]{margin-top:6px;width:100%}
+
+/* v141: Afgerond (onder Taken) */
+.nav a.navsub{display:none;padding-left:34px;font-size:.93em}
+.nav.takenopen a.navsub{display:flex}
+.takentabs{display:none;gap:6px;margin:0 0 10px}
+.takentabs a{flex:1;text-align:center;padding:8px 10px;border-radius:10px;border:1px solid var(--rand);text-decoration:none;color:var(--meta)}
+.takentabs a.aan{background:var(--kaart2);color:var(--tekst);border-color:var(--accent)}
+.afbalk{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin:6px 0 12px}
+.afchips{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}
+.afchips .chip{border:1px solid var(--rand);border-radius:16px;padding:5px 11px;background:none;color:var(--meta);cursor:pointer;font:inherit}
+.afchips .chip.aan{background:var(--kaart2);color:var(--tekst);border-color:var(--accent)}
+.afrij{display:flex;gap:12px;align-items:baseline;padding:7px 4px;border-bottom:1px solid var(--rand)}
+.afrij .afdatum{color:var(--meta);min-width:76px;font-size:.9em}
+.afrij .aftitel{flex:1}
+.statrij{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+@media (max-width:760px){
+  .takentabs{display:flex}
+  .nav.takenopen a.navsub{display:none}
+}
