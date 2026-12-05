@@ -789,7 +789,7 @@ const AI_UITLEG = [
   "Melden: POST naar deze zelfde link, met JSON-body: {\"taak\": \"<id>\", \"status\": \"bezig\" | \"beoordelen\" | \"open\", \"tekst\": \"wat je deed of vraagt\", \"deeltaken\": [{\"titel\": \"...\", \"klaar\": true}], \"door\": \"naam van de AI\"}. Alles behalve taak is optioneel; deeltaken vervangt je hele lijst deeltaken voor die taak. 'tekst' komt in het logboek.",
   "Vraag of bericht aan de eigenaar (komt in het gesprek bij die taak): POST {\"taak\": \"<id>\", \"vraag\": \"je vraag\"} of {\"taak\": \"<id>\", \"bericht\": \"mededeling zonder vraag\"}. Een vraag zie de eigenaar op zijn startscherm; zijn antwoord verschijnt in 'gesprek' (van: eigenaar).",
   "Er is geen haast: de eigenaar formuleert rustig en verwacht dat jij ook goed nadenkt. Stel liever één goede vraag dan te gokken.",
-  "'aandacht' bovenaan somt op waar je nu iets moet doen: 'nieuw' (net aan je gegeven), 'antwoord' (de eigenaar reageerde in het gesprek) of 'teruggestuurd' (afgekeurd, zie opmerking_van_eigenaar). Is die lijst leeg, dan is er niets nieuws.",
+  "'aandacht' bovenaan somt op waar je nu iets moet doen: 'nieuw' (net aan je gegeven), 'antwoord' (de eigenaar reageerde in het gesprek) of 'teruggestuurd' (niet goedgekeurd of extra aanwijzingen: zie opmerking_van_eigenaar, dat bericht staat ook in het gesprek). Is die lijst leeg, dan is er niets nieuws.",
   "Je melding staat meteen in 'wachtend' en wordt verwerkt zodra de eigenaar Tijdkompas open heeft. Max. 4000 tekens tekst, 50 deeltaken.",
 ];
 function aiKeuze(t) {
@@ -813,7 +813,7 @@ function aiPad(x) {
   for (let i = 0; p && i < 5; i++) { delen.unshift(p.titel); p = p.ouder && p.ouder !== p.id ? d.projecten.find(y => y.id === p.ouder) : null; }
   return delen.length ? [...delen, x.titel].join(" - ") : "";
 }
-function aiAandacht(items) {
+export function aiAandacht(items) {
   const uit = [];
   for (const x of items) {
     if (x.status === "klaar") {                                           // al goedgekeurd: alleen een nieuw bericht van jou vraagt nog aandacht
@@ -827,8 +827,13 @@ function aiAandacht(items) {
     const laatsteChat = chat.at(-1), laatsteLog = log.at(-1);
     // jouw bericht in het gesprek: aandacht tot de agent daarna iets meldt (dan heeft hij het gezien)
     const naJou = laatsteChat?.van === "ik" && log.some(l => l.door && l.door !== "jij" && Date.parse(l.t) > Date.parse(laatsteChat.t));
-    if (laatsteChat?.van === "ik" && !naJou) uit.push({ taak: x.id, titel: aiPad(x) || x.titel, reden: "antwoord", k: `${x.id}|a|${laatsteChat.id || laatsteChat.t}` });
-    else if (st === "open" && ai.opmerking && /^Teruggestuurd/.test(laatsteLog?.tekst || "")) uit.push({ taak: x.id, titel: aiPad(x) || x.titel, reden: "teruggestuurd", k: `${x.id}|t|${laatsteLog.id || laatsteLog.t}` });
+    const jouwBericht = laatsteChat?.van === "ik" && !naJou;
+    const terug = st === "open" && ai.opmerking && /^Teruggestuurd/.test(laatsteLog?.tekst || "");
+    // teruggestuurd mét een bericht in het gesprek (taakvenster/AI-scherm, sinds v145): dat bericht ís de opmerking → 'teruggestuurd'.
+    // Een later bericht van jou is weer gewoon 'antwoord' (nieuwe sleutel, dus ook weer een seintje).
+    const terugMetBericht = terug && jouwBericht && Date.parse(laatsteLog.t) >= Date.parse(laatsteChat.t);
+    if (jouwBericht && !terugMetBericht) uit.push({ taak: x.id, titel: aiPad(x) || x.titel, reden: "antwoord", k: `${x.id}|a|${laatsteChat.id || laatsteChat.t}` });
+    else if (terug) uit.push({ taak: x.id, titel: aiPad(x) || x.titel, reden: "teruggestuurd", k: `${x.id}|t|${laatsteLog.id || laatsteLog.t}` });
     else if (st === "open" && !actief) uit.push({ taak: x.id, titel: aiPad(x) || x.titel, reden: "nieuw", k: `${x.id}|n` });
   }
   return uit;

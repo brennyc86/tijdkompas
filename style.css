@@ -944,6 +944,10 @@ textarea.omschrijving{min-height:110px;field-sizing:content;max-height:60vh}
 .aiwie{font-size:12px;color:var(--meta);margin-bottom:2px}
 .aiinvoer{display:flex;gap:6px;align-items:flex-end;width:100%;margin-top:4px}
 .aiinvoer textarea{flex:1;min-height:40px;field-sizing:content;max-height:200px}
+.aigesprek.terug .aiinvoer{flex-wrap:wrap}
+.aigesprek.terug .aiinvoer textarea{min-height:96px;flex-basis:100%}
+.aigesprek.terug .aiinvoer .knop{margin-left:auto}
+.aiterughint{margin-top:8px;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--q-delegeren) 10%,var(--kaart));border:1px solid var(--q-delegeren)}
 
 /* per dag / per week inplannen */
 .wkop{position:relative}

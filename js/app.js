@@ -901,7 +901,7 @@ function aiBerichtenBlok(lijst) {
     ${lijst.map(x => { const v = x.ai.chat.at(-1);
       return `<div class="airij"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">${aiLogo(v.naam || agentNaam(aiAgent(x)), 13)} ${esc(v.naam || agentNaam(aiAgent(x)))} · ${esc(v.t ? fmtTijd(v.t) : "")}${x.status === "klaar" ? " · al goedgekeurd" : ""}</small>
         <div class="aitekst">${esc(v.tekst)}</div>
-        <div class="aiinvoer"><textarea data-aiantwoord="${x.id}" rows="1" placeholder="Reageren (hoeft niet)…"></textarea><button type="button" class="knop klein" data-aiantwoordstuur="${x.id}" data-aitype="${x.type}">Reageren</button>
+        <div class="aiinvoer"><textarea data-aiantwoord="${x.id}" rows="1" placeholder="Reageren (hoeft niet)…"></textarea><button type="button" class="knop klein" data-aiantwoordstuur="${x.id}" data-aitype="${x.type}">${aiStuurKnop(x, "Reageren", true)}</button>
         <button type="button" class="knop klein" data-aigelezen="${x.id}" data-aitype="${x.type}">✓ Gelezen</button></div></div></div>`; }).join("")}</div>`;
 }
 function aiVragenBlok(lijst) {
@@ -910,7 +910,7 @@ function aiVragenBlok(lijst) {
     ${lijst.map(x => { const v = x.ai.chat.at(-1);
       return `<div class="airij"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">${aiLogo(v.naam || agentNaam(aiAgent(x)), 13)} ${esc(v.naam || agentNaam(aiAgent(x)))}</small>
         <div class="aitekst">${esc(v.tekst)}</div>
-        <div class="aiinvoer"><textarea data-aiantwoord="${x.id}" rows="2" placeholder="Je antwoord…"></textarea><button type="button" class="knop klein prim" data-aiantwoordstuur="${x.id}" data-aitype="${x.type}">Antwoorden</button></div></div></div>`; }).join("")}</div>`;
+        <div class="aiinvoer"><textarea data-aiantwoord="${x.id}" rows="2" placeholder="Je antwoord…"></textarea><button type="button" class="knop klein prim" data-aiantwoordstuur="${x.id}" data-aitype="${x.type}">${aiStuurKnop(x, "Antwoorden", true)}</button></div></div></div>`; }).join("")}</div>`;
 }
 function aiKlaarBlok() {
   const lijst = [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && isAi(x) && aiStatus(x) === "beoordelen");
@@ -937,13 +937,35 @@ function aiGoedkeuren(x) {
   rondAf(x, null);
   toast(`✓ „${x.titel}” goedgekeurd en afgevinkt`); render();
 }
+/** "↩ Terug naar <agent>": het taakvenster openen bij het berichtvak van het gesprek. Wat je daar verstuurt, stuurt de
+ *  taak terug (zie aiBericht). Geen pop-up: daarin kon je geen enters typen. */
 function aiTerug(x) {
   if (!x) return;
-  const opm = prompt(`Wat moet ${agentNaam(aiAgent(x))} nog aan „${x.titel}” doen? (komt bij de taak te staan)`, "");
-  if (opm == null) return;
-  aiLog(x, "Teruggestuurd" + (opm.trim() ? ": " + opm.trim() : ""));
-  x.ai = { ...x.ai, status: "open", opmerking: opm.trim().slice(0, 2000) };
-  bewaar(); toast(`↩ „${x.titel}” terug naar ${agentNaam(aiAgent(x))}`); render();
+  if (!(dlg.open && $$(".aigesprek [data-aichatstuur]", dlg).some(b => b.dataset.aichatstuur === x.id))) openEditor(x);
+  setTimeout(() => naarBerichtvak(dlg), 0);
+}
+/** Naar het berichtvak van het AI-gesprek in een venster scrollen en de cursor erin zetten */
+function naarBerichtvak(root) {
+  const vak = $(".aigesprek [data-aichattekst]", root); if (!vak) return;
+  vak.scrollIntoView({ behavior: "smooth", block: "center" });
+  try { vak.focus({ preventScroll: true }); } catch { vak.focus(); }
+}
+/** Stuurt een bericht van jou deze taak terug? Ja als de agent hem ter beoordeling zette (klaar meldde) en hij nog niet is goedgekeurd */
+const aiTerugBijBericht = (x) => !!x && x.status !== "klaar" && isAi(x) && aiStatus(x) === "beoordelen";
+/** Tekst op de verstuurknop: maakt duidelijk dat versturen de taak terugstuurt */
+const aiStuurKnop = (x, gewoon, kort = false) => aiTerugBijBericht(x) ? (kort ? "↩ Terugsturen" : "↩ Terugsturen met dit bericht") : gewoon;
+/** Bericht van jou aan de agent (taakvenster of AI-scherm). Staat de taak ter beoordeling, dan is het terugsturen: het bericht komt
+ *  in het gesprek én als opmerking bij de taak, de status gaat terug naar "open" en de agent krijgt 'teruggestuurd' (met seintje).
+ *  Geeft "terug", "bericht" of "" (niets verstuurd) terug. */
+function aiBericht(x, tekst) {
+  tekst = String(tekst || "").trim().slice(0, 4000);
+  if (!x || !tekst) return "";
+  if (!aiTerugBijBericht(x)) return aiStuur(x, tekst) ? "bericht" : "";
+  const t = new Date().toISOString();
+  x.ai = { ...x.ai, chat: [...(x.ai?.chat || []), { id: "c" + Date.now().toString(36), t, van: "ik", tekst }].slice(-100) };
+  aiLog(x, "Teruggestuurd: " + tekst);
+  x.ai = { ...x.ai, status: "open", opmerking: tekst.slice(0, 2000) };
+  bewaar(); return "terug";
 }
 /** Meldingen van je AI('s) verwerken: status, deeltaken en toelichting bij de taak zetten, daarna de melding opruimen */
 let aiBezig = false;
@@ -1136,7 +1158,7 @@ function aiActieBlok(c) {
   const ber = nieuwBer ? (() => { const v = c.ai.chat.at(-1);
     return `<div class="paneel aiactie aiberichtnieuw"><b>💬 Nieuw bericht van ${esc(v.naam || agentNaam(aiAgent(c)))}</b> <small class="hint">${esc(v.t ? fmtDatum(dagStr(new Date(v.t))) + " " + fmtTijd(v.t) : "")}</small>
       <div class="aitekst">${esc(v.tekst)}</div>
-      <div class="aiinvoer"><textarea data-aichattekst rows="2" placeholder="Reageren (hoeft niet)…"></textarea><button type="button" class="knop klein" data-aichatstuur="${c.id}" data-aitype="${c.type}">Reageren</button></div>
+      <div class="aiinvoer"><textarea data-aichattekst rows="2" placeholder="Reageren (hoeft niet)…"></textarea><button type="button" class="knop klein" data-aichatstuur="${c.id}" data-aitype="${c.type}">${aiStuurKnop(c, "Reageren", true)}</button></div>
       <a href="#" class="hint" data-naargesprek>Hele gesprek bekijken ↓</a></div>`; })() : "";
   if (!a || a === "bericht") return ber;
   return ber + aiActieBlok2(c, a);
@@ -1146,7 +1168,7 @@ function aiActieBlok2(c, a) {
   if (a === "vraag") { const v = c.ai.chat.at(-1);
     return `<div class="paneel aiactie"><b>❓ ${esc(v.naam || agentNaam(aiAgent(c)))} heeft een vraag</b> <small class="hint">${esc(v.t ? fmtDatum(dagStr(new Date(v.t))) + " " + fmtTijd(v.t) : "")}</small>
       <div class="aitekst">${esc(v.tekst)}</div>
-      <div class="aiinvoer"><textarea data-aichattekst rows="3" placeholder="Je antwoord aan ${naam}…"></textarea><button type="button" class="knop klein prim" data-aichatstuur="${c.id}" data-aitype="${c.type}">Antwoorden</button></div>
+      <div class="aiinvoer"><textarea data-aichattekst rows="3" placeholder="Je antwoord aan ${naam}…"></textarea><button type="button" class="knop klein prim" data-aichatstuur="${c.id}" data-aitype="${c.type}">${aiStuurKnop(c, "Antwoorden", true)}</button></div>
       <a href="#" class="hint" data-naargesprek>Hele gesprek bekijken ↓</a></div>`; }
   const laatste = (c.ai?.log || []).at(-1);
   return `<div class="paneel aiactie"><b>👀 ${naam} is klaar — ter beoordeling</b>
@@ -1155,14 +1177,15 @@ function aiActieBlok2(c, a) {
       <button type="button" class="knop klein" data-aiterug="${c.id}" data-aitype="${c.type}">↩ Terug naar ${naam}</button></div></div>`;
 }
 function aiGesprek(c) {
-  const chat = c.ai?.chat || [], naam = agentNaam(aiAgent(c));
+  const chat = c.ai?.chat || [], naam = agentNaam(aiAgent(c)), terug = aiTerugBijBericht(c);
   const tijd = (t) => t ? new Date(t).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
-  return `<div class="aigesprek"><div class="veld" style="font-size:13px;color:var(--meta)">💬 Gesprek met ${esc(naam)} <small class="hint">— vragen en antwoorden over de opdracht hierboven; er is geen haast</small></div>
+  return `<div class="aigesprek${terug ? " terug" : ""}"><div class="veld" style="font-size:13px;color:var(--meta)">💬 Gesprek met ${esc(naam)} <small class="hint">— vragen en antwoorden over de opdracht hierboven; er is geen haast</small></div>
     <div class="aichat" data-aichatlijst>${chat.map(m => `<div class="aibericht ${m.van === "ai" ? "vanai" : "vanmij"}${m.vraag ? " vraag" : ""}">
         <div class="aiwie">${m.van === "ai" ? "🤖 " + esc(m.naam || naam) + (m.vraag ? " · ❓ vraag" : "") : "Jij"} <small>${esc(tijd(m.t))}</small></div><div class="aitekst">${esc(m.tekst)}</div></div>`).join("")
       || `<div class="hint">Nog geen berichten. Heeft ${esc(naam)} een vraag, dan verschijnt die hier; jij kunt ook zelf iets toelichten.</div>`}</div>
-    <div class="aiinvoer"><textarea data-aichattekst rows="2" placeholder="${aiVraagOpen(c) ? "Je antwoord aan " + esc(naam) + "…" : "Bericht of extra toelichting voor " + esc(naam) + "…"}"></textarea>
-      <button type="button" class="knop klein prim" data-aichatstuur="${c.id}" data-aitype="${c.type}">Versturen</button></div></div>`;
+    ${terug ? `<div class="hint aiterughint">👀 ${esc(naam)} meldde dit klaar. Klopt er iets niet of moet er meer gebeuren? Schrijf het hier: versturen stuurt de taak terug naar ${esc(naam)}, met jouw bericht erbij. Is het goed, gebruik dan ✓ Goedkeuren bovenaan.</div>` : ""}
+    <div class="aiinvoer"><textarea data-aichattekst rows="${terug ? 4 : 2}" placeholder="${terug ? "Wat moet " + esc(naam) + " nog doen of anders doen?" : aiVraagOpen(c) ? "Je antwoord aan " + esc(naam) + "…" : "Bericht of extra toelichting voor " + esc(naam) + "…"}"></textarea>
+      <button type="button" class="knop klein prim" data-aichatstuur="${c.id}" data-aitype="${c.type}">${aiStuurKnop(c, "Versturen")}</button></div></div>`;
 }
 /** Bij opslaan uit het venster: alleen agent/aan uit het venster; gesprek, logboek en voortgang zoals ze nu zijn
  *  (de agent kan intussen iets gemeld hebben) */
@@ -3172,14 +3195,16 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
     }
     if (b.dataset.aichatstuur) {
       const veld = b.closest(".aiinvoer")?.querySelector("[data-aichattekst]") || $("[data-aichattekst]", dlg), x = aiItem(b.dataset.aichatstuur, b.dataset.aitype);
-      if (!aiStuur(x, veld?.value)) { veld?.focus(); return; }
-      lees(); c.ai = { ...(c.ai || {}), chat: x.ai.chat }; teken();
+      const hoe = aiBericht(x, veld?.value);
+      if (!hoe) { veld?.focus(); return; }
+      lees(); c.ai = { ...(c.ai || {}), chat: x.ai.chat, log: x.ai.log, status: x.ai.status, opmerking: x.ai.opmerking }; teken();
       const l = $("[data-aichatlijst]", dlg); if (l) l.scrollTop = l.scrollHeight;
-      toast(`Verstuurd naar ${agentNaam(aiAgent(x))}`); return;
+      toast(hoe === "terug" ? `↩ „${x.titel}” teruggestuurd naar ${agentNaam(aiAgent(x))} met je bericht` : `Verstuurd naar ${agentNaam(aiAgent(x))}`); return;
     }
     if (b.dataset.aigoed || b.dataset.aiterug) {
       const x = aiItem(b.dataset.aigoed || b.dataset.aiterug, b.dataset.aitype);
-      dlg.close(); b.dataset.aigoed ? aiGoedkeuren(x) : aiTerug(x); return;
+      if (b.dataset.aiterug) { naarBerichtvak(dlg); return; }   // je zit al in de taak: naar het berichtvak
+      dlg.close(); aiGoedkeuren(x); return;
     }
     const iq = b.dataset.iq;
     if (iq) { lees(); Object.assign(c, iq === "nog" ? { impact: null, inspanning: null } : { impact: IMPACTVAKKEN[iq].impact, inspanning: IMPACTVAKKEN[iq].inspanning }); teken(); return; }
@@ -5214,7 +5239,8 @@ async function hoofdKlik(e) {
   const aia = e.target.closest("[data-aiantwoordstuur]");
   if (aia) {
     const x = aiItem(aia.dataset.aiantwoordstuur, aia.dataset.aitype), veld = aia.closest(".aiinvoer")?.querySelector("textarea");
-    if (aiStuur(x, veld?.value)) { toast(`Antwoord verstuurd naar ${agentNaam(aiAgent(x))}`); render(); } else veld?.focus();
+    const hoe = aiBericht(x, veld?.value);
+    if (hoe) { toast(hoe === "terug" ? `↩ „${x.titel}” teruggestuurd naar ${agentNaam(aiAgent(x))} met je bericht` : `Antwoord verstuurd naar ${agentNaam(aiAgent(x))}`); render(); } else veld?.focus();
     return;
   }
   const aik = e.target.closest("[data-aigoed],[data-aiterug],[data-aiopen]");

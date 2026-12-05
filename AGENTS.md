@@ -25,6 +25,7 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
 | `worker/agenda-doorgeef.js` | Cloudflare Worker ("doorgeefluik"); wordt **door de eigenaar** handmatig uitgerold |
 | `firestore.rules` | beveiligingsregels; worden **door de eigenaar** uitgerold |
 | `tests/veiligheid.mjs` | veiligheidstest (draait ook in GitHub Actions) |
+| `tests/ai-terug.mjs` | test terugsturen/antwoorden/goedkeuren van AI-taken en de 'aandacht' (seintje) op de AI-link (ook in Actions) |
 
 ## Vaste regels bij elke wijziging
 1. Syntax checken: `node --check js/<bestand>.js`.

@@ -1,0 +1,162 @@
+// Tijdkompas — test "terug naar de agent": terugsturen, antwoorden en goedkeuren, en of de AI-link dan het juiste
+// 'aandacht'-punt (en dus het seintje naar de webhook) krijgt.
+// Draai met:  cd tests && npm install && node ai-terug.mjs
+//
+// Bootst de echte knoppen na (AI-scherm en taakvenster) en controleert daarna met aiAandacht() uit js/cloud.js
+// wat de agent te zien krijgt. Het seintje gaat af zodra er een sleutel (k) bij komt die er eerst niet was.
+import { parseHTML } from "linkedom";
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const fouten = [];
+const fout = (x) => { fouten.push(x); };
+const html = fs.readFileSync(ROOT + "/index.html", "utf8");
+
+const AID = "aClaude1";
+const nu = Date.now(), iso = (min) => new Date(nu - min * 60e3).toISOString();
+const ai = (extra) => ({ aan: true, agent: AID, status: "open", deeltaken: [], log: [], chat: [], opmerking: "", ...extra });
+const data = {
+  versie: 2, demo: false,
+  overzichten: [{ id: "werk", naam: "Werk", icoon: "💼", kleur: "#8a978e", modus: "vast", tijden: [] }],
+  mappen: [], projecten: [],
+  taken: [
+    // klaar gemeld door de agent: ter beoordeling
+    { id: "tb1", type: "taak", overzicht: "werk", titel: "Beoordeel mij (taakvenster)", status: "open",
+      ai: ai({ status: "beoordelen", log: [{ id: "l1", t: iso(30), door: "Claude", tekst: "Klaar, staat in v1" }] }) },
+    { id: "tb2", type: "taak", overzicht: "werk", titel: "Beoordeel mij (AI-scherm)", status: "open",
+      ai: ai({ status: "beoordelen", log: [{ id: "l2", t: iso(30), door: "Claude", tekst: "Klaar" }] }) },
+    { id: "tb3", type: "taak", overzicht: "werk", titel: "Goedkeuren", status: "open",
+      ai: ai({ status: "beoordelen", log: [{ id: "l3", t: iso(30), door: "Claude", tekst: "Klaar" }] }) },
+    // vraag van de agent: antwoord via het AI-scherm en via het taakvenster moet hetzelfde opleveren
+    { id: "tv1", type: "taak", overzicht: "werk", titel: "Vraag (AI-scherm)", status: "open",
+      ai: ai({ status: "bezig", log: [{ id: "l4", t: iso(40), door: "Claude", tekst: "Begonnen" }], chat: [{ id: "c4", t: iso(20), van: "ai", naam: "Claude", tekst: "Rood of blauw?", vraag: true }] }) },
+    { id: "tv2", type: "taak", overzicht: "werk", titel: "Vraag (taakvenster)", status: "open",
+      ai: ai({ status: "bezig", log: [{ id: "l5", t: iso(40), door: "Claude", tekst: "Begonnen" }], chat: [{ id: "c5", t: iso(20), van: "ai", naam: "Claude", tekst: "Rood of blauw?", vraag: true }] }) },
+  ],
+  koers: [], locaties: [], bezet: [], planning: [],
+  aiToegang: [{ id: "x".repeat(40), aid: AID, naam: "Claude", toegang: ["Werk"] }],
+};
+
+const { window, document } = parseHTML(html);
+const mem = { tijdkompas_v1: JSON.stringify(data) };
+const zet = (naam, waarde) => Object.defineProperty(globalThis, naam, { value: waarde, writable: true, configurable: true });
+let prompts = 0;
+for (const [k, v] of Object.entries({
+  window, document, location: new URL("https://brennyc86.github.io/tijdkompas/#ai"),
+  history: { replaceState() {} }, navigator: {}, matchMedia: () => ({ matches: false }),
+  localStorage: { getItem: k => mem[k] ?? null, setItem: (k, v) => mem[k] = String(v), removeItem: k => delete mem[k] },
+  sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  scrollY: 0, scrollTo() {}, confirm: () => true, alert() {}, prompt: () => { prompts++; return "via pop-up"; },
+  structuredClone: globalThis.structuredClone, HTMLElement: window.HTMLElement,
+  fetch: async () => new Response("nee", { status: 404 }), CSS: { escape: (s) => String(s).replace(/["\\]/g, "\\$&") },
+})) zet(k, v);
+window.top = window.self = window;
+globalThis.addEventListener = () => {}; globalThis.setInterval = () => 0;
+window.HTMLElement.prototype.showModal = function () { this.open = true; };
+window.HTMLElement.prototype.close = function (v) { this.open = false; if (v !== undefined) this.returnValue = v; this.onclose?.(); };
+window.HTMLElement.prototype.scrollIntoView = function () { globalThis.__gescrold = this; };
+window.HTMLElement.prototype.focus = function () { globalThis.__focus = this; };
+document.elementsFromPoint = () => [];
+const FP = Object.getPrototypeOf(document.createElement("form"));
+for (const n of ["titel", "overzicht", "notitie", "deadline", "streef", "locatie", "schatting", "werkelijk", "project", "klaarOp"])
+  Object.defineProperty(FP, n, { get() { return this.querySelector(`[name=${n}]`) || undefined; }, configurable: true });
+process.on("unhandledRejection", e => fout("onverwacht: " + e.message));
+
+await import(ROOT + "/js/app.js");
+const { opslag, bewaar } = await import(ROOT + "/js/data.js");
+const { aiAandacht } = await import(ROOT + "/js/cloud.js");
+const main = document.querySelector("#main"), dlg = document.querySelector("#dlg");
+const T = (id) => opslag.d.taken.find(t => t.id === id);
+const klik = (el, wat) => { if (!el) { fout(`knop ontbreekt: ${wat}`); return; } el.dispatchEvent(new window.Event("click", { bubbles: true })); };
+const wacht = () => new Promise(r => setTimeout(r, 5));
+const aandacht = (id) => aiAandacht([T(id)]);
+const sleutels = () => new Set(aiAandacht(opslag.d.taken).map(a => a.k));
+const scherm = (h) => { globalThis.location.hash = h; bewaar(); };
+
+// ---- 1. terugsturen via "↩ Terug naar Claude" (AI-scherm) → taakvenster bij het berichtvak ----
+scherm("#ai");
+let voor = sleutels();
+klik(main.querySelector('[data-aiterug="tb1"]'), "Terug naar (AI-scherm)");
+await wacht();
+if (prompts) fout("er kwam nog een prompt()-pop-up");
+if (!dlg.open) fout("taakvenster ging niet open na ↩ Terug");
+const vak = dlg.querySelector(".aigesprek [data-aichattekst]");
+if (!vak) fout("geen berichtvak in het gesprek");
+else if (globalThis.__focus !== vak) fout("focus staat niet in het berichtvak van het gesprek");
+const stuur = dlg.querySelector('.aigesprek [data-aichatstuur="tb1"]');
+if (!/Terugsturen/.test(stuur?.textContent || "")) fout(`verstuurknop zegt niet dat hij terugstuurt: "${stuur?.textContent}"`);
+if (!dlg.querySelector(".aiterughint")) fout("geen uitleg dat versturen terugstuurt");
+if (vak) vak.value = "Nog niet goed:\n- knop is te klein\n- tekst klopt niet";
+klik(stuur, "Terugsturen met dit bericht");
+let x = T("tb1");
+if (x.ai.status !== "open") fout(`status na terugsturen is ${x.ai.status}, verwacht open`);
+if (!x.ai.opmerking.includes("knop is te klein") || !x.ai.opmerking.includes("\n")) fout("opmerking mist het bericht (met enters)");
+if (!/^Teruggestuurd: Nog niet goed/.test(x.ai.log.at(-1)?.tekst || "")) fout("logboek mist 'Teruggestuurd: …'");
+if (x.ai.chat.at(-1)?.van !== "ik" || !x.ai.chat.at(-1).tekst.includes("tekst klopt niet")) fout("bericht staat niet in het gesprek");
+let a = aandacht("tb1");
+if (a.length !== 1 || a[0].reden !== "teruggestuurd") fout(`aandacht na terugsturen: ${JSON.stringify(a)} (verwacht teruggestuurd)`);
+if (![...sleutels()].some(k => !voor.has(k))) fout("geen nieuwe aandacht-sleutel na terugsturen → geen seintje");
+if (/Terugsturen/.test(dlg.querySelector('.aigesprek [data-aichatstuur="tb1"]')?.textContent || "")) fout("na terugsturen staat de knop nog op Terugsturen");
+// nog een bericht erachteraan: gewoon 'antwoord', met een nieuwe sleutel (weer een seintje)
+voor = sleutels();
+const vak2 = dlg.querySelector(".aigesprek [data-aichattekst]");
+if (vak2) vak2.value = "En vergeet de kleur niet."; else fout("geen berichtvak meer na terugsturen");
+klik(dlg.querySelector('.aigesprek [data-aichatstuur="tb1"]'), "Versturen (tweede bericht)");
+a = aandacht("tb1");
+if (a[0]?.reden !== "antwoord") fout(`tweede bericht: ${JSON.stringify(a)} (verwacht antwoord)`);
+if (![...sleutels()].some(k => !voor.has(k))) fout("tweede bericht: geen nieuwe sleutel → geen seintje");
+if (T("tb1").ai.status !== "open") fout("tweede bericht veranderde de status");
+// de agent pakt het op: dan geen aandacht meer
+T("tb1").ai.log.push({ id: "l9", t: new Date(Date.now() + 1000).toISOString(), door: "Claude", tekst: "Ik pak het op" });
+if (aandacht("tb1").length) fout("na reactie van de agent staat er nog aandacht");
+dlg.close("");
+
+// ---- 2. terugsturen vanuit het taakvenster zelf (knop in het beoordelen-blok) ----
+scherm("#taken");
+klik(main.querySelector('.item[data-id="tb2"]'), "taak tb2 openen");
+await wacht();
+globalThis.__focus = null;
+klik(dlg.querySelector('[data-aiterug="tb2"]'), "Terug naar (in taakvenster)");
+await wacht();
+if (!dlg.open) fout("taakvenster ging dicht na ↩ Terug in het venster");
+if (globalThis.__focus !== dlg.querySelector(".aigesprek [data-aichattekst]")) fout("↩ Terug in het venster zet de focus niet in het berichtvak");
+if (prompts) fout("er kwam nog een prompt()-pop-up (venster)");
+dlg.close("");
+// en vanuit het AI-scherm met het reageervak (indien zichtbaar) — het rechtstreekse pad aiantwoordstuur
+scherm("#ai");
+
+// ---- 3. vraag beantwoorden: AI-scherm en taakvenster doen hetzelfde ----
+voor = sleutels();
+const v1 = main.querySelector('[data-aiantwoord="tv1"]');
+if (!v1) fout("geen antwoordvak bij de vraag in het AI-scherm");
+else { v1.value = "Blauw.\nEn iets groter."; klik(main.querySelector('[data-aiantwoordstuur="tv1"]'), "Antwoorden (AI-scherm)"); }
+dlg.close("");
+scherm("#taken");
+klik(main.querySelector('.item[data-id="tv2"]'), "taak tv2 openen");
+await wacht();
+const v2 = dlg.querySelector(".aiactie [data-aichattekst]");
+if (!v2) fout("geen antwoordvak bij de vraag bovenaan het taakvenster");
+else { v2.value = "Blauw.\nEn iets groter."; klik(dlg.querySelector('.aiactie [data-aichatstuur="tv2"]'), "Antwoorden (taakvenster)"); }
+dlg.close("");
+const kaal = (y) => ({ status: y.ai.status, opmerking: y.ai.opmerking, log: y.ai.log.map(l => l.tekst), chat: y.ai.chat.map(m => [m.van, m.tekst, !!m.vraag]) });
+if (JSON.stringify(kaal(T("tv1"))) !== JSON.stringify(kaal(T("tv2")))) fout(`antwoord via AI-scherm en taakvenster verschillen:\n  ${JSON.stringify(kaal(T("tv1")))}\n  ${JSON.stringify(kaal(T("tv2")))}`);
+for (const id of ["tv1", "tv2"]) { const b = aandacht(id); if (b.length !== 1 || b[0].reden !== "antwoord") fout(`${id}: aandacht ${JSON.stringify(b)} (verwacht antwoord)`); }
+const na = sleutels();
+for (const id of ["tv1", "tv2"]) if (![...na].some(k => k.startsWith(id + "|a|") && !voor.has(k))) fout(`${id}: geen nieuwe sleutel → geen seintje`);
+
+// ---- 4. goedkeuren: één klik, geen pop-up, taak af ----
+scherm("#ai");
+klik(main.querySelector('[data-aigoed="tb3"]'), "Goedkeuren");
+if (T("tb3").status !== "klaar") fout("goedkeuren vinkte de taak niet af");
+if (prompts) fout("goedkeuren gaf een pop-up");
+if (aandacht("tb3").length) fout("goedgekeurde taak vraagt nog aandacht");
+
+// ---- 5. oude stijl (v144: prompt-terugsturen zonder gesprek) blijft 'teruggestuurd' ----
+const oud = { id: "to", type: "taak", status: "open", titel: "oud", ai: ai({ status: "open", opmerking: "anders", log: [{ id: "l1", t: iso(30), door: "Claude", tekst: "Klaar" }, { id: "l2", t: iso(5), door: "jij", tekst: "Teruggestuurd: anders" }] }) };
+const ao = aiAandacht([oud]);
+if (ao[0]?.reden !== "teruggestuurd") fout(`oude terugstuur-stijl: ${JSON.stringify(ao)}`);
+
+console.log(fouten.length ? "FOUT:\n- " + [...new Set(fouten)].join("\n- ") : "✓ ai-terug-test geslaagd");
+process.exit(fouten.length ? 1 : 0);
