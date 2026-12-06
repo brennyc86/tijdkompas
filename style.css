@@ -1086,3 +1086,18 @@ td.ainaam{white-space:nowrap}
 @media (max-width:700px){ .aigebruikrij{grid-template-columns:1fr;gap:2px} }
 /* v149: op een smalle telefoon (9 knoppen) passen 'Vandaag' en 'Projecten' net niet: iets krapper zetten */
 @media (max-width:420px){ .nav a{letter-spacing:-.4px;padding-left:0;padding-right:0;font-size:9.6px} }
+/* v150: een melding die weg is (onzichtbaar, maar nog midden onderin over de onderbalk) ving de tikken op Projecten/Taken/…
+   op — en een achtergebleven knop erin (bijv. 'Ongedaan maken') kon zo onbedoeld worden ingedrukt. Weg = echt weg. */
+#toast:not(.aan){visibility:hidden;transition:opacity .25s,transform .25s,visibility 0s .25s}
+#toast:not(.aan),#toast:not(.aan) *{pointer-events:none!important}
+#toast.aan{visibility:visible;transition:opacity .25s,transform .25s,visibility 0s}
+@media (max-width:860px){
+  /* telefoon: knoppen onderin minstens 48 px hoog (makkelijk te raken met je duim) */
+  .nav a{min-height:48px}
+  /* een zichtbare melding staat boven de onderbalk en laat de ＋-knop vrij */
+  #toast{left:12px;right:84px;max-width:none;width:auto;transform:translateY(40px);bottom:calc(64px + env(safe-area-inset-bottom))}
+  #toast.aan{transform:none}
+  dialog #toast{right:12px}
+  /* schermtoetsenbord open (zie app.js): onderbalk en ＋ even weg; ze komen terug zodra het toetsenbord weg is */
+  body.toetsenbord .nav,body.toetsenbord .fab{visibility:hidden}
+}

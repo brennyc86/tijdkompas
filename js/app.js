@@ -3319,9 +3319,17 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
       const veld = b.closest(".aiinvoer")?.querySelector("[data-aichattekst]") || $("[data-aichattekst]", dlg), x = aiItem(b.dataset.aichatstuur, b.dataset.aitype);
       const hoe = aiBericht(x, veld?.value);
       if (!hoe) { veld?.focus(); return; }
-      lees(); c.ai = { ...(c.ai || {}), chat: x.ai.chat, log: x.ai.log, status: x.ai.status, opmerking: x.ai.opmerking }; teken();
+      lees(); c.ai = { ...(c.ai || {}), chat: x.ai.chat, log: x.ai.log, status: x.ai.status, opmerking: x.ai.opmerking };
+      if (hoe === "terug") {
+        // teruggestuurd: de agent werkt er weer aan, dus het venster gaat meteen dicht. Wat je hierin al had aangepast,
+        // wordt eerst bewaard (zoals bij Opslaan); de melding komt daarna (anders verdwijnt hij met het venster)
+        const melding = `↩ „${x.titel}” teruggestuurd naar ${agentNaam(aiAgent(x))} met je bericht`;
+        dlg.close(!nieuw && c.titel ? "ok" : "");
+        setTimeout(() => toast(melding), 30); return;
+      }
+      teken();
       const l = $("[data-aichatlijst]", dlg); if (l) l.scrollTop = l.scrollHeight;
-      toast(hoe === "terug" ? `↩ „${x.titel}” teruggestuurd naar ${agentNaam(aiAgent(x))} met je bericht` : `Verstuurd naar ${agentNaam(aiAgent(x))}`); return;
+      toast(`Verstuurd naar ${agentNaam(aiAgent(x))}`); return;
     }
     if (b.dataset.aigoed || b.dataset.aiterug) {
       const x = aiItem(b.dataset.aigoed || b.dataset.aiterug, b.dataset.aitype);
@@ -5773,6 +5781,29 @@ const naRoute = () => { clearTimeout(routeTimer); const el = document.activeElem
   if (document.querySelector("dialog[open]") || (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) { routeTimer = setTimeout(naRoute, 3000); return; } render(); };
 opRoute(naRoute);
 $("#nieuwKnop").addEventListener("click", () => { if (huidige() === "boodschappen") { focusInvoer(); return; } if (!eersteLijst()) openEditor(null, huidige() === "projecten" ? { type: "project" } : {}); });
+// Telefoon: schermtoetsenbord. Zolang het open is, staan de onderbalk en ＋ even weg (op een iPhone zweefden ze anders
+// half over je tekst); zodra het toetsenbord weg is, komen ze terug en zet de pagina zich recht — iOS liet vaste balken
+// na het wegklappen soms verschoven of buiten beeld staan tot je even scrolde.
+(() => {
+  const vv = window.visualViewport; if (!vv) return;
+  const typveld = () => !!document.activeElement?.matches?.("input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]),textarea,select,[contenteditable=true]");
+  let open = false, laatst = 0;
+  const herstel = () => {
+    const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    window.scrollTo(window.scrollX, Math.min(window.scrollY, max));       // ook als hij al goed staat: dwingt iOS de vaste balken opnieuw te plaatsen
+  };
+  const kijk = () => {
+    const nu = window.innerWidth <= 860 && typveld() && vv.height < window.innerHeight * 0.78;
+    if (nu === open) return;
+    open = nu; document.body.classList.toggle("toetsenbord", nu);
+    if (!nu) { herstel(); clearTimeout(laatst); laatst = setTimeout(herstel, 250); }
+  };
+  vv.addEventListener("resize", kijk);
+  window.addEventListener("resize", kijk);
+  document.addEventListener("focusin", () => setTimeout(kijk, 300));
+  document.addEventListener("focusout", () => setTimeout(kijk, 150));   // naar een ander veld: blijft open; nergens meer: dicht
+  window.addEventListener("pageshow", kijk);
+})();
 // Nog geen lijsten? Eerst er een maken (geeft true als dat venster nu opent)
 function eersteLijst() {
   if (d().overzichten.some(o => !o.slot)) return false;

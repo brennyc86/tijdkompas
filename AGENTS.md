@@ -27,6 +27,7 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
 | `tests/veiligheid.mjs` | veiligheidstest (draait ook in GitHub Actions) |
 | `tests/ai-terug.mjs` | test terugsturen/antwoorden/goedkeuren van AI-taken en de 'aandacht' (seintje) op de AI-link (ook in Actions) |
 | `tests/netwerk.mjs` | test dat een netwerkstoring (offline, net wakker: "Failed to fetch") geen foutmelding geeft maar als `NetwerkFout` terugkomt (ook in Actions) |
+| `tests/mobiel-nav.mjs` | browsertest (Playwright, lokaal; niet in Actions): op telefoonformaat elk menu-item onderin aantikken met rijke data, controleren dat niets over de onderbalk ligt (ook geen weggegane melding), tikvlakken ≥ 44 px en dat de juiste pagina opent |
 
 ## Vaste regels bij elke wijziging
 1. Syntax checken: `node --check js/<bestand>.js`.

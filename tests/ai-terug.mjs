@@ -106,8 +106,14 @@ if (x.ai.chat.at(-1)?.van !== "ik" || !x.ai.chat.at(-1).tekst.includes("tekst kl
 let a = aandacht("tb1");
 if (a.length !== 1 || a[0].reden !== "teruggestuurd") fout(`aandacht na terugsturen: ${JSON.stringify(a)} (verwacht teruggestuurd)`);
 if (![...sleutels()].some(k => !voor.has(k))) fout("geen nieuwe aandacht-sleutel na terugsturen → geen seintje");
+// v150: na terugsturen gaat het taakvenster meteen dicht (de agent werkt er weer aan)
+await wacht();
+if (dlg.open) fout("taakvenster bleef open na terugsturen (moet meteen dicht)");
+// opnieuw openen: de knop stuurt niet nogmaals terug
+scherm("#taken"); klik(main.querySelector('.item[data-id="tb1"]'), "tb1 opnieuw openen"); await wacht();
+if (!dlg.open) fout("taakvenster ging niet open na opnieuw openen");
 if (/Terugsturen/.test(dlg.querySelector('.aigesprek [data-aichatstuur="tb1"]')?.textContent || "")) fout("na terugsturen staat de knop nog op Terugsturen");
-// nog een bericht erachteraan: gewoon 'antwoord', met een nieuwe sleutel (weer een seintje)
+// nog een bericht erachteraan: gewoon 'antwoord', met een nieuwe sleutel (weer een seintje); het venster blijft dan open
 voor = sleutels();
 const vak2 = dlg.querySelector(".aigesprek [data-aichattekst]");
 if (vak2) vak2.value = "En vergeet de kleur niet."; else fout("geen berichtvak meer na terugsturen");
@@ -116,6 +122,7 @@ a = aandacht("tb1");
 if (a[0]?.reden !== "antwoord") fout(`tweede bericht: ${JSON.stringify(a)} (verwacht antwoord)`);
 if (![...sleutels()].some(k => !voor.has(k))) fout("tweede bericht: geen nieuwe sleutel → geen seintje");
 if (T("tb1").ai.status !== "open") fout("tweede bericht veranderde de status");
+if (!dlg.open) fout("taakvenster ging dicht na een gewoon bericht (alleen terugsturen sluit het)");
 // de agent pakt het op: dan geen aandacht meer
 T("tb1").ai.log.push({ id: "l9", t: new Date(Date.now() + 1000).toISOString(), door: "Claude", tekst: "Ik pak het op" });
 if (aandacht("tb1").length) fout("na reactie van de agent staat er nog aandacht");
