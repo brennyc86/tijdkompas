@@ -1421,7 +1421,9 @@ function periodeGrenzen(soort, stap) {
   return { van, tot, naam };
 }
 const takenTabs = (v) => `<div class="takentabs" role="tablist"><a href="#taken" role="tab" aria-selected="${v === "taken"}" class="${v === "taken" ? "aan" : ""}">✓ Taken</a><a href="#afgerond" role="tab" aria-selected="${v === "afgerond"}" class="${v === "afgerond" ? "aan" : ""}">🏁 Afgerond</a></div>`;
-function afgerond() {
+/** Wat er in de gekozen periode is afgerond: per dag (nieuwste eerst), binnen een dag per project (en losse taken).
+ *  Gedeeld door de weergave en het kopiëren als tekst, zodat die dezelfde volgorde hebben. */
+function afgerondOpbouw() {
   const f = voorkeur.lees("afgerondFilter", { soort: "week", stap: 0, keus: {} });
   const { van, tot, naam } = periodeGrenzen(f.soort, f.stap);
   const inPeriode = (x) => x.status === "klaar" && x.klaarOp && new Date(x.klaarOp) >= van && new Date(x.klaarOp) < tot;
@@ -1436,11 +1438,27 @@ function afgerond() {
   const aan = groepen.filter(g => g.aan), n = aan.reduce((som, g) => som + g.taken.length, 0);
   const minuten = aan.reduce((som, g) => som + g.taken.reduce((m, t) => m + (+t.werkelijk || 0), 0), 0);
   const projKlaar = projAf.filter(p => f.keus[p.id] ?? !vanGekoppeld(p));
+  const dagVan = (x) => dagStr(new Date(x.klaarOp)), nieuwst = (a, b) => String(b.klaarOp).localeCompare(String(a.klaarOp));
+  const dagKeys = [...new Set([...aan.flatMap(g => g.taken.map(dagVan)), ...projKlaar.map(dagVan)])].sort().reverse();
+  const ditJaar = new Date().getFullYear();
+  const dagen = dagKeys.map(key => {
+    const x = new Date(key + "T12:00:00");
+    const kop = `${DAGLANG[x.getDay()][0].toUpperCase() + DAGLANG[x.getDay()].slice(1)} ${x.getDate()} ${MAANDLANG[x.getMonth()]}${x.getFullYear() !== ditJaar ? " " + x.getFullYear() : ""}`;
+    const dg = aan.map(g => ({ g, taken: g.taken.filter(t => dagVan(t) === key).sort(nieuwst), klaar: !!(g.p && projKlaar.includes(g.p) && dagVan(g.p) === key) }))
+      .filter(x => x.taken.length || x.klaar)
+      // eerst je eigen account; daarbinnen het project waar je die dag het laatst iets in afrondde bovenaan
+      .sort((a, b) => a.g.gekoppeld - b.g.gekoppeld || String((b.taken[0] || b.g.p)?.klaarOp).localeCompare(String((a.taken[0] || a.g.p)?.klaarOp)));
+    return { key, kop, groepen: dg, aantal: dg.reduce((s, x) => s + x.taken.length, 0) };
+  });
+  return { f, naam, groepen, dagen, n, minuten, projKlaar };
+}
+function afgerond() {
+  const { f, naam, groepen, dagen, n, minuten, projKlaar } = afgerondOpbouw();
   const chip = (g) => `<button type="button" class="chip${g.aan ? " aan" : ""}" data-actie="afgerondKeus" data-w="${esc(g.k)}" aria-pressed="${g.aan}">${g.gekoppeld ? "🔗 " : ""}${esc(g.naam)} <small>${g.taken.length}</small></button>`;
-  const dag = (iso) => { const x = new Date(iso); return `${DAG[x.getDay()]} ${x.getDate()} ${MAAND[x.getMonth()]}`; };
-  const rij = (t) => `<div class="afrij"><span class="afdatum">${esc(dag(t.klaarOp))}</span><span class="aftitel">${esc(t.titel)}</span>${t.werkelijk ? `<span class="hint">${fmtDuur(+t.werkelijk)}</span>` : ""}</div>`;
-  const inhoud = aan.filter(g => g.taken.length || (g.p && projKlaar.includes(g.p))).map(g => `<div class="groep"><div class="groepkop"><span class="picoon" style="color:${g.p ? ovKleur(g.p.overzicht) : "var(--meta)"}">${g.p ? "◆" : "○"}</span><h2>${esc(g.naam)}</h2>${g.p && projKlaar.includes(g.p) ? `<span class="tag">🏁 project afgerond</span>` : ""}<span class="tel">${g.taken.length}</span></div>
-      <div class="lijst">${[...g.taken].sort((a, b) => String(a.klaarOp).localeCompare(String(b.klaarOp))).map(rij).join("")}</div></div>`).join("");
+  const rij = (t) => `<div class="afrij"><span class="afdatum">${esc(fmtTijd(t.klaarOp))}</span><span class="aftitel">${esc(t.titel)}</span>${t.werkelijk ? `<span class="hint">${fmtDuur(+t.werkelijk)}</span>` : ""}</div>`;
+  const groep = ({ g, taken, klaar }) => `<div class="groep"><div class="groepkop"><span class="picoon" style="color:${g.p ? ovKleur(g.p.overzicht) : "var(--meta)"}">${g.p ? "◆" : "○"}</span><h2>${esc(g.naam)}</h2>${klaar ? `<span class="tag">🏁 project afgerond</span>` : ""}${taken.length ? `<span class="tel">${taken.length}</span>` : ""}</div>
+      ${taken.length ? `<div class="lijst">${taken.map(rij).join("")}</div>` : ""}</div>`;
+  const inhoud = dagen.map(dg => `<section class="afdag" data-afdag="${dg.key}"><h2 class="afdagkop">${esc(dg.kop)}${dg.aantal ? ` <span class="tel">${dg.aantal}</span>` : ""}</h2>${dg.groepen.map(groep).join("")}</section>`).join("");
   return `${takenTabs("afgerond")}<div class="titelbalk"><h1>🏁 Afgerond</h1><span class="sub">${esc(naam)}</span></div>
   <div class="afbalk"><div class="tabs" data-actie="afgerondSoort">${Object.entries(PERIODES).map(([k, t]) => `<button type="button" data-w="${k}" aria-pressed="${f.soort === k}">${t}</button>`).join("")}</div>
     <div class="weeknav"><button type="button" class="knop klein" data-actie="afgerondStap" data-w="-1" aria-label="Vorige periode">‹</button>
@@ -1452,9 +1470,9 @@ function afgerond() {
   ${inhoud || `<div class="leeg">${groepen.length ? "Alles in deze periode staat uit; zet hierboven een project aan." : "In deze periode heb je niets afgerond."}</div>`}`;
 }
 function afgerondTekst() {
-  const f = voorkeur.lees("afgerondFilter", { soort: "week", stap: 0, keus: {} }), { naam } = periodeGrenzen(f.soort, f.stap);
-  const groepen = [...document.querySelectorAll("main .groep")].map(g => `${g.querySelector("h2")?.textContent || ""}\n${[...g.querySelectorAll(".afrij")].map(r => "- " + r.querySelector(".aftitel").textContent + " (" + r.querySelector(".afdatum").textContent + ")").join("\n")}`);
-  return `Afgerond — ${naam}\n\n${groepen.join("\n\n")}`;
+  const { naam, dagen } = afgerondOpbouw();
+  const dag = (dg) => `${dg.kop}\n${dg.groepen.map(({ g, taken, klaar }) => `  ${g.naam}${klaar ? " (project afgerond)" : ""}${taken.map(t => `\n  - ${t.titel} (${fmtTijd(t.klaarOp)})`).join("")}`).join("\n")}`;
+  return `Afgerond — ${naam}\n\n${dagen.map(dag).join("\n\n")}`;
 }
 // ===== Taken =====
 function taken() {
@@ -1465,7 +1483,7 @@ function takenInhoud() {
   let lijst = d().taken.filter(zichtbaar).filter(t => doorWie(t))
     .filter(t => f.status === "alles" || (f.status === "open" ? t.status !== "klaar" : t.status === "klaar"))
     .filter(t => !f.zoek || (t.titel + " " + t.notitie).toLowerCase().includes(f.zoek.toLowerCase()))
-    .sort((a, b) => vanGekoppeld(a) - vanGekoppeld(b) || prioriteit(b) - prioriteit(a));   // eerst je eigen account, dan gekoppelde
+    .sort((a, b) => vanGekoppeld(a) - vanGekoppeld(b) || (f.status === "klaar" ? String(b.klaarOp || "").localeCompare(String(a.klaarOp || "")) : prioriteit(b) - prioriteit(a)));   // eerst je eigen account, dan gekoppelde; afgerond: nieuwste eerst
   let inhoud = "";
   if (f.groep === "project") {
     const losse = lijst.filter(t => !t.project);
@@ -1489,7 +1507,7 @@ function takenInhoud() {
     inhoud = groepen.map(([k, kop, uitleg]) => { const l = lijst.filter(t => st.get(t.id) === k); if (k === "ja") l.sort((a, b) => vanGekoppeld(a) - vanGekoppeld(b) || van(a).localeCompare(van(b)));
       return l.length ? `<div class="groep plgroep-${k}"><div class="groepkop"><h2>${kop}</h2><span class="tel">${l.length}</span></div>${uitleg ? `<p class="hint" style="margin:-4px 0 8px">${uitleg}</p>` : ""}<div class="lijst">${l.map(t => itemRij(t)).join("")}</div></div>` : ""; }).join("");
   } else if (f.groep === "datum") {
-    lijst.sort((a, b) => vanGekoppeld(a) - vanGekoppeld(b) || (doelDatum(a) || "9999").localeCompare(doelDatum(b) || "9999"));
+    if (f.status !== "klaar") lijst.sort((a, b) => vanGekoppeld(a) - vanGekoppeld(b) || (doelDatum(a) || "9999").localeCompare(doelDatum(b) || "9999"));   // afgerond: blijft nieuwste eerst
     inhoud = `<div class="lijst">${lijst.map(t => itemRij(t)).join("")}</div>`;
   } else inhoud = `<div class="lijst">${lijst.map(t => itemRij(t)).join("")}</div>`;
 
