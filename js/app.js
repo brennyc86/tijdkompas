@@ -3,7 +3,7 @@ import { opslag, bewaar, KWADRANTEN, kwadrant, IMPACTVAKKEN, impactVak, isAi, ai
          nieuweTaak, nieuwProject, werkBij, verwijder, koppel, rondAf, heropen, voorAfVan, linkInfo, kalibratie, uid, locatie, effectieveLocatie, sessie,
          map, submappen, lijstenIn, lijstenOnder, mappenOnder, mapPad, boom, lijstVolgorde, idsVan,
          afspraak, koersVan, binnenDoel, koersScore, koersSuggesties, koppelKoers, mijnId, isIk, personen, naamVanPersoon, isMijn, isTeam, wie, wachtNogOp, wachtenOp, maaktKring, anderen as andereLeden, agentHaak, actueel } from "./data.js";
-import { aiLogo } from "./ailogo.js";
+import { aiLogo, aiSoort } from "./ailogo.js";
 import { familieHaak, planAutomatisch, werkGeplandBij, doelDatum, harde, prioriteit, googleLink, outlookLink, maakIcs, leesIcs, dagStr, dagIndeling, eventSoort, SOORTEN,
   AFWIJKING, aftrekken, maakRuimte, magWijkenVoor, wijkbaar, plekGebonden, plaatsMetWijken, telt, isHerinnering, buitenBeschikbaarheid, regelVoor, rolKeuze, afspraakSleutel, standaardTijden, afwijkingOp, afwijkingDatums, zetAfwijking, dagTijden, tijdenZonder, tijdenMet, effLijst, rolBotsingen, planStatus, grootsteGat, voorstellen as planVoorstellen, botsingen, raster, metVoorrang, plaatsVanaf, vrijkomend, vrijeTijd, trekAllesNaarVoren, nogNodig, plaatsBlok, haalBlokWeg, plekVan, doorGelinktIngepland, reisRond, plaatsVan, herkenLocatie } from "./plan.js";
 import { ids, verbindingen as alleVerbindingen, heeft, isVerlopen, voorbereiden, koppelGoogle, koppelMs, vernieuw, ontkoppel, zonderDoel, koppelHaak, neemGedeeldeOver, blijvendHaak, maakBlijvend, blijvendMogelijk, vernieuwStil } from "./koppeling.js";
@@ -679,6 +679,7 @@ function render() {
   $$("#nav a").forEach(a => a.classList.toggle("actief", a.dataset.v === v || (v === "afgerond" && a.dataset.v === "taken")));
   document.getElementById("nav")?.classList.toggle("takenopen", v === "taken" || v === "afgerond");
   try { const n = aiTelling().totaal, t = document.querySelector("#nav a[data-v='ai'] .navteller"); if (t) t.textContent = n ? String(n) : ""; } catch {}
+  try { if (Object.values(d().aiWacht || {}).some(x => x?.soort === "limiet")) aiLimietOnthoud(); } catch {}   // ook als de melding via een ander apparaat binnenkwam
   const scroll = window.scrollY;
   const inv = $("#bsInvoer"), bsTekst = inv?.value, bsFocus = inv && document.activeElement === inv, bsPos = inv?.selectionStart;
   // half getypte antwoorden aan een AI-agent (op Vandaag) niet kwijtraken bij het verversen
@@ -853,8 +854,8 @@ function aiTelling() {
 /** Op Vandaag nog maar één regel: wat er op jou wacht, met een knop naar het AI-scherm */
 function aiVandaagRegel() {
   const n = aiTelling(); if (!n.totaal) return "";
-  const delen = [n.vragen && `❓ ${n.vragen} ${n.vragen === 1 ? "vraag" : "vragen"}`, n.berichten && `💬 ${n.berichten} ${n.berichten === 1 ? "nieuw bericht" : "nieuwe berichten"}`,
-                 n.klaar && `👀 ${n.klaar} ter beoordeling`, n.wacht && `⏸ ${n.wacht} ${n.wacht === 1 ? "agent wacht of reageert niet" : "agenten wachten of reageren niet"}`].filter(Boolean);
+  const delen = [n.klaar && `👀 ${n.klaar} ter beoordeling`, n.vragen && `❓ ${n.vragen} ${n.vragen === 1 ? "vraag" : "vragen"}`,
+                 n.wacht && `⏸ ${n.wacht} ${n.wacht === 1 ? "agent wacht of reageert niet" : "agenten wachten of reageren niet"}`, n.berichten && `💬 ${n.berichten} ${n.berichten === 1 ? "nieuw bericht" : "nieuwe berichten"}`].filter(Boolean);
   return `<a class="paneel aiaandacht" href="#ai"><b>🤖 Je AI-agenten:</b> ${delen.join(" · ")} <span class="knop klein prim" style="margin-left:auto">Naar AI →</span></a>`;
 }
 /** Het AI-scherm: alles van je agenten bij elkaar, plus een overzicht per agent */
@@ -874,13 +875,60 @@ function aiPagina() {
       <td>${vandaag}${aiAutoInfo(t) ? " / 30" : ""}</td><td>${staat}</td></tr>`;
   }).join("");
   return `<div class="titelbalk"><h1>🤖 AI</h1><span class="sub">je AI-agenten en wat ze voor je doen</span></div>
-  ${aiWachtBlok()}
-  ${aiBeoordelenBlok()}
+  ${aiBeoordelenBlok(true)}
   <h3>Je agenten</h3>
   ${agenten.length ? `<div class="aitabelwrap"><table class="aitabel"><thead><tr><th>Agent</th><th>Toegang</th><th>Werkt</th><th>Open taken</th><th>Laatst actief</th><th>Meldingen vandaag</th><th>Status</th></tr></thead><tbody>${rijen}</tbody></table></div>
-    <p class="hint">Gebruik en resterend tegoed per AI (bijv. de 5-uurs- en weeklimiet van Claude) volgen: dat zoek ik nog uit. Agenten beheren: <a href="#instellingen" data-tab="koppelingen">Instellingen → Agenda's &amp; accounts → AI-agenten</a>.</p>`
+    <p class="hint">Agenten beheren: <a href="#instellingen" data-tab="koppelingen">Instellingen → Agenda's &amp; accounts → AI-agenten</a>.</p>
+    ${aiGebruikBlok(agenten)}`
     : `<p class="hint">Nog geen agenten. Maak er een in <a href="#instellingen" data-tab="koppelingen">Instellingen → Agenda's &amp; accounts → AI-agenten</a>.</p>`}
   ${aiWerkBlok() || `<p class="hint">Je agenten hebben nu niets onder handen.</p>`}`;
+}
+/** Laatst bekende limiet per agent (uit de 'wacht: limiet'-meldingen), alleen op dít apparaat bewaard (localStorage).
+ *  Bewust niet in de gesynchroniseerde gegevens: dan zouden oudere apparaten het veld weer wegschrijven. */
+const AILIMIET = "tk-ailimiet";
+function aiLimietOnthoud() {
+  let m = {}; try { m = JSON.parse(localStorage.getItem(AILIMIET) || "{}") || {}; } catch {}
+  let nieuw = false;
+  for (const [aid, x] of Object.entries(d().aiWacht || {})) {
+    if (x?.soort !== "limiet" || !x.t || m[aid]?.t === x.t) continue;
+    m[aid] = { t: String(x.t).slice(0, 40), tot: String(x.tot || "").slice(0, 40), tekst: String(x.tekst || "").slice(0, 300), waar: String(x.waar || "").slice(0, 100) }; nieuw = true;
+  }
+  if (nieuw) try { localStorage.setItem(AILIMIET, JSON.stringify(m)); } catch {}
+  return m;
+}
+/** Waar je het echte gebruik/tegoed van een dienst ziet (opvragen via hun API kost geen tokens, maar kan niet vanuit de browser met jouw sleutel) */
+const AI_TEGOED = {
+  claude: ["in Claude Code: <code>/usage</code> · claude.ai → Instellingen → Gebruik", "https://claude.ai/settings/usage"],
+  gemini: ["Google AI Studio → Usage", "https://aistudio.google.com/usage"],
+  openai: ["OpenAI → Usage", "https://platform.openai.com/usage"],
+  grok: ["xAI Console → Usage", "https://console.x.ai"],
+  openrouter: ["OpenRouter → Credits", "https://openrouter.ai/settings/credits"],
+};
+/** Gebruik en limieten per agent: wat Tijdkompas zelf weet (zonder tokens) en waar je de echte stand ziet */
+function aiGebruikBlok(agenten) {
+  if (!agenten.length) return "";
+  const limiet = aiLimietOnthoud(), dag = vandaagStr(), nu = Date.now();
+  const alle = [...d().projecten, ...d().taken].filter(isAi);
+  const tijd = (iso) => { const x = new Date(iso); if (isNaN(x)) return "";
+    const zelfdeDag = x.toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam" }) === new Date().toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam" });
+    return (zelfdeDag ? "vandaag " : x.toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam", weekday: "short", day: "numeric", month: "short" }) + " ") + x.toLocaleTimeString("nl-NL", { timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit" }); };
+  const rijen = agenten.map(t => {
+    const auto = aiAutoInfo(t), soort = auto ? auto.ai : aiSoort(t.naam);
+    const n = alle.filter(x => aiAgent(x) === t.aid).flatMap(x => (x.ai?.log || []).filter(l => l.door && l.door !== "jij" && String(l.t || "").slice(0, 10) === dag)).length;
+    const gebruik = auto ? `<div class="aimeter" title="${n} van 30 automatische antwoorden vandaag"><i style="width:${Math.min(100, Math.round(n / 30 * 100))}%"></i></div> ${n} van 30 automatische antwoorden vandaag`
+      : `${n} ${n === 1 ? "melding" : "meldingen"} vandaag`;
+    const w = d().aiWacht?.[t.aid], actief = w?.soort === "limiet" && !(w.tot && Date.parse(w.tot) < nu);
+    const l = limiet[t.aid];
+    const lim = actief ? `⏳ limiet bereikt${w.tot ? ` — weer verder ${esc(tijd(w.tot))}` : ""}`
+      : l ? `laatste limiet: ${esc(tijd(l.t))}${l.tot ? ` (tot ${esc(tijd(l.tot))})` : ""}${l.tekst ? ` <small class="hint">${esc(l.tekst)}</small>` : ""}`
+      : `<span class="hint">geen limiet gemeld</span>`;
+    const teg = AI_TEGOED[soort];
+    return `<div class="aigebruikrij"><div class="ainaam">${aiLogo(t.naam, 16)} <b>${esc(t.naam)}</b></div>
+      <div>${gebruik}</div><div>${lim}</div>
+      <div class="hint">${teg ? `Echte stand: <a href="${teg[1]}" target="_blank" rel="noopener">${teg[0]}</a>` : "Echte stand: in de omgeving waar de agent draait"}</div></div>`;
+  }).join("");
+  return `<h3>Gebruik en limieten</h3><div class="paneel aigebruik">${rijen}
+    <p class="hint" style="margin:8px 0 0">Wat hier staat weet Tijdkompas zelf, het kost geen tokens: meldingen vandaag (automatische agenten kunnen er 30 per dag) en de laatste keer dat een agent meldde dat hij tegen een limiet aanliep (onthouden op dit apparaat). Hoeveel tegoed je nog hebt per dienst staat (nog) niet hier: volg de link.</p></div>`;
 }
 function aiWerkBlok() {
   // uit álle lijsten (ook die je bovenaan hebt uitgezet of van je gekoppelde account): wat niet in beeld is, licht
@@ -895,10 +943,11 @@ function aiWerkBlok() {
     ${bezig.length ? `<div class="hint" style="margin:-2px 0 6px">Mee bezig</div><div class="lijst">${bezig.map(rij).join("")}</div>` : ""}
     ${klaar.length ? `<div class="hint" style="margin:${bezig.length ? 10 : -2}px 0 6px">Klaar om opgepakt te worden</div><div class="lijst">${klaar.map(rij).join("")}</div>` : ""}`;
 }
-function aiBeoordelenBlok() {
+/** Wat op jou wacht, in deze volgorde: ter beoordeling, vragen, (met wacht=true: agenten die niet verder kunnen of niet reageren), nieuwe berichten */
+function aiBeoordelenBlok(wacht = false) {
   const vragen = [...d().projecten, ...d().taken].filter(x => (x.status !== "klaar" || x.ai?.aan) && isAi(x) && aiVraagOpen(x));   // uit alle lijsten: een agent die wacht, wil je zien
   const berichten = [...d().projecten, ...d().taken].filter(x => isAi(x) && aiBerichtNieuw(x)).sort((a, b) => String(b.ai.chat.at(-1).t).localeCompare(String(a.ai.chat.at(-1).t)));
-  return aiVragenBlok(vragen) + aiBerichtenBlok(berichten) + aiKlaarBlok();
+  return aiKlaarBlok() + aiVragenBlok(vragen) + (wacht ? aiWachtBlok() : "") + aiBerichtenBlok(berichten);
 }
 function aiBerichtenBlok(lijst) {
   if (!lijst.length) return "";
@@ -989,6 +1038,7 @@ function aiWachtZet(t, m) {
   let w = {}; try { w = JSON.parse(m.wacht) || {}; } catch {}
   D.aiWacht[t.aid] = { soort: w.soort || "anders", tekst: String(w.tekst || "").slice(0, 600), waar: String(w.waar || "").slice(0, 100), tot: w.tot || "",
     t: m.tijd?.toDate?.()?.toISOString?.() || new Date().toISOString(), naam: t.naam, door: String(m.door || "").slice(0, 60), taak: m.taak };
+  if (D.aiWacht[t.aid].soort === "limiet") aiLimietOnthoud();
 }
 /** Taken (of na toestemming deelprojecten) die een agent zelf aanmaakt in zijn project. Geeft een regel voor het logboek terug. */
 function aiNieuw(t, m) {
