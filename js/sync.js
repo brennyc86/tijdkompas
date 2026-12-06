@@ -1,6 +1,6 @@
 // Tijdkompas — afstemming met externe agenda's (ophalen + ingeplande blokken wegschrijven)
 import { opslag, bewaar, overzicht, locatie, sessie } from "./data.js";
-import { verbindingen as alleVerbindingen, heeft, VerlopenFout, agendaLijst, haalAfspraken, zetAfspraak, verwijderAfspraak, verplaatsAfspraak, wijzigAfspraak } from "./koppeling.js";
+import { verbindingen as alleVerbindingen, heeft, VerlopenFout, NetwerkFout, isNetwerkFout, agendaLijst, haalAfspraken, zetAfspraak, verwijderAfspraak, verplaatsAfspraak, wijzigAfspraak } from "./koppeling.js";
 import { omschrijving, leesIcs, familieHaak, dagIndeling } from "./plan.js";
 import { routeUitleg } from "./route.js";
 import { CONFIG } from "./config.js";
@@ -8,7 +8,8 @@ import { CONFIG } from "./config.js";
 // ---------- agenda's via een link (.ics), bv. een gepubliceerde Outlook-agenda: alleen lezen ----------
 // Gaat via het doorgeefluik (CONFIG.icsProxy), omdat de browser zo'n link niet zelf mag ophalen.
 export const linkBron = (l) => "link:" + l.id;
-export async function verversLinks() {
+/** netwerk: lijst waarin de namen komen van links die nu niet bereikbaar waren (offline e.d.) — geen fout, straks opnieuw */
+export async function verversLinks(netwerk = []) {
   const fouten = [];
   for (const l of d().agendaLinks || []) {
     try {
@@ -21,6 +22,7 @@ export async function verversLinks() {
       d().agendas[k] = { soort: "bezet", lijst: "", ...d().agendas[k], naam: l.naam, kleur: l.kleur || d().agendas[k]?.kleur || "#4f8fd8", link: true };
       l.laatst = new Date().toISOString(); l.fout = ""; l.aantal = ev.length;
     } catch (e) {
+      if (CONFIG.icsProxy && isNetwerkFout(e)) { netwerk.push(l.naam); continue; }   // geen internet: de vorige afspraken blijven staan
       l.fout = CONFIG.icsProxy ? e.message : "Het doorgeefluik is nog niet ingesteld (SETUP.md stap D)";
       fouten.push(`${l.naam}: ${l.fout}`);
     }
@@ -39,7 +41,7 @@ const agendaIdVan = (sleutel) => sleutel.slice(sleutel.indexOf("|") + 1);
 
 /** Haalt van alle gekoppelde accounts de agenda's en afspraken op. Verlopen sessies worden teruggegeven. */
 export async function verversAgendas() {
-  const verlopen = [], fouten = [];
+  const verlopen = [], fouten = [], netwerk = [];   // netwerk: accounts die nu niet bereikbaar waren (geen fout, straks opnieuw)
   const van = new Date(Date.now() - 864e5), tot = new Date(Date.now() + (d().instellingen.horizon + 7) * 864e5);
   const eigenIds = new Set([...Object.values(d().extern || {}), ...Object.values(d().reisExtern || {})].map(x => x.eventId));
   for (const v of verbindingen()) {
@@ -57,16 +59,16 @@ export async function verversAgendas() {
         // eerst ophalen, pas bij succes vervangen: lukt het ophalen niet, dan blijven de afspraken die er al stonden staan
         let ev;
         try { ev = await haalAfspraken(v, c.id, van, tot); }
-        catch (e) { if (e instanceof VerlopenFout) throw e; fouten.push(`${v.email} (${c.naam}): ${e.message}`); continue; }
+        catch (e) { if (e instanceof VerlopenFout || e instanceof NetwerkFout) throw e; fouten.push(`${v.email} (${c.naam}): ${e.message}`); continue; }
         d().bezet = d().bezet.filter(e => e.bron !== k).concat(ev.map(e => ({ id: k + "#" + e.extId, ...e, bron: k, eigen: e.eigen || eigenIds.has(e.extId) })));
       }
     } catch (e) {
-      if (e instanceof VerlopenFout) verlopen.push(v); else fouten.push(`${v.email}: ${e.message}`);
+      if (e instanceof VerlopenFout) verlopen.push(v); else if (isNetwerkFout(e)) netwerk.push(v); else fouten.push(`${v.email}: ${e.message}`);
     }
   }
-  d().agendaSync = new Date().toISOString();
+  if (netwerk.length < verbindingen().length) d().agendaSync = new Date().toISOString();
   bewaar();
-  return { verlopen, fouten };
+  return { verlopen, fouten, netwerk };
 }
 
 /** Kan Tijdkompas deze afspraak in Google/Outlook aanpassen? (agenda waarin je mag schrijven, hier gekoppeld, met een id) */
@@ -144,7 +146,7 @@ export const agendaNaam = (k) => { const a = d().agendas?.[k]; return a ? `${a.a
 
 /** Zet ingeplande blokken in hun agenda (zie doelAgendaVan); werkt gewijzigde bij en ruimt vervallen blokken op. */
 export async function zetNaarAgendas({ alleen = null } = {}) {   // alleen: Set met blok-id's (bijv. net zelf ingepland)
-  const nu = new Date(), verlopen = new Map(), fouten = [];
+  const nu = new Date(), verlopen = new Map(), fouten = [], netwerk = new Map();
   const hoort = (id) => !alleen || alleen.has(id);
   let nieuw = 0, bij = 0, weg = 0;
   d().extern ||= {};
@@ -171,14 +173,15 @@ export async function zetNaarAgendas({ alleen = null } = {}) {   // alleen: Set 
     if (b && welkom.has(blokId) && doel(b) === x.bron) continue;
     if (new Date(x.eind) <= nu && !b) { delete d().extern[blokId]; continue; }   // verleden: laten staan
     const v = verbindingVan(x.bron); if (!v) continue;
+    if (netwerk.has(v.id)) continue;
     try { await verwijderAfspraak(v, agendaIdVan(x.bron), x.eventId); delete d().extern[blokId]; weg++; }
-    catch (e) { e instanceof VerlopenFout ? verlopen.set(v.id, v) : fouten.push(e.message); }
+    catch (e) { e instanceof VerlopenFout ? verlopen.set(v.id, v) : isNetwerkFout(e) ? netwerk.set(v.id, v) : fouten.push(e.message); }
   }
   // 2. nieuwe en gewijzigde blokken
   for (const b of teZetten) {
     const bron = doel(b), v = verbindingVan(bron);
     if (!v) { fouten.push(`Doelagenda van „${overzicht(b.overzicht)?.naam}” hoort bij een account dat hier niet gekoppeld is`); continue; }
-    if (verlopen.has(v.id)) continue;
+    if (verlopen.has(v.id) || netwerk.has(v.id)) continue;
     const x = d().extern[b.id];
     if (x && x.start === b.start && x.eind === b.eind && !!x.vl === !!b.voorlopig && (x.th ? x.th === vingerafdruk(b.titel) : x.titel === b.titel)) continue;
     try {
@@ -187,13 +190,13 @@ export async function zetNaarAgendas({ alleen = null } = {}) {   // alleen: Set 
         plaats: b.locatie && b.locatie !== "thuis" ? locatie(b.locatie)?.adres || locatie(b.locatie)?.naam : "", tkId: b.id, voorlopig: b.soort === "reis" || !!b.voorlopig }, x?.eventId);
       d().extern[b.id] = { bron, eventId, item: b.item, start: b.start, eind: b.eind, th: vingerafdruk(b.titel), ...(b.voorlopig ? { vl: true } : {}), ...(b.vanFamilie ? { fam: true } : {}) };
       x?.eventId === eventId ? bij++ : nieuw++;
-    } catch (e) { e instanceof VerlopenFout ? verlopen.set(v.id, v) : fouten.push(e.message); }
+    } catch (e) { e instanceof VerlopenFout ? verlopen.set(v.id, v) : isNetwerkFout(e) ? netwerk.set(v.id, v) : fouten.push(e.message); }
   }
   // eigen blokken niet als "bezet" meetellen bij het volgende ophalen
   const eigen = new Set(Object.values(d().extern).map(x => x.eventId));
   d().bezet.forEach(e => { if (eigen.has(e.extId)) e.eigen = true; });
   bewaar();
-  return { nieuw, bij, weg, verlopen: [...verlopen.values()], fouten: [...new Set(fouten)] };
+  return { nieuw, bij, weg, verlopen: [...verlopen.values()], fouten: [...new Set(fouten)], netwerk: [...netwerk.values()] };
 }
 
 // ---------- zelf een afspraak maken (in een of meer agenda's, of alleen in Tijdkompas) ----------
@@ -277,7 +280,7 @@ export async function zetReisNaarAgendas({ dagen = 14, poging = 0 } = {}) {
   if (!reisNaarAgendaAan()) return { nieuw: 0, weg: 0, fouten: [], reden: "uit" };
   if (!verbindingen().length) return { nieuw: 0, weg: 0, fouten: [], reden: "geen agenda gekoppeld" };
   reisBezig = true;
-  const nu = new Date(), fouten = [], verlopen = new Set();
+  const nu = new Date(), fouten = [], verlopen = new Set(), netwerk = new Set();
   let nieuw = 0, weg = 0, totaal = 0, wacht = 0, zonderDoel = 0, staat = 0;
   try {
     const ex = d().reisExtern ||= {};
@@ -299,14 +302,14 @@ export async function zetReisNaarAgendas({ dagen = 14, poging = 0 } = {}) {
       if (wil.has(id) && wil.get(id).k === x.bron) continue;
       if (new Date(x.eind) <= nu) { delete ex[id]; continue; }
       const v = verbindingVan(x.bron); if (!v) { delete ex[id]; continue; }
-      if (verlopen.has(v.id)) continue;
+      if (verlopen.has(v.id) || netwerk.has(v.id)) continue;
       try { await verwijderAfspraak(v, agendaIdVan(x.bron), x.eventId); delete ex[id]; weg++; }
-      catch (e) { e instanceof VerlopenFout ? verlopen.add(v.id) : fouten.push(e.message); }
+      catch (e) { e instanceof VerlopenFout ? verlopen.add(v.id) : isNetwerkFout(e) ? netwerk.add(v.id) : fouten.push(e.message); }
     }
     // erbij wat er nog niet staat (en niet al door je andere inlog of een ander apparaat is gezet)
     for (const [id, { k, r }] of wil) {
       if (ex[id]) { staat++; continue; }
-      const v = verbindingVan(k); if (!v || verlopen.has(v.id)) continue;
+      const v = verbindingVan(k); if (!v || verlopen.has(v.id) || netwerk.has(v.id)) continue;
       const titel = reisTitelAgenda(r), start = r.a.toISOString(), eind = r.b.toISOString();
       if (d().bezet.some(e => e.bron === k && e.eigen && e.start === start && e.eind === eind && /^(🚗|⛔|⚠️)/.test(e.titel || ""))) continue;
       try {
@@ -317,6 +320,7 @@ export async function zetReisNaarAgendas({ dagen = 14, poging = 0 } = {}) {
         ex[id] = { bron: k, eventId, eind }; nieuw++; staat++;
       } catch (e) {
         if (e instanceof VerlopenFout) { verlopen.add(v.id); continue; }
+        if (isNetwerkFout(e)) { netwerk.add(v.id); continue; }       // geen internet: volgende ronde opnieuw (geen melding)
         // Google weigert "jezelf als deelnemer"? Dan voortaan zonder (alleen voorlopig + grijs)
         if (!reisStand.geenMisschien && e.status === 400 && v.soort === "google") { reisStand.geenMisschien = true; reisBezig = false; return zetReisNaarAgendas({ dagen, poging: poging + 1 }); }
         fouten.push(e.message);
@@ -329,7 +333,7 @@ export async function zetReisNaarAgendas({ dagen = 14, poging = 0 } = {}) {
     try { localStorage.setItem("tk_reisStand", JSON.stringify(reisStand)); } catch {}
     bewaar();
   } finally { reisBezig = false; }
-  return { nieuw, weg, fouten: [...new Set(fouten)], totaal, staat, wacht, zonderDoel };
+  return { nieuw, weg, fouten: [...new Set(fouten)], totaal, staat, wacht, zonderDoel, netwerk: netwerk.size };
 }
 /** Alle reistijd-afspraken die Tijdkompas in je agenda zette weer weghalen (toekomstige) */
 export async function haalReisUitAgendas() {

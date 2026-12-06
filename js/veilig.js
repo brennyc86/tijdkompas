@@ -138,6 +138,8 @@ export function ontsmet(n) {
       if (x.ookIn != null) { x.ookIn = Array.isArray(x.ookIn) ? idLijst(x.ookIn).filter(id => id !== x.overzicht).slice(0, 20) : []; if (!x.ookIn.length) delete x.ookIn; }
       for (const k of ["impact", "inspanning"]) if (x[k] != null && typeof x[k] !== "boolean") delete x[k];
       if (x.ai != null) x.ai = veiligeAi(x.ai);
+      // voorAf = waar een AI-taak stond vóór het afronden/goedkeuren (zodat heropenen hem daar terugzet)
+      if (x.voorAf != null) { const v = obj(x.voorAf); if (["open", "bezig", "beoordelen"].includes(v.ai)) x.voorAf = { ai: v.ai, ...(v.opmerking ? { opmerking: tekst(v.opmerking, 2000) } : {}) }; else delete x.voorAf; }
       if (x.omschrijving != null) x.omschrijving = tekst(x.omschrijving, 20000);
       if (Array.isArray(x.wie)) x.wie = x.wie.filter(w => typeof w === "string" && (veiligId(w) || w === "ik" || /^~[^<>"'&`]{1,100}$/.test(w)));
       for (const k of ["deadline", "streef"]) if (x[k] && !/^\d{4}-\d{2}-\d{2}(T[\d:.]+Z?)?$/.test(String(x[k]))) delete x[k];

@@ -270,8 +270,15 @@ export function koppel(t, pid) {
   bewaar();
 }
 
-export function rondAf(item, minuten, op = new Date()) {
+/** Afronden. voor = de AI-toestand vlak vóór het afronden ({ ai, opmerking }), als de aanroeper die al veranderde (goedkeuren);
+ *  anders wordt hij hier vastgelegd. Zo kan heropenen de taak terugzetten waar hij stond (bijv. weer ter beoordeling). */
+export function rondAf(item, minuten, op = new Date(), voor = null) {
   const kopie = item; item = actueel(item);
+  if (item.status !== "klaar") {
+    const v = voor || (isAi(item) && AISTATUS[item.ai?.status] ? { ai: item.ai.status, ...(item.ai.opmerking ? { opmerking: item.ai.opmerking } : {}) } : null);
+    if (v?.ai && AISTATUS[v.ai]) item.voorAf = { ai: v.ai, ...(v.opmerking ? { opmerking: String(v.opmerking).slice(0, 2000) } : {}) }; else delete item.voorAf;
+    if (kopie !== item) { if (item.voorAf) kopie.voorAf = item.voorAf; else delete kopie.voorAf; }
+  }
   if (kopie !== item) Object.assign(kopie, { status: "klaar" });        // ook het venster dat hem nog vasthoudt
   item.status = "klaar"; item.klaarOp = new Date(op).toISOString(); item.klaarDoor = mijnId();
   if (minuten != null) item.werkelijk = minuten;
@@ -279,7 +286,32 @@ export function rondAf(item, minuten, op = new Date()) {
   data.planning = data.planning.filter(b => !(b.item === item.id && new Date(b.start) > new Date()));
   bewaar();
 }
-export function heropen(item) { const kopie = item; item = actueel(item); if (kopie !== item) kopie.status = "open"; item.status = "open"; delete item.klaarOp; delete item.klaarDoor; bewaar(); }
+/** Waar stond deze AI-taak vóór het afronden? Uit voorAf (sinds v148), anders afgeleid uit het logboek (oudere taken):
+ *  de laatste statusmelding van de agent, of 'open' als jij hem daarna terugstuurde. */
+export function voorAfVan(item) {
+  if (item?.voorAf?.ai && AISTATUS[item.voorAf.ai]) return item.voorAf;
+  if (!item?.ai) return null;
+  const namen = Object.fromEntries(Object.entries(AISTATUS).map(([k, v]) => [v, k]));
+  for (const l of [...(item.ai.log || [])].reverse()) {
+    const tekst = String(l.tekst || "");
+    if (l.door === "jij" && /^Teruggestuurd/.test(tekst)) return { ai: "open", opmerking: tekst.replace(/^Teruggestuurd:\s*/, "").slice(0, 2000) };
+    if (l.door && l.door !== "jij") { const m = tekst.match(/Status: (Nog te doen|AI is bezig|Ter beoordeling)/); if (m) return { ai: namen[m[1]] }; }
+  }
+  return null;
+}
+/** Heropenen: terug naar open, en een AI-taak terug naar waar hij stond vóór het afronden/goedkeuren. Geeft die AI-status terug (of ""). */
+export function heropen(item) {
+  const kopie = item; item = actueel(item);
+  const was = item.status === "klaar", v = was ? voorAfVan(item) : null;
+  item.status = "open"; delete item.klaarOp; delete item.klaarDoor; delete item.voorAf;
+  if (v && item.ai && isAi(item)) {
+    const log = [...(item.ai.log || []), { id: "h" + Date.now().toString(36), t: new Date().toISOString(), door: "jij", tekst: `Heropend — weer: ${AISTATUS[v.ai]}` }].slice(-30);
+    item.ai = { ...item.ai, status: v.ai, opmerking: v.ai === "open" ? (v.opmerking || item.ai.opmerking || "") : (item.ai.opmerking || ""), log };
+  }
+  if (kopie !== item) { kopie.status = "open"; delete kopie.klaarOp; delete kopie.klaarDoor; delete kopie.voorAf; if (item.ai) kopie.ai = item.ai; }
+  bewaar();
+  return v && item.ai && isAi(item) ? v.ai : "";
+}
 
 // ---------- mappen ----------
 export const map = id => data.mappen.find(m => m.id === id);

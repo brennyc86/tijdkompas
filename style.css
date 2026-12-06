@@ -1053,6 +1053,11 @@ dialog.mdlg{width:min(520px,calc(100vw - 16px));padding:14px;overflow:auto}
 .afrij{display:flex;gap:12px;align-items:baseline;padding:7px 4px;border-bottom:1px solid var(--rand)}
 .afrij .afdatum{color:var(--meta);min-width:76px;font-size:.9em}
 .afrij .aftitel{flex:1}
+.afrij[data-id]{cursor:pointer;border-radius:6px}
+.afrij[data-id]:hover,.afrij[data-id]:focus-visible{background:var(--kaart2)}
+.afrij .afai{color:var(--meta);font-size:.85em;white-space:nowrap}
+.afdag .groepkop[data-id]{cursor:pointer}
+.afdag .groepkop[data-id]:hover h2{text-decoration:underline}
 .afdag{margin-top:6px}
 .afdagkop{font-size:18px;margin:22px 0 2px;padding-bottom:6px;border-bottom:2px solid var(--rand);display:flex;align-items:baseline;gap:8px}
 .afdagkop .tel{color:var(--meta);font-size:13px;font-weight:400}

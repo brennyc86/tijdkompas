@@ -790,6 +790,7 @@ const AI_UITLEG = [
   "Vraag of bericht aan de eigenaar (komt in het gesprek bij die taak): POST {\"taak\": \"<id>\", \"vraag\": \"je vraag\"} of {\"taak\": \"<id>\", \"bericht\": \"mededeling zonder vraag\"}. Een vraag zie de eigenaar op zijn startscherm; zijn antwoord verschijnt in 'gesprek' (van: eigenaar).",
   "Er is geen haast: de eigenaar formuleert rustig en verwacht dat jij ook goed nadenkt. Stel liever één goede vraag dan te gokken.",
   "'aandacht' bovenaan somt op waar je nu iets moet doen: 'nieuw' (net aan je gegeven), 'antwoord' (de eigenaar reageerde in het gesprek) of 'teruggestuurd' (niet goedgekeurd of extra aanwijzingen: zie opmerking_van_eigenaar, dat bericht staat ook in het gesprek). Is die lijst leeg, dan is er niets nieuws.",
+  "Heropent de eigenaar een goedgekeurde taak, dan staat hij weer op de status van vóór het goedkeuren (bijv. 'beoordelen': de eigenaar wil het nog testen). Dat is geen nieuwe opdracht; alleen 'aandacht' zegt of je iets moet doen.",
   "Je melding staat meteen in 'wachtend' en wordt verwerkt zodra de eigenaar Tijdkompas open heeft. Max. 4000 tekens tekst, 50 deeltaken.",
 ];
 function aiKeuze(t) {
@@ -824,7 +825,8 @@ export function aiAandacht(items) {
     if (x.type === "taak" && wachtNogOp(x).length) continue;           // wacht nog op een andere taak: pas aandacht (en seintje) als die af is
     const ai = x.ai || {}, chat = ai.chat || [], log = ai.log || [], st = ["open", "bezig", "beoordelen"].includes(ai.status) ? ai.status : "open";
     const actief = log.some(l => l.door && l.door !== "jij") || chat.some(m => m.van === "ai");
-    const laatsteChat = chat.at(-1), laatsteLog = log.at(-1);
+    // afvinken en heropenen tellen niet mee: na heropenen staat de taak weer zoals vóór het afronden (geen nieuwe 'teruggestuurd')
+    const laatsteChat = chat.at(-1), laatsteLog = log.filter(l => !(l.door === "jij" && /^(Goedgekeurd|Heropend)/.test(l.tekst || ""))).at(-1);
     // jouw bericht in het gesprek: aandacht tot de agent daarna iets meldt (dan heeft hij het gezien)
     const naJou = laatsteChat?.van === "ik" && log.some(l => l.door && l.door !== "jij" && Date.parse(l.t) > Date.parse(laatsteChat.t));
     const jouwBericht = laatsteChat?.van === "ik" && !naJou;

@@ -28,7 +28,15 @@ const data = {
     { id: "tb2", type: "taak", overzicht: "werk", titel: "Beoordeel mij (AI-scherm)", status: "open",
       ai: ai({ status: "beoordelen", log: [{ id: "l2", t: iso(30), door: "Claude", tekst: "Klaar" }] }) },
     { id: "tb3", type: "taak", overzicht: "werk", titel: "Goedkeuren", status: "open",
-      ai: ai({ status: "beoordelen", log: [{ id: "l3", t: iso(30), door: "Claude", tekst: "Klaar" }] }) },
+      ai: ai({ status: "beoordelen", log: [{ id: "l3", t: iso(30), door: "Claude", tekst: "Klaar" }], chat: [{ id: "c3", t: iso(35), van: "ai", naam: "Claude", tekst: "Ik heb het zo gedaan: Gesprekstekst-tb3" }] }) },
+    // voor heropenen: bezig, teruggestuurd, een gewone taak en een oude afgeronde taak zonder voorAf
+    { id: "th1", type: "taak", overzicht: "werk", titel: "Bezig en afgevinkt", status: "open",
+      ai: ai({ status: "bezig", log: [{ id: "l6", t: iso(30), door: "Claude", tekst: "Status: AI is bezig" }] }) },
+    { id: "th2", type: "taak", overzicht: "werk", titel: "Teruggestuurd en toch goedgekeurd", status: "open",
+      ai: ai({ status: "open", opmerking: "kleur", log: [{ id: "l7", t: iso(30), door: "Claude", tekst: "Status: Ter beoordeling" }, { id: "l8", t: iso(10), door: "jij", tekst: "Teruggestuurd: kleur" }] }) },
+    { id: "tg1", type: "taak", overzicht: "werk", titel: "Gewone taak", status: "open" },
+    { id: "toud", type: "taak", overzicht: "werk", titel: "Oud goedgekeurd", status: "klaar", klaarOp: iso(60),
+      ai: ai({ status: "open", log: [{ id: "l10", t: iso(90), door: "Claude", tekst: "Status: Ter beoordeling — klaar" }, { id: "l11", t: iso(60), door: "jij", tekst: "Goedgekeurd en afgevinkt" }] }) },
     // vraag van de agent: antwoord via het AI-scherm en via het taakvenster moet hetzelfde opleveren
     { id: "tv1", type: "taak", overzicht: "werk", titel: "Vraag (AI-scherm)", status: "open",
       ai: ai({ status: "bezig", log: [{ id: "l4", t: iso(40), door: "Claude", tekst: "Begonnen" }], chat: [{ id: "c4", t: iso(20), van: "ai", naam: "Claude", tekst: "Rood of blauw?", vraag: true }] }) },
@@ -157,6 +165,48 @@ if (aandacht("tb3").length) fout("goedgekeurde taak vraagt nog aandacht");
 const oud = { id: "to", type: "taak", status: "open", titel: "oud", ai: ai({ status: "open", opmerking: "anders", log: [{ id: "l1", t: iso(30), door: "Claude", tekst: "Klaar" }, { id: "l2", t: iso(5), door: "jij", tekst: "Teruggestuurd: anders" }] }) };
 const ao = aiAandacht([oud]);
 if (ao[0]?.reden !== "teruggestuurd") fout(`oude terugstuur-stijl: ${JSON.stringify(ao)}`);
+
+// ---- 6. heropenen: terug naar waar hij stond (v148) ----
+const { rondAf, heropen } = await import(ROOT + "/js/data.js");
+if (T("tb3").voorAf?.ai !== "beoordelen") fout(`goedkeuren legde de vorige stand niet vast: ${JSON.stringify(T("tb3").voorAf)}`);
+// in Afgerond openen: het gewone taakvenster met gesprek en logboek, en de knop Heropenen
+scherm("#afgerond");
+const afr = main.querySelector('.afrij[data-id="tb3"]');
+if (!afr) fout("goedgekeurde taak staat niet (klikbaar) in Afgerond");
+klik(afr, "afgeronde taak openen");
+await wacht();
+if (!dlg.open) fout("klik in Afgerond opent geen taakvenster");
+if (!(dlg.querySelector(".aichat")?.textContent || "").includes("Gesprekstekst-tb3")) fout("gesprek niet zichtbaar in het venster van een afgeronde taak");
+if (!dlg.querySelector(".ailog")) fout("logboek niet zichtbaar in het venster van een afgeronde taak");
+const hk = dlg.querySelector('[data-actie="heropen"]');
+if (!/ter beoordeling/i.test(hk?.textContent || "")) fout(`Heropenen-knop zegt niet waar hij heen gaat: "${hk?.textContent}"`);
+voor = sleutels();
+klik(hk, "Heropenen");
+await wacht();
+x = T("tb3");
+if (x.status !== "open" || x.ai.status !== "beoordelen") fout(`heropenen na goedkeuren: status ${x.status}/${x.ai.status} (verwacht open/beoordelen)`);
+if (x.voorAf || x.klaarOp) fout("voorAf/klaarOp bleef staan na heropenen");
+if (aandacht("tb3").length) fout(`heropenen naar 'beoordelen' geeft de agent aandacht: ${JSON.stringify(aandacht("tb3"))}`);
+if ([...sleutels()].some(k => k.startsWith("tb3") && !voor.has(k))) fout("heropenen naar 'beoordelen' geeft een seintje");
+scherm("#ai");
+if (!main.querySelector('[data-aigoed="tb3"]')) fout("heropende taak staat niet weer ter beoordeling in het AI-scherm");
+// bezig → afgevinkt → heropend: weer bezig, geen aandacht
+rondAf(T("th1"), null); heropen(T("th1"));
+if (T("th1").ai.status !== "bezig" || aandacht("th1").length) fout(`bezig heropend: ${T("th1").ai.status} ${JSON.stringify(aandacht("th1"))}`);
+// teruggestuurd → goedgekeurd → heropend: weer open met jouw opmerking, en weer 'teruggestuurd' voor de agent
+scherm("#taken"); klik(main.querySelector('.item[data-id="th2"]'), "th2 openen"); await wacht(); dlg.close("");
+T("th2").ai.status = "beoordelen";   // (zo kan goedkeuren via het AI-scherm; daarna de echte vorige stand terugzetten)
+scherm("#ai"); klik(main.querySelector('[data-aigoed="th2"]'), "th2 goedkeuren");
+T("th2").voorAf = { ai: "open", opmerking: "kleur" };
+heropen(T("th2"));
+if (T("th2").ai.status !== "open" || T("th2").ai.opmerking !== "kleur") fout(`teruggestuurd heropend: ${T("th2").ai.status} „${T("th2").ai.opmerking}”`);
+if (aandacht("th2")[0]?.reden !== "teruggestuurd") fout(`teruggestuurd heropend: aandacht ${JSON.stringify(aandacht("th2"))}`);
+// gewone taak: gewoon weer open, geen AI-velden erbij
+rondAf(T("tg1"), 30); heropen(T("tg1"));
+if (T("tg1").status !== "open" || T("tg1").ai || T("tg1").voorAf) fout(`gewone taak heropend: ${JSON.stringify(T("tg1"))}`);
+// oude afgeronde taak (zonder voorAf): afgeleid uit het logboek → weer ter beoordeling
+heropen(T("toud"));
+if (T("toud").ai.status !== "beoordelen" || aandacht("toud").length) fout(`oude taak heropend: ${T("toud").ai.status} ${JSON.stringify(aandacht("toud"))}`);
 
 console.log(fouten.length ? "FOUT:\n- " + [...new Set(fouten)].join("\n- ") : "✓ ai-terug-test geslaagd");
 process.exit(fouten.length ? 1 : 0);

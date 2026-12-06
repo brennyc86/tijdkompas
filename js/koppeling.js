@@ -42,6 +42,14 @@ export function vergeetSleutels() {
 export class VerlopenFout extends Error {
   constructor(v) { super(`Sessie van ${v.email} is verlopen`); this.verbinding = v; }
 }
+/** Geen verbinding met Google/Microsoft (offline, net uit de slaapstand, wifi wisselt): geen echte fout, later vanzelf opnieuw.
+ *  De browser zegt dan alleen "Failed to fetch" (Chrome), "NetworkError when attempting to fetch resource" (Firefox) of "Load failed" (Safari). */
+export class NetwerkFout extends Error {
+  constructor(v) { super(`${v?.soort === "ms" ? "Microsoft" : "Google"} was even niet bereikbaar${v?.email ? ` voor ${v.email}` : ""} (geen internet?) — Tijdkompas probeert het straks opnieuw`); this.name = "NetwerkFout"; this.verbinding = v; }
+}
+/** Is dit een netwerkfout (fetch kwam niet aan of het antwoord werd onderweg geblokkeerd)? */
+export const isNetwerkFout = (e) => e instanceof NetwerkFout || (e instanceof TypeError && /failed to fetch|networkerror|load failed|network request failed|netwerk/i.test(e.message || ""));
+const pauze = (ms) => new Promise(ok => setTimeout(ok, ms));
 
 // ---------- client-ID's (config.js, of zelf ingevuld op dit apparaat) ----------
 export function ids() {
@@ -157,7 +165,11 @@ export async function koppelGoogle(doelen = ["agenda"], email = "") {
 // voor dezelfde Tijdkompas-inlog. Daarmee haalt de app ongemerkt een nieuwe toegangssleutel, ook na dagen.
 export const blijvendHaak = { idToken: null };   // de app zet hier een functie die het Firebase-ID-token geeft
 async function doorgeefluik(pad, body) {
-  const r = await fetch(CONFIG.icsProxy + "/google/" + pad, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  let r;
+  // Kent het (live) doorgeefluik deze functie nog niet, dan kan de browser het antwoord weigeren (CORS) en zegt hij alleen
+  // "Failed to fetch"; dat is geen fout van de gebruiker: de aanroepers vallen dan stil terug op de gewone werkwijze.
+  try { r = await fetch(CONFIG.icsProxy + "/google/" + pad, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}); }
+  catch (e) { const f = new Error("Doorgeefluik niet bereikbaar"); f.netwerk = true; throw f; }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { const f = new Error(j.fout || `Doorgeefluik ${r.status}`); f.status = r.status; throw f; }
   return j;
@@ -165,7 +177,8 @@ async function doorgeefluik(pad, body) {
 let blijvendStand = null;
 /** Is het doorgeefluik ingesteld voor blijvende koppelingen? (één keer per sessie gevraagd) */
 export function blijvendMogelijk() {
-  if (!blijvendStand) blijvendStand = doorgeefluik("status").then(j => !!j.klaar).catch(() => false);
+  // niet bereikbaar (offline)? Dan niet voor de hele sessie 'nee' onthouden: een volgende keer opnieuw vragen
+  if (!blijvendStand) blijvendStand = doorgeefluik("status").then(j => !!j.klaar).catch(e => { if (e.netwerk) setTimeout(() => { blijvendStand = null; }, 0); return false; });
   return blijvendStand;
 }
 /** Blijvend verbinden: moet binnen een klik starten (Google opent een venster). */
@@ -189,17 +202,19 @@ export function maakBlijvend(v) {
     bewaarToken(nv, r); return werkV(nv);
   });
 }
-const stilBezig = new Map();
+const stilBezig = new Map(), stilNetwerk = new Set();   // stilNetwerk: laatste stille vernieuwing mislukte alleen door het netwerk
 /** Ongemerkt een nieuwe toegangssleutel halen met de blijvende koppeling; null als dat niet kan. */
 export function vernieuwStil(v) {
   if (v?.soort !== "google" || !v.blijvend || !blijvendHaak.idToken) return Promise.resolve(null);
   if (stilBezig.has(v.id)) return stilBezig.get(v.id);
   const p = (async () => {
+    stilNetwerk.delete(v.id);
     try {
       const idToken = await blijvendHaak.idToken(); if (!idToken) return null;
       const r = await doorgeefluik("vernieuw", { blob: v.blijvend, idToken });
       const nv = { ...(verbindingen().find(x => x.id === v.id) || v) }; bewaarToken(nv, r); return werkV(nv);
     } catch (e) {
+      if (e.netwerk || isNetwerkFout(e)) stilNetwerk.add(v.id);
       // ingetrokken of onleesbaar: niet blijven proberen (dan weer gewoon 'opnieuw verbinden')
       if (e.status === 410) { const nv = { ...(verbindingen().find(x => x.id === v.id) || v) }; delete nv.blijvend; werkV(nv); }
       return null;
@@ -258,6 +273,8 @@ async function msToken(v, interactief = false) {
   const scopes = scopesVoor(M_SCOPES, doelenVan(v));
   try { return (await pca.acquireTokenSilent({ scopes, account })).accessToken; }
   catch (e) {
+    // geen verbinding is iets anders dan een verlopen sessie: dan niet om opnieuw inloggen vragen
+    if (!interactief && /network|connectivity|timed_out/i.test(`${e?.errorCode || ""} ${e?.message || ""}`)) throw new NetwerkFout(v);
     if (!interactief) throw new VerlopenFout(v);
     msVrijmaken();
     return (await pca.acquireTokenPopup({ scopes, account })).accessToken;
@@ -285,13 +302,22 @@ export function maakPrimair(v) { bewaarV(verbindingen().map(x => ({ ...x, primai
 export async function api(v, url, opties = {}) {
   let token;
   if (v.soort === "google") {
-    if (isVerlopen(v)) { const nv = await vernieuwStil(v); if (!nv) throw new VerlopenFout(v); v = nv; }
+    // lukte stil vernieuwen alleen niet door het netwerk, dan is de koppeling niet verlopen: straks opnieuw
+    if (isVerlopen(v)) { const nv = await vernieuwStil(v); if (!nv) throw stilNetwerk.has(v.id) ? new NetwerkFout(v) : new VerlopenFout(v); v = nv; }
     token = v.token;
   }
   else token = await msToken(v);
   const headers = { Authorization: "Bearer " + token, ...(opties.headers || {}) };
   if (typeof opties.body === "string" && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
-  const r = await fetch(url, { ...opties, headers });
+  let r;
+  try { r = await fetch(url, { ...opties, headers }); }
+  catch (e) {
+    if (!isNetwerkFout(e)) throw e;
+    // net wakker of wifi wisselt: lezen één keer opnieuw na een korte pauze (schrijven niet: misschien kwam het wél aan)
+    if ((opties.method || "GET").toUpperCase() !== "GET") throw new NetwerkFout(v);
+    await pauze(2500);
+    try { r = await fetch(url, { ...opties, headers }); } catch (e2) { throw isNetwerkFout(e2) ? new NetwerkFout(v) : e2; }
+  }
   if (r.status === 401) {
     if (v.soort === "google") {
       werkV({ ...v, verloopt: 0 });

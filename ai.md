@@ -40,7 +40,7 @@ Een item in `taken`:
 | `titel`, `omschrijving`, `notitie` | de opdracht — lees `omschrijving` altijd eerst |
 | `pad` | volledige naam, bijv. `Project - Deelproject - Taak` |
 | `lijst` | in welke lijst het staat (bijv. "Werk", "Privé") |
-| `status` | `open`, `bezig`, `beoordelen` of `goedgekeurd` (= afgevinkt door de eigenaar) |
+| `status` | `open`, `bezig`, `beoordelen` of `goedgekeurd` (= afgevinkt door de eigenaar). Heropent de eigenaar een goedgekeurde taak, dan krijgt hij weer de status van daarvoor (bijv. `beoordelen`); dat is geen nieuwe opdracht |
 | `deadline`, `streefdatum`, `geschat_minuten` | als de eigenaar die invulde |
 | `deeltaken` | jouw eigen deeltaken `[{titel, klaar}]` |
 | `gesprek` | berichten tussen jou (`van: "agent"`) en de eigenaar (`van: "eigenaar"`) |

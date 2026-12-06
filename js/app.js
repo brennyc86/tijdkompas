@@ -1,6 +1,6 @@
 // Tijdkompas — gebruikersinterface
 import { opslag, bewaar, KWADRANTEN, kwadrant, IMPACTVAKKEN, impactVak, isAi, aiStatus, AISTATUS, aiProject, aiAgent, agentNaam, overzicht, project, taak, takenVan, projectVoortgang, isLang, deelprojecten, ouderVan, projectIcoon, zelfInTePlannen, allesVan,
-         nieuweTaak, nieuwProject, werkBij, verwijder, koppel, rondAf, heropen, linkInfo, kalibratie, uid, locatie, effectieveLocatie, sessie,
+         nieuweTaak, nieuwProject, werkBij, verwijder, koppel, rondAf, heropen, voorAfVan, linkInfo, kalibratie, uid, locatie, effectieveLocatie, sessie,
          map, submappen, lijstenIn, lijstenOnder, mappenOnder, mapPad, boom, lijstVolgorde, idsVan,
          afspraak, koersVan, binnenDoel, koersScore, koersSuggesties, koppelKoers, mijnId, isIk, personen, naamVanPersoon, isMijn, isTeam, wie, wachtNogOp, wachtenOp, maaktKring, anderen as andereLeden, agentHaak, actueel } from "./data.js";
 import { aiLogo } from "./ailogo.js";
@@ -40,6 +40,7 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const d = () => opslag.d;
 const verbindingen = () => alleVerbindingen().filter(v => heeft(v, "agenda"));   // agenda-koppelingen
+const netwerkStand = { sinds: 0, gemeld: false, timer: null, wat: new Map() };   // geen internet: wat straks opnieuw moet ("agenda" | "taken" | "naarAgenda" → e-mails/namen)
 let blijvendKan = false;   // is het doorgeefluik ingesteld voor blijvende Google-koppelingen?
 const main = $("#main"), dlg = $("#dlg"), dlg2 = $("#dlg2"), dlg3 = $("#dlg3");
 
@@ -726,6 +727,8 @@ function famAgendaLater() {
   }, 4000);
 }
 // Enter in het e-mailveld: inloglink sturen (niet het venster sluiten)
+// Afgerond: een rij (of projectkop) met Enter openen, net als met een klik
+document.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.matches?.(".afrij[data-id], .afdag .groepkop[data-id]")) { e.preventDefault(); e.target.click(); } });
 document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.id === "inlogMail") { e.preventDefault(); e.target.closest("div").parentElement.querySelector("[data-actie=mailLink]")?.click(); } }, true);
 opCloud(() => {
   if (cloud.koppelResultaat) { const r = cloud.koppelResultaat; cloud.koppelResultaat = null;
@@ -933,12 +936,20 @@ function aiGoedkeuren(x) {
   if (!x) return;
   const open = x.type === "project" ? d().taken.filter(t => t.project === x.id && t.status !== "klaar") : [];
   if (open.length && !confirm(`„${x.titel}” goedkeuren en afvinken? Ook de ${open.length} open ${open.length === 1 ? "taak" : "taken"} in dit project ${open.length === 1 ? "wordt" : "worden"} afgevinkt.`)) return;
+  const voor = { ai: aiStatus(x), ...(x.ai?.opmerking ? { opmerking: x.ai.opmerking } : {}) };   // om bij heropenen terug te zetten (bijv. weer ter beoordeling)
   aiLog(x, "Goedgekeurd en afgevinkt");
   x.ai = { ...x.ai, status: "open", opmerking: "" };
   for (const t of open) rondAf(t, null);
-  rondAf(x, null);
+  rondAf(x, null, new Date(), voor);
   toast(`✓ „${x.titel}” goedgekeurd en afgevinkt`); render();
 }
+/** Heropenen met een melding waar hij terechtkwam (een AI-taak gaat terug naar waar hij stond: bijv. weer ter beoordeling) */
+function heropenMeld(x) {
+  const st = heropen(x);
+  toast(st ? `↺ „${x.titel}” heropend — weer: ${AISTATUS[st].toLowerCase()}` : `↺ „${x.titel}” heropend`);
+}
+/** Tekst op de knop Heropenen: bij een AI-taak waar hij weer heen gaat */
+const heropenKnop = (c) => { const v = isAi(c) ? voorAfVan(c) : null; return v ? `↺ Heropenen <small>(weer: ${esc(AISTATUS[v.ai].toLowerCase())})</small>` : "↺ Heropenen"; };
 /** "↩ Terug naar <agent>": het taakvenster openen bij het berichtvak van het gesprek. Wat je daar verstuurt, stuurt de
  *  taak terug (zie aiBericht). Geen pop-up: daarin kon je geen enters typen. */
 function aiTerug(x) {
@@ -1205,9 +1216,13 @@ function aiStuur(x, tekst) {
   bewaar(); return true;
 }
 function aiVoortgang(c) {
-  const dl = c.ai?.deeltaken || [], log = (c.ai?.log || []).slice(-6).reverse();
-  return `<div class="aistatus">Status: <b>${aiStatus(c) === "bezig" ? esc(agentNaam(aiAgent(c))) + " is bezig" : AISTATUS[aiStatus(c)]}</b>${c.ai?.opmerking ? ` · jouw opmerking: <i>${esc(c.ai.opmerking)}</i>` : ""}</div>
-    ${dl.length ? `<div class="hint" style="margin-top:6px">Deeltaken van de AI <small>(hoef jij niet af te vinken)</small></div><ul class="aideel">${dl.map(y => `<li class="${y.klaar ? "klaar" : ""}">${y.klaar ? "✓" : "○"} ${esc(y.titel)}</li>`).join("")}</ul>` : ""}
+  if (c.status === "klaar") return `<div class="aistatus">Status: <b>✓ ${c.ai?.log?.some(l => l.door === "jij" && /^Goedgekeurd/.test(l.tekst || "")) ? "goedgekeurd en afgerond" : "afgerond"}</b>${c.klaarOp ? ` <small class="hint">${esc(fmtDatum(dagStr(new Date(c.klaarOp))) + " " + fmtTijd(c.klaarOp))}</small>` : ""}</div>${aiVoortgangRest(c)}`;
+  return `<div class="aistatus">Status: <b>${aiStatus(c) === "bezig" ? esc(agentNaam(aiAgent(c))) + " is bezig" : AISTATUS[aiStatus(c)]}</b>${c.ai?.opmerking ? ` · jouw opmerking: <i>${esc(c.ai.opmerking)}</i>` : ""}</div>${aiVoortgangRest(c)}`;
+}
+/** Deeltaken en logboek van de agent (ook bij een afgeronde taak: alles blijft na te lezen) */
+function aiVoortgangRest(c) {
+  const dl = c.ai?.deeltaken || [], log = (c.ai?.log || []).slice().reverse();   // het hele logboek (max. 30), nieuwste eerst
+  return `${dl.length ? `<div class="hint" style="margin-top:6px">Deeltaken van de AI <small>(hoef jij niet af te vinken)</small></div><ul class="aideel">${dl.map(y => `<li class="${y.klaar ? "klaar" : ""}">${y.klaar ? "✓" : "○"} ${esc(y.titel)}</li>`).join("")}</ul>` : ""}
     ${log.length ? `<details class="ailog"><summary>Logboek (${(c.ai?.log || []).length})</summary>${log.map(l => `<div><small class="hint">${esc(l.t ? new Date(l.t).toLocaleString("nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "")} · ${esc(l.door || "")}</small><div class="aitekst">${esc(l.tekst)}</div></div>`).join("")}</details>` : ""}`;
 }
 
@@ -1455,8 +1470,8 @@ function afgerondOpbouw() {
 function afgerond() {
   const { f, naam, groepen, dagen, n, minuten, projKlaar } = afgerondOpbouw();
   const chip = (g) => `<button type="button" class="chip${g.aan ? " aan" : ""}" data-actie="afgerondKeus" data-w="${esc(g.k)}" aria-pressed="${g.aan}">${g.gekoppeld ? "🔗 " : ""}${esc(g.naam)} <small>${g.taken.length}</small></button>`;
-  const rij = (t) => `<div class="afrij"><span class="afdatum">${esc(fmtTijd(t.klaarOp))}</span><span class="aftitel">${esc(t.titel)}</span>${t.werkelijk ? `<span class="hint">${fmtDuur(+t.werkelijk)}</span>` : ""}</div>`;
-  const groep = ({ g, taken, klaar }) => `<div class="groep"><div class="groepkop"><span class="picoon" style="color:${g.p ? ovKleur(g.p.overzicht) : "var(--meta)"}">${g.p ? "◆" : "○"}</span><h2>${esc(g.naam)}</h2>${klaar ? `<span class="tag">🏁 project afgerond</span>` : ""}${taken.length ? `<span class="tel">${taken.length}</span>` : ""}</div>
+  const rij = (t) => `<div class="afrij" data-id="${t.id}" data-type="taak" role="button" tabindex="0" title="Openen: omschrijving, gesprek en logboek; daar kun je hem ook heropenen"><span class="afdatum">${esc(fmtTijd(t.klaarOp))}</span><span class="aftitel">${esc(t.titel)}</span>${isAi(t) ? `<span class="afai" title="AI-taak: gesprek en logboek staan in de taak">${aiLogo(agentNaam(aiAgent(t)), 12)}${(t.ai?.chat || []).length ? " 💬 " + t.ai.chat.length : ""}</span>` : ""}${t.werkelijk ? `<span class="hint">${fmtDuur(+t.werkelijk)}</span>` : ""}</div>`;
+  const groep = ({ g, taken, klaar }) => `<div class="groep"><div class="groepkop"${g.p ? ` data-id="${g.p.id}" data-type="project" role="button" tabindex="0" title="Project openen"` : ""}><span class="picoon" style="color:${g.p ? ovKleur(g.p.overzicht) : "var(--meta)"}">${g.p ? "◆" : "○"}</span><h2>${esc(g.naam)}</h2>${klaar ? `<span class="tag">🏁 project afgerond</span>` : ""}${taken.length ? `<span class="tel">${taken.length}</span>` : ""}</div>
       ${taken.length ? `<div class="lijst">${taken.map(rij).join("")}</div>` : ""}</div>`;
   const inhoud = dagen.map(dg => `<section class="afdag" data-afdag="${dg.key}"><h2 class="afdagkop">${esc(dg.kop)}${dg.aantal ? ` <span class="tel">${dg.aantal}</span>` : ""}</h2>${dg.groepen.map(groep).join("")}</section>`).join("");
   return `${takenTabs("afgerond")}<div class="titelbalk"><h1>🏁 Afgerond</h1><span class="sub">${esc(naam)}</span></div>
@@ -2895,13 +2910,46 @@ async function doeOphalen(stil = false) {
   if (!magAfstemmen()) return;
   const links = d().agendaLinks || [];
   if (!verbindingen().length && !links.length) return;
-  const r = verbindingen().length ? await verversAgendas() : { verlopen: [], fouten: [] };
-  if (links.length) { r.fouten.push(...await verversLinks()); d().agendaSync = new Date().toISOString(); bewaar(); }
+  const r = verbindingen().length ? await verversAgendas() : { verlopen: [], fouten: [], netwerk: [] };
+  const linkNet = [];
+  if (links.length) { r.fouten.push(...await verversLinks(linkNet)); d().agendaSync = new Date().toISOString(); bewaar(); }
   r.verlopen.forEach(v => verlopenSessies.set(v.id, v));
   reisStraks(3000);
+  const net = [...(r.netwerk || []).map(v => v.email), ...linkNet];
+  if (net.length) netwerkMis("agenda", net); else netwerkGelukt("agenda");
   if (r.fouten.length) r.fouten.forEach(f => waarschuw(f, { waar: "koppelingen" }));
-  else if (!stil) toast(`Agenda's opgehaald (${d().bezet.filter(b => verbindingVanBron(b.bron)).length} afspraken)`);
+  else if (!stil) toast(net.length ? `Niet alles kon opgehaald worden: geen verbinding met ${net.join(", ")} — straks opnieuw` : `Agenda's opgehaald (${d().bezet.filter(b => verbindingVanBron(b.bron)).length} afspraken)`);
 }
+// ---------- geen internet (net wakker uit de slaapstand, wifi wisselt, offline) ----------
+// Dan zegt de browser alleen "Failed to fetch". Dat is geen fout van je koppeling: geen melding, maar straks vanzelf opnieuw
+// (na een minuut, en zodra de browser weer online is). Houdt het lang aan terwijl je wel internet lijkt te hebben, dan één keer uitleg.
+function netwerkMis(wat, wie = []) {
+  netwerkStand.wat.set(wat, wie);
+  if (!netwerkStand.sinds) netwerkStand.sinds = Date.now();
+  clearTimeout(netwerkStand.timer); netwerkStand.timer = setTimeout(netwerkOpnieuw, 60e3);
+  if (!netwerkStand.gemeld && navigator.onLine !== false && Date.now() - netwerkStand.sinds > 2 * 3600e3) {
+    netwerkStand.gemeld = true;
+    const namen = [...new Set([...netwerkStand.wat.values()].flat())].join(", ");
+    waarschuw(`${namen || "Google/Microsoft"}: al ruim 2 uur geen verbinding, terwijl je wel online lijkt te zijn. Werkt je internet? Blijft het zo, verbind het account dan opnieuw (Instellingen → Agenda's & accounts).`, { waar: "koppelingen" });
+  }
+}
+function netwerkGelukt(wat) {
+  netwerkStand.wat.delete(wat);
+  if (!netwerkStand.wat.size) { netwerkStand.sinds = 0; netwerkStand.gemeld = false; clearTimeout(netwerkStand.timer); netwerkStand.timer = null; }
+}
+function netwerkOpnieuw() {
+  clearTimeout(netwerkStand.timer); netwerkStand.timer = null;
+  if (!netwerkStand.wat.size) return;
+  if (navigator.onLine === false) { netwerkStand.timer = setTimeout(netwerkOpnieuw, 60e3); return; }   // het 'online'-signaal komt vanzelf
+  const wat = [...netwerkStand.wat.keys()];
+  if (wat.includes("agenda")) doeOphalen(true).catch(() => {});
+  if (wat.includes("taken")) doeTakenSync(true).catch(() => {});
+  if (wat.includes("naarAgenda")) doeNaarAgenda(null, { stil: true, opnieuw: true }).catch(() => {});
+}
+addEventListener("online", () => {
+  if (netwerkStand.wat.size) { clearTimeout(netwerkStand.timer); netwerkStand.timer = setTimeout(netwerkOpnieuw, 3000); }
+  if (!blijvendKan) blijvendMogelijk().then(k => { if (k && !blijvendKan) { blijvendKan = k; if (location.hash === "#instellingen") render(); } });
+});
 const MIJN_TAB = uid();
 async function doeTakenSync(stil = true) {
   if (!takenVerbindingen().length || doeTakenSync.bezig || !magAfstemmen()) return;
@@ -2917,6 +2965,7 @@ async function doeTakenSync(stil = true) {
   try {
     const r = await syncTaken({ maakLijst: maakTakenLijst });
     r.verlopen.forEach(v => verlopenSessies.set(v.id, v));
+    if (r.netwerk?.length) netwerkMis("taken", r.netwerk.map(v => v.email)); else netwerkGelukt("taken");
     if (r.fouten.length) r.fouten.forEach(f => waarschuw(f, { waar: "koppelingen", details: (r.twijfel || []).find(x => x.tekst === f)?.details || null }));
     else if (!stil || r.binnen || r.weg) toast(`Taken bijgewerkt: ${r.binnen} binnengehaald, ${r.naar + r.bij} gewijzigd, ${r.weg} weg`);
   } finally { doeTakenSync.bezig = false; takenLaatst = takenAfdruk(); }
@@ -2975,11 +3024,14 @@ setInterval(() => { if (document.visibilityState !== "hidden" && takenGekoppeld(
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && takenGekoppeld() && Date.now() - new Date(d().takenSync || 0) > 30e3) doeTakenSync(true);
 });
-async function doeNaarAgenda(alleen = null, { stil = false } = {}) {
+async function doeNaarAgenda(alleen = null, { stil = false, opnieuw = false } = {}) {
   if (!magAfstemmen()) return { nieuw: 0, bij: 0, weg: 0, verlopen: [], fouten: [] };
   const r = await zetNaarAgendas({ alleen });
   r.verlopen.forEach(v => verlopenSessies.set(v.id, v));
+  if (r.netwerk?.length) netwerkMis("naarAgenda", r.netwerk.map(v => v.email)); else if (!alleen) netwerkGelukt("naarAgenda");
   if (r.fouten.length) r.fouten.forEach(f => waarschuw(f, { waar: "koppelingen" }));
+  else if (opnieuw) { /* stille herhaling na een netwerkstoring */ }
+  else if (!stil && r.netwerk?.length) toast(`Geen verbinding met ${r.netwerk.map(v => v.email).join(", ")}: je agenda wordt bijgewerkt zodra er weer internet is`);
   else if (stil) { if (r.nieuw || r.weg) toast(`In je agenda gezet wat je vanuit een ander account inplande (${r.nieuw} nieuw${r.weg ? `, ${r.weg} weg` : ""})`); }
   else toast(`Agenda bijgewerkt: ${r.nieuw} nieuw, ${r.bij} gewijzigd, ${r.weg} verwijderd${r.verlopen.length ? " — log opnieuw in voor de rest" : ""}`);
   render();
@@ -3098,7 +3150,7 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
       ${!nieuw && !isProj && c.project ? `<button type="button" class="knop" data-actie="uitProject">⤴ Uit project</button>` : ""}
       <div class="rechts">
         ${c.status === "klaar" || (!nieuw && isProj && takenVan(item.id).some(t => t.status !== "klaar")) || (nieuw && isProj) || (isProj && c.looptijd === "lang") ? "" : `<button type="button" class="knop" data-actie="inplannen" title="${nieuw ? "Toevoegen en meteen een moment kiezen" : "Zelf een moment kiezen"}, met voorstellen op basis van je beschikbaarheid">📅 ${nieuw ? "Toevoegen en inplannen" : "Inplannen"}</button>`}
-        ${nieuw ? "" : c.status === "klaar" ? `<button type="button" class="knop" data-actie="heropen">Heropenen</button>` : `<button type="button" class="knop" data-actie="klaar">✓ Afronden</button>`}
+        ${nieuw ? "" : c.status === "klaar" ? `<button type="button" class="knop" data-actie="heropen" title="Terug naar open${isAi(c) ? ", en bij de agent terug naar waar hij stond vóór het afronden" : ""}">${heropenKnop(c)}</button>` : `<button type="button" class="knop" data-actie="klaar">✓ Afronden</button>`}
         <button class="knop prim" value="ok">${nieuw ? "Toevoegen" : "Opslaan"}</button></div>
     </div></form>`;
   };
@@ -3252,14 +3304,14 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
     } else if (b.dataset.subplan) { lees(); planTaak(taak(b.dataset.subplan)); }
     else if (a === "subKoppel") { const id = $("#subKoppel").value; if (id) { lees(); koppel(taak(id), item.id); teken(); } }
     else if (b.dataset.loskoppel) { lees(); koppel(taak(b.dataset.loskoppel), null); toast("Taak uit project gehaald — staat nu los"); teken(); }
-    else if (b.dataset.subvink) { lees(); const t = taak(b.dataset.subvink); t.status === "klaar" ? heropen(t) : vraagAfronden(t, teken); teken(); }
+    else if (b.dataset.subvink) { lees(); const t = taak(b.dataset.subvink); t.status === "klaar" ? heropenMeld(t) : vraagAfronden(t, teken); teken(); }
     else if (a === "uitProject") { lees(); c.project = null; if (opslaan()) { dlg.close(); toast("Taak staat nu los"); } }
     else if (a === "weg") {
       const extra = isProj && takenVan(item.id).length ? `\nDe ${takenVan(item.id).length} taken blijven bestaan als losse taken.` : "";
       if (confirm(`„${item.titel}” verwijderen?${extra}`)) { verwijder(item); dlg.close(); toast("Verwijderd"); }
     } else if (a === "klaar") { if (opslaan()) { dlg.close(); vraagAfronden(item); } }
     else if (a === "inplannen") { inplannenNa = true; if (opslaan()) { const x = item || gemaakt; dlg.close(); if (x) planTaak(x.type === "project" ? project(x.id) : taak(x.id)); } inplannenNa = false; }
-    else if (a === "heropen") { if (opslaan()) { heropen(item); dlg.close(); } }
+    else if (a === "heropen") { if (opslaan()) { heropenMeld(item); dlg.close(); render(); } }
   };
   dlg.oninput = (e) => { if ((e.target.name === "titel" || e.target.name === "notitie") && $("#koersTip")) { lees(); $("#koersTip").innerHTML = koersTip(c, item); } };
   dlg.onchange = (e) => {
@@ -5276,7 +5328,7 @@ async function hoofdKlik(e) {
   const el = e.target.closest("[data-actie]");
   if (vink) {
     const rij = vink.closest("[data-id]"); const t = rij.dataset.type === "project" ? project(rij.dataset.id) : taak(rij.dataset.id);
-    if (t.status === "klaar") { heropen(t); toast("Heropend"); } else vraagAfronden(t);
+    if (t.status === "klaar") heropenMeld(t); else vraagAfronden(t);
     return;
   }
   if (el && el.tagName !== "FORM" && el.tagName !== "DIV" || (el?.tagName === "DIV" && e.target.closest("button[data-w]"))) {

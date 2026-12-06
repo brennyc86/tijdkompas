@@ -8,7 +8,7 @@
 // Per externe lijst onthouden we welke taken we al kenden ("bekend"): staat een taak daar wel en hier niet meer,
 // dan is hij hier weggegooid; kenden we hem nog niet, dan is hij nieuw en halen we hem binnen.
 import { opslag, bewaar, overzicht, project, nieuweTaak, nieuwProject, verwijder, rondAf, mijnId, isMijn } from "./data.js";
-import { verbindingen as alleVerbindingen, heeft, VerlopenFout, takenlijsten, haalTaken, zetTaak, verwijderTaak, verplaatsTaak } from "./koppeling.js";
+import { verbindingen as alleVerbindingen, heeft, VerlopenFout, isNetwerkFout, takenlijsten, haalTaken, zetTaak, verwijderTaak, verplaatsTaak } from "./koppeling.js";
 import { vingerafdruk } from "./sync.js";
 
 const d = () => opslag.d;
@@ -66,7 +66,7 @@ export const takenlijstVan = (lijstId) => Object.entries(d().takenlijsten || {})
  */
 export async function syncTaken({ maakLijst } = {}) {
   const D = d(); D.takenlijsten ||= {};
-  const r = { binnen: 0, bij: 0, weg: 0, naar: 0, verlopen: [], fouten: [], twijfel: [] };
+  const r = { binnen: 0, bij: 0, weg: 0, naar: 0, verlopen: [], fouten: [], twijfel: [], netwerk: [] };   // netwerk: nu niet bereikbaar (geen fout, straks opnieuw)
   for (const v of takenVerbindingen()) {
     try {
       const lijsten = await takenlijsten(v);
@@ -172,7 +172,7 @@ export async function syncTaken({ maakLijst } = {}) {
         }
         info.bekend = gekoppeld().map(x => x.ext.id);
       }
-    } catch (e) { e instanceof VerlopenFout ? r.verlopen.push(v) : r.fouten.push(`${v.email}: ${e.message}`); }
+    } catch (e) { e instanceof VerlopenFout ? r.verlopen.push(v) : isNetwerkFout(e) ? r.netwerk.push(v) : r.fouten.push(`${v.email}: ${e.message}`); }
   }
   D.takenSync = new Date().toISOString();
   bewaar();
