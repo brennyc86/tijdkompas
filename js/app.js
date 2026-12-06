@@ -115,6 +115,8 @@ const THEMASOORT = { gewoon: ["", "Kleuren", ""], contrast: ["◐", "Hoog contra
 /** Lijsten van een gelinkt account (privé ↔ werk) blijven zichtbaar maar vallen minder op; die van jou vallen op. */
 /** Eerst wat van het account is waarmee je bent ingelogd, daarna wat van je gekoppelde account(s) komt */
 const vanGekoppeld = (x) => inFocus(x?.overzicht) || ookInVan(x).some(inFocus) ? 0 : 1;
+/** Ingepland blok uit een lijst van je gekoppelde account? Niet als het item ook in een lijst van jou staat (ookIn): dan telt het als eigen */
+const blokGekoppeld = (b) => { const it = b?.item ? taak(b.item) || project(b.item) : null; return it ? !!vanGekoppeld(it) : !inFocus(b?.overzicht); };
 function inFocus(ovId) {
   const o = overzicht(ovId), fam = sessie.familie || [];
   return !(o?.eigenaar && fam.length > 1 && o.eigenaar !== sessie.ik && fam.includes(o.eigenaar));
@@ -122,11 +124,11 @@ function inFocus(ovId) {
 function markeerFocus(root) {
   for (const el of root.querySelectorAll("[data-id][data-type], [data-sub]")) {
     const x = el.dataset.sub ? taak(el.dataset.sub) : el.dataset.type === "project" ? project(el.dataset.id) : taak(el.dataset.id);
-    if (x) el.classList.toggle("elders", !inFocus(x.overzicht));
+    if (x) el.classList.toggle("elders", !!vanGekoppeld(x));   // ook in een lijst van jou getoond (ookIn): even sterk als eigen items
   }
   for (const el of root.querySelectorAll("[data-blok]")) {
     const b = d().planning.find(b => b.id === el.dataset.blok);
-    if (b) el.classList.toggle("elders", !inFocus(b.overzicht));
+    if (b) el.classList.toggle("elders", blokGekoppeld(b));
   }
 }
 let weekVerschuiving = 0;
@@ -775,7 +777,7 @@ function vandaag() {
   const doenOpen = openItems.filter(t => rel(t) === "doen").sort((a, b) => prioriteit(b) - prioriteit(a));
   const metGat = openItems.filter(t => rel(t) === "gat").sort((a, b) => prioriteit(b) - prioriteit(a));
   const opMij = open.filter(t => doorWie(t, "wachtmij")).filter(t => rel(t));
-  const rij = (i) => { const h = i.type === "taak" ? itemRij(i) : projectRijPlan(i); return doorGelinktIngepland(i) ? h.replace('class="item', 'class="item vangelinkt') : h; };
+  const rij = (i) => { const h = i.type === "taak" ? itemRij(i) : projectRijPlan(i); return vanGekoppeld(i) ? h.replace('class="item', 'class="item vangelinkt') : h; };
   const blokken = [
     ...d().planning.filter(b => dagStr(new Date(b.start)) === vd).filter(b => actieveOverzichten().includes(b.overzicht)),
     ...d().bezet.filter(b => dagStr(new Date(b.start)) === vd && afspraakZichtbaar(b) && telt(b)).map(b => ({ ...b, bezet: true })),
@@ -813,7 +815,7 @@ function vandaag() {
         <div class="lijst">${metGat.slice(0, 8).map(rij).join("")}${metGat.length > 8 ? `<div class="hint">+ ${metGat.length - 8} meer bij Taken</div>` : ""}</div>` : ""}
       <h3>Vandaag in je agenda</h3>
       <div class="tijdlijn">${blokken.map(b => { const st = b.bezet ? afspraakStijl(b) : null;
-          const gel = !b.bezet && doorGelinktIngepland({ overzicht: b.overzicht });
+          const gel = !b.bezet && blokGekoppeld(b);
           return `<div class="tblok ${b.bezet || gel ? "bezet" : ""}${st?.ander || gel ? " ander" : ""}" style="--ok:${st ? esc(st.kleur) : gel ? "var(--zacht)" : ovKleur(b.overzicht)}" ${b.bezet ? `data-ev="${esc(b.id)}" data-evfam="${b.fam ? 1 : ""}"` : `data-blok="${b.id}"`}>
           <span class="tijd">${fmtTijd(b.start)}–${fmtTijd(b.eind)}</span><span>${b.bezet ? "📅 " : ""}${esc(b.titel)}</span></div>`; }).join("")
         || `<div class="leeg">Nog niets ingepland. <a href="#agenda">Open de agenda</a> en laat Tijdkompas je dag vullen.</div>`}</div>
@@ -1588,7 +1590,7 @@ function agenda() {
       const t = Math.max(0, y(b.start)), h = Math.max(14, Math.min(hoogte, y(b.eind)) - t);
       const inAgenda = d().extern?.[b.id];
       // uit een lijst van je andere account: net als de rest van dat account licht en onopvallend (maar wel aan te klikken)
-      const gel = doorGelinktIngepland({ overzicht: b.overzicht });
+      const gel = blokGekoppeld(b);
       return `<div class="wblok ${b.soort === "reis" ? "reis" : b.soort === "uitloop" ? "uitloop" : ""} ${b.vast ? "vast" : ""}${b.voorlopig ? " voorlopig" : ""}${gel ? " ander famblok mijnfam" : ""}" data-blok="${b.id}" style="--ok:${gel ? "var(--zacht)" : ovKleur(b.overzicht)};top:${t}px;height:${h - 2}px" title="${esc(b.titel)} ${fmtTijd(b.start)}–${fmtTijd(b.eind)}${b.voorlopig ? " · voorlopig (weekplanning) — ⚡ boven de dag maakt hem definitief" : ""}${gel ? " · lijst van je andere account" : ""}${inAgenda ? " · staat in je agenda" : ""}">
         <b>${b.soort === "reis" ? "🚗 " : ""}${esc(b.titel)}</b>${h > 30 ? `<span class="btijd">${fmtTijd(b.start)}–${fmtTijd(b.eind)}${inAgenda ? " ✓" : ""}</span>` : ""}</div>`;
     }).join("");
