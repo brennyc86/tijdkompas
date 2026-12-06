@@ -26,6 +26,7 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
 | `firestore.rules` | beveiligingsregels; worden **door de eigenaar** uitgerold |
 | `tests/veiligheid.mjs` | veiligheidstest (draait ook in GitHub Actions) |
 | `tests/ai-terug.mjs` | test terugsturen/antwoorden/goedkeuren van AI-taken en de 'aandacht' (seintje) op de AI-link (ook in Actions) |
+| `tests/worker-gebruik.mjs` | test van het doorgeefluik zonder uitrollen (Firestore en AI nagebootst): het veld `gebruik` in meldingen (ontsmetten, niet bij `wachtend`, telt niet voor de daglimiet) en het meten van limieten/tokens/tegoed in de automatische routes (ook in Actions) |
 | `tests/netwerk.mjs` | test dat een netwerkstoring (offline, net wakker: "Failed to fetch") geen foutmelding geeft maar als `NetwerkFout` terugkomt (ook in Actions) |
 | `tests/mobiel-nav.mjs` | browsertest (Playwright, lokaal; niet in Actions): op telefoonformaat elk menu-item onderin aantikken met rijke data, controleren dat niets over de onderbalk ligt (ook geen weggegane melding), tikvlakken ≥ 44 px en dat de juiste pagina opent |
 

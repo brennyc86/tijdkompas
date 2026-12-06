@@ -1079,10 +1079,16 @@ details.ookin .ookinvink{display:flex;gap:8px;align-items:center;padding:3px 0;f
 td.ainaam{white-space:nowrap}
 /* AI-scherm: gebruik en limieten per agent */
 .aigebruik{display:flex;flex-direction:column;gap:0}
-.aigebruikrij{display:grid;grid-template-columns:minmax(120px,1fr) minmax(180px,1.4fr) minmax(160px,1.4fr) minmax(160px,1.4fr);gap:6px 12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--rand)}
+.aigebruikrij{display:grid;grid-template-columns:minmax(110px,.8fr) minmax(260px,2.4fr) minmax(130px,1fr) minmax(170px,1.4fr);gap:6px 12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--rand)}
 .aigebruikrij:last-of-type{border-bottom:0}
 .aimeter{display:inline-block;width:60px;height:6px;border-radius:3px;background:var(--kaart2);vertical-align:middle;overflow:hidden;margin-right:4px}
 .aimeter i{display:block;height:100%;background:var(--accent2,var(--accent))}
+.aimeter.bijna i{background:#d9a03f}
+.aimeter.vol i{background:#c8553d}
+.aistand{line-height:1.6}
+.aistand .aimeter{width:80px}
+.aibeperking{margin-top:3px;font-size:.78rem;opacity:.85}
+
 @media (max-width:700px){ .aigebruikrij{grid-template-columns:1fr;gap:2px} }
 /* v149: op een smalle telefoon (9 knoppen) passen 'Vandaag' en 'Projecten' net niet: iets krapper zetten */
 @media (max-width:420px){ .nav a{letter-spacing:-.4px;padding-left:0;padding-right:0;font-size:9.6px} }

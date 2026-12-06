@@ -12,7 +12,7 @@ import { verversAgendas, zetNaarAgendas, verversLinks, linkBron, doelAgendaVan, 
 import { syncTaken, takenVerbindingen, koppelTakenlijst, takenlijstVan, takenVerbindingVan, takenBesluit, dubbelDaar, dubbelDaarUitvoeren } from "./takensync.js";
 import { kiesEmoji, voorstellen } from "./emoji.js";
 import { boodschappenWeergave, initBoodschappen, focusInvoer, winkelVelden, winkelOpen, boodschappenVandaag } from "./boodschappen.js";
-import { veiligeUrl, veiligeFoto } from "./veilig.js";
+import { veiligeUrl, veiligeFoto, veiligGebruik } from "./veilig.js";
 import { initAdresZoeker } from "./adres.js";
 import { VERVOER, vervoer, bron as routeBron, routeStand, mapsSleutel, routesAan, opRoute, wisRoutes, isFysiek, routeUitleg, reistijdenLijst, reistijdWeg, reistijdZelf, isKamer, reistijd as routeReistijd } from "./route.js";
 import { familieSchrijfAgendas, verzoekenVoorMij, verzoekGedaan, idToken } from "./cloud.js";
@@ -913,31 +913,74 @@ const AI_TEGOED = {
   grok: ["xAI Console → Usage", "https://console.x.ai"],
   openrouter: ["OpenRouter → Credits", "https://openrouter.ai/settings/credits"],
 };
-/** Gebruik en limieten per agent: wat Tijdkompas zelf weet (zonder tokens) en waar je de echte stand ziet */
+/** Bekende beperkingen per dienst (klein grijs regeltje onder de stand) */
+const AI_BEPERKING = {
+  claude: "Alleen bijgewerkt terwijl Claude Code draait (via de statusregel); niet voor claude.ai in de browser.",
+  gemini: "Google geeft geen resterend quotum door: alleen het aantal antwoorden en de laatste limiet die Gemini meldde.",
+  openai: "Limieten en tokens van de laatste automatische aanroep; je tegoed in euro's geeft OpenAI niet door.",
+  grok: "Limieten en tokens van de laatste automatische aanroep; je tegoed in euro's geeft xAI niet door.",
+  openrouter: "Tegoed opgehaald hooguit eens per uur, alleen als de agent toch al automatisch antwoordt.",
+};
+/** Gebruik en limieten per agent: wat de agent of het doorgeefluik meldde (Claude-abonnement, OpenAI/Grok-limieten,
+ *  OpenRouter-tegoed), wat Tijdkompas zelf telt, en waar je de echte stand ziet */
 function aiGebruikBlok(agenten) {
   if (!agenten.length) return "";
   const limiet = aiLimietOnthoud(), dag = vandaagStr(), nu = Date.now();
   const alle = [...d().projecten, ...d().taken].filter(isAi);
+  const NL = { timeZone: "Europe/Amsterdam" };
+  const zelfdeDag = (x) => x.toLocaleDateString("nl-NL", NL) === new Date().toLocaleDateString("nl-NL", NL);
+  const klok = (x) => x.toLocaleTimeString("nl-NL", { ...NL, hour: "2-digit", minute: "2-digit" });
   const tijd = (iso) => { const x = new Date(iso); if (isNaN(x)) return "";
-    const zelfdeDag = x.toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam" }) === new Date().toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam" });
-    return (zelfdeDag ? "vandaag " : x.toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam", weekday: "short", day: "numeric", month: "short" }) + " ") + x.toLocaleTimeString("nl-NL", { timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit" }); };
+    return (zelfdeDag(x) ? "vandaag " : x.toLocaleDateString("nl-NL", { ...NL, weekday: "short", day: "numeric", month: "short" }) + " ") + klok(x); };
+  // reset: vandaag alleen de tijd, anders "ma 09:00"
+  const reset = (iso) => { const x = new Date(iso); if (isNaN(x) || x < nu) return "";
+    return zelfdeDag(x) ? klok(x) : x.toLocaleDateString("nl-NL", { ...NL, weekday: "short" }) + " " + klok(x); };
+  const getal = (n) => Number(n).toLocaleString("nl-NL", { maximumFractionDigits: 0 });
+  const kort = (n) => Number(n) >= 1e4 ? new Intl.NumberFormat("nl-NL", { notation: "compact", maximumFractionDigits: 1 }).format(n) : getal(n);
+  const dollar = (n) => "$" + Number(n).toLocaleString("nl-NL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const meter = (pct, titel) => { const p = Math.max(0, Math.min(100, Math.round(+pct || 0)));
+    return `<span class="aimeter${p >= 90 ? " vol" : p >= 70 ? " bijna" : ""}" title="${esc(titel)}"><i style="width:${p}%"></i></span>`; };
   const rijen = agenten.map(t => {
-    const auto = aiAutoInfo(t), soort = auto ? auto.ai : aiSoort(t.naam);
+    const auto = aiAutoInfo(t), g = d().aiGebruik?.[t.aid] || null;
+    const soort = g?.dienst && g.dienst !== "anders" ? g.dienst : auto ? auto.ai : aiSoort(t.naam);
     const n = alle.filter(x => aiAgent(x) === t.aid).flatMap(x => (x.ai?.log || []).filter(l => l.door && l.door !== "jij" && String(l.t || "").slice(0, 10) === dag)).length;
-    const gebruik = auto ? `<div class="aimeter" title="${n} van 30 automatische antwoorden vandaag"><i style="width:${Math.min(100, Math.round(n / 30 * 100))}%"></i></div> ${n} van 30 automatische antwoorden vandaag`
-      : `${n} ${n === 1 ? "melding" : "meldingen"} vandaag`;
+    const regels = [];
+    // Claude-abonnement: 5-uursvenster en week (uit de statusregel van Claude Code)
+    for (const [k, label] of [["five_hour", "5 uur"], ["seven_day", "week"]]) {
+      const v = g?.[k]; if (!v) continue;
+      const r = v.reset ? reset(v.reset) : "";
+      regels.push(`<div class="aistand">${label}: ${meter(v.pct, `${label}: ${Math.round(v.pct)} % gebruikt`)} <b>${Math.round(v.pct)} %</b>${r ? ` <span class="hint">(reset ${esc(r)})</span>` : ""}</div>`);
+    }
+    // OpenAI / Grok: wat er van de limiet over is (x-ratelimit-koppen bij de laatste aanroep)
+    for (const [k, label] of [["aanvragen", "aanvragen"], ["tokens", "tokens"]]) {
+      const v = g?.[k]; if (!v || v.over == null) continue;
+      const r = v.reset && Date.parse(v.reset) - nu > 6e4 ? reset(v.reset) : "";   // per-minuut-limieten: reset zegt dan niets
+      regels.push(`<div class="aistand">${label} over: ${v.limiet ? meter(100 - v.over / v.limiet * 100, `${getal(v.over)} van ${getal(v.limiet)} over`) : ""}<b>${kort(v.over)}</b>${v.limiet ? ` van ${kort(v.limiet)}` : ""}${r ? ` <span class="hint">(weer vol om ${esc(r)})</span>` : ""}</div>`);
+    }
+    // OpenRouter-tegoed (in dollars)
+    if (g?.tegoed) {
+      const x = g.tegoed;
+      regels.push(`<div class="aistand">tegoed: ${x.limiet ? meter((x.gebruikt || 0) / x.limiet * 100, `${dollar(x.gebruikt || 0)} van ${dollar(x.limiet)} gebruikt`) : ""}<b>${dollar(x.gebruikt || 0)}</b> gebruikt${x.limiet ? ` van ${dollar(x.limiet)}` : " (geen limiet op deze sleutel)"}${x.vandaag != null ? ` · vandaag ${dollar(x.vandaag)}` : ""}${x.gratis ? ` <span class="hint">(gratis account)</span>` : ""}</div>`);
+    }
+    // vandaag gebruikt (Tijdkompas telt de tokens van elke automatische aanroep op)
+    if (g?.dag?.datum === dag && (g.dag.in || g.dag.uit))
+      regels.push(`<div class="aistand">vandaag: <b>${kort((g.dag.in || 0) + (g.dag.uit || 0))} tokens</b> <span class="hint">(${kort(g.dag.in || 0)} in, ${kort(g.dag.uit || 0)} uit${g.dag.aanvragen ? `, ${getal(g.dag.aanvragen)} ${g.dag.aanvragen === 1 ? "aanvraag" : "aanvragen"}` : ""})</span></div>`);
+    regels.push(auto ? `<div class="aistand">antwoorden: ${meter(n / 30 * 100, `${n} van 30 automatische antwoorden vandaag`)} <b>${n}</b> van 30 vandaag</div>`
+      : `<div class="aistand">${n} ${n === 1 ? "melding" : "meldingen"} vandaag</div>`);
+    const bij = g?.t ? `<div class="hint">bijgewerkt ${esc(tijd(g.t))}${g.tegoedT && g.tegoedT !== g.t ? ` · tegoed ${esc(tijd(g.tegoedT))}` : ""}</div>`
+      : soort === "claude" ? `<div class="hint">Nog geen stand ontvangen van Claude Code.</div>` : "";
     const w = d().aiWacht?.[t.aid], actief = w?.soort === "limiet" && !(w.tot && Date.parse(w.tot) < nu);
     const l = limiet[t.aid];
     const lim = actief ? `⏳ limiet bereikt${w.tot ? ` — weer verder ${esc(tijd(w.tot))}` : ""}`
       : l ? `laatste limiet: ${esc(tijd(l.t))}${l.tot ? ` (tot ${esc(tijd(l.tot))})` : ""}${l.tekst ? ` <small class="hint">${esc(l.tekst)}</small>` : ""}`
       : `<span class="hint">geen limiet gemeld</span>`;
-    const teg = AI_TEGOED[soort];
+    const teg = AI_TEGOED[soort], beperk = AI_BEPERKING[soort];
     return `<div class="aigebruikrij"><div class="ainaam">${aiLogo(t.naam, 16)} <b>${esc(t.naam)}</b></div>
-      <div>${gebruik}</div><div>${lim}</div>
-      <div class="hint">${teg ? `Echte stand: <a href="${teg[1]}" target="_blank" rel="noopener">${teg[0]}</a>` : "Echte stand: in de omgeving waar de agent draait"}</div></div>`;
+      <div>${regels.join("")}${bij}</div><div>${lim}</div>
+      <div class="hint">${teg ? `Echte stand: <a href="${teg[1]}" target="_blank" rel="noopener">${teg[0]}</a>` : "Echte stand: in de omgeving waar de agent draait"}${beperk ? `<div class="aibeperking">${esc(beperk)}</div>` : ""}</div></div>`;
   }).join("");
   return `<h3>Gebruik en limieten</h3><div class="paneel aigebruik">${rijen}
-    <p class="hint" style="margin:8px 0 0">Wat hier staat weet Tijdkompas zelf, het kost geen tokens: meldingen vandaag (automatische agenten kunnen er 30 per dag) en de laatste keer dat een agent meldde dat hij tegen een limiet aanliep (onthouden op dit apparaat). Hoeveel tegoed je nog hebt per dienst staat (nog) niet hier: volg de link.</p></div>`;
+    <p class="hint" style="margin:8px 0 0">Wat hier staat kost geen tokens: Claude Code meldt de stand van je abonnement via de statusregel, het doorgeefluik onthoudt de limieten en tokens die het bij automatische antwoorden toch al terugkrijgt, en Tijdkompas telt zelf de meldingen per dag. De laatste limiet onthoudt dit apparaat.</p></div>`;
 }
 function aiWerkBlok() {
   // uit álle lijsten (ook die je bovenaan hebt uitgezet of van je gekoppelde account): wat niet in beeld is, licht
@@ -1049,6 +1092,27 @@ function aiWachtZet(t, m) {
     t: m.tijd?.toDate?.()?.toISOString?.() || new Date().toISOString(), naam: t.naam, door: String(m.door || "").slice(0, 60), taak: m.taak };
   if (D.aiWacht[t.aid].soort === "limiet") aiLimietOnthoud();
 }
+/** Melding met 'gebruik' (hoe vol tegoed/limiet is): bij de agent bewaren (aiGebruik[aid], in je gebruikersdocument, zodat
+ *  elk apparaat het ziet — oudere apparaten laten dat veld met rust). Tokens en aanvragen per aanroep telt Tijdkompas per dag op.
+ *  Geeft true als er iets veranderde. */
+function aiGebruikZet(t, m) {
+  let g = null; try { g = veiligGebruik(JSON.parse(m.gebruik)); } catch {}
+  if (!g) return false;
+  const D = d(); D.aiGebruik ||= {};
+  const oud = D.aiGebruik[t.aid] || {}, tijd = m.tijd?.toDate?.()?.toISOString?.() || new Date().toISOString();
+  if (oud.t && oud.t > tijd && !g.run) return false;          // oudere stand dan wat er al staat
+  const datum = dagStr(new Date(tijd));
+  let dag = oud.dag?.datum === datum ? { ...oud.dag } : oud.dag?.datum > datum ? null : { datum, in: 0, uit: 0, aanvragen: 0 };
+  if (dag && g.run) for (const k of ["in", "uit", "aanvragen"]) dag[k] = (dag[k] || 0) + (g.run[k] || 0);
+  const { run, ...rest } = g;
+  const nieuw = { ...oud, ...rest, dag: dag || oud.dag };
+  if (!(oud.t && oud.t > tijd)) nieuw.t = tijd;
+  if (g.tegoed) nieuw.tegoedT = tijd;
+  const schoon = veiligGebruik(nieuw);
+  if (!schoon) return false;
+  D.aiGebruik[t.aid] = schoon;
+  return true;
+}
 /** Taken (of na toestemming deelprojecten) die een agent zelf aanmaakt in zijn project. Geeft een regel voor het logboek terug. */
 function aiNieuw(t, m) {
   let l = []; try { l = JSON.parse(m.nieuw) || []; } catch { return ""; }
@@ -1117,26 +1181,32 @@ function aiWachtBlok() {
     return `<div class="aiwachtrij"><div><div>${kop}</div>${x.tekst ? `<div class="hint">${esc(x.tekst)}</div>` : ""}<div class="hint">sinds ${esc(tijd(x.t))}${x.taak && x.taak !== "algemeen" && (taak(x.taak) || project(x.taak)) ? ` · bij „${esc((taak(x.taak) || project(x.taak)).titel)}”` : ""}</div></div>
       <button type="button" class="knop klein" data-aiwachtweg="${esc(aid)}" title="Melding weghalen (bijv. als je het geregeld hebt)">Gezien</button></div>`; }).join("")}${stilHtml}</div>`;
 }
-async function aiVerwerk() {
-  if (ingelogd() && !cloudGeladen()) return;   // pas als alles geladen is (anders lijkt een taak 'weg')
-  if (aiBezig || !ingelogd() || !cloudGeladen() || !alleAgenten().length) return;
+// bron: alleen voor tests (tests/ai-terug.mjs) — meldingen lezen/wissen zonder Firestore
+export async function aiVerwerk(bron = null) {
+  const lees = bron?.lees || aiMeldingen, wis = bron?.wis || aiMeldingWeg;
+  if (!bron && ingelogd() && !cloudGeladen()) return;   // pas als alles geladen is (anders lijkt een taak 'weg')
+  if (aiBezig || (!bron && (!ingelogd() || !cloudGeladen())) || !alleAgenten().length) return;
   aiBezig = true;
   let iets = false;
   try {
     for (const t of alleAgenten()) {                 // ook agenten van je gekoppelde accounts: hun meldingen over taken die jij gaf
       let lijst = [];
-      try { lijst = await aiMeldingen(t.id); } catch { continue; }
+      try { lijst = await lees(t.id); } catch { continue; }
       for (const m of lijst.slice(0, 200)) {
+        // gebruik: alleen informatie over tegoed/limiet. Een melding met alléén gebruik zegt niets over of de agent
+        // weer bezig is: die wist geen 'wacht' (toestemming/limiet) en komt niet bij een taak of in een gesprek
+        const alleenGebruik = typeof m.gebruik === "string" && !["status", "tekst", "deeltaken", "bericht", "nieuw", "wacht"].some(k => m[k] != null && m[k] !== "");
+        if (typeof m.gebruik === "string" && aiGebruikZet(t, m)) iets = true;
         // wacht: de agent kan niet verder (toestemming, limiet) of weer wel; elke andere melding betekent: hij is weer bezig
         if (typeof m.wacht === "string") { aiWachtZet(t, m); iets = true; }
-        else if (d().aiWacht?.[t.aid]) { delete d().aiWacht[t.aid]; iets = true; }
+        else if (!alleenGebruik && d().aiWacht?.[t.aid]) { delete d().aiWacht[t.aid]; iets = true; }
         const nieuwTekst = typeof m.nieuw === "string" ? aiNieuw(t, m) : "";
         if (nieuwTekst) iets = true;
         const x = taak(m.taak) || project(m.taak);
         const naAf = x && x.status === "klaar" && typeof m.bericht === "string" && m.bericht.trim();   // na goedkeuren: alleen het bericht, status blijft
         // verwerkt = deze melding is hier toegepast (of was dat al); anders laten liggen voor een venster/account dat de taak wél kan zien
-        let verwerkt = typeof m.wacht === "string" || m.taak === "algemeen" || !!(x && (x.ai?.log || []).some(l => l.id === m.id)) || (x && x.status === "klaar" && !naAf);
-        if (x && isAi(x) && aiMag(t, x.id) && (x.status !== "klaar" || naAf) && !(x.ai?.log || []).some(l => l.id === m.id)) {
+        let verwerkt = alleenGebruik || typeof m.wacht === "string" || m.taak === "algemeen" || !!(x && (x.ai?.log || []).some(l => l.id === m.id)) || (x && x.status === "klaar" && !naAf);
+        if (!alleenGebruik && x && isAi(x) && aiMag(t, x.id) && (x.status !== "klaar" || naAf) && !(x.ai?.log || []).some(l => l.id === m.id)) {
           verwerkt = true;
           const ai = { aan: !!x.ai?.aan, agent: x.ai?.agent || "", status: aiStatus(x), deeltaken: x.ai?.deeltaken || [], log: x.ai?.log || [], opmerking: x.ai?.opmerking || "" };
           if (naAf) { m.status = null; delete m.deeltaken; }
@@ -1159,7 +1229,7 @@ async function aiVerwerk() {
         }
         const leeftijd = Date.now() - (m.tijd?.toDate?.()?.getTime?.() || Date.now());
         if (!verwerkt && leeftijd < 3 * 864e5) continue;   // niet weggooien: hoort bij iets dat dit venster (nog) niet ziet
-        try { await aiMeldingWeg(t.id, m.id); } catch {}
+        try { await wis(t.id, m.id); } catch {}
       }
     }
     if (iets) { bewaar(); render(); }

@@ -62,7 +62,7 @@ Alles behalve `taak` is optioneel; combineer wat je nodig hebt.
 
 | veld | wat het doet |
 |---|---|
-| `taak` | id van de taak/het project (verplicht). Voor `wacht` mag ook `"algemeen"`. |
+| `taak` | id van de taak/het project (verplicht). Voor `wacht` en `gebruik` mag ook `"algemeen"`. |
 | `status` | `"bezig"` (opgepakt), `"beoordelen"` (klaar, de eigenaar keurt) of `"open"`. **Afvinken kan niet**: dat doet de eigenaar. |
 | `tekst` | toelichting in het logboek: wat je deed, waar het resultaat staat (max. 4000 tekens). Links (https) komen vanzelf bij de taak. |
 | `deeltaken` | `[{"titel":"…","klaar":true}]` — vervangt je hele lijst deeltaken (max. 50) |
@@ -70,7 +70,10 @@ Alles behalve `taak` is optioneel; combineer wat je nodig hebt.
 | `bericht` | een mededeling in het gesprek (zonder vraag) |
 | `nieuw` | taken aanmaken: `[{"titel":"…","omschrijving":"…","geschat_minuten":30}]`, met `taak` = het project (of een taak erin). Kan alleen in een project dat **aan jou gegeven** is; heb je alleen een losse taak, knip die dan op in `deeltaken`. Lukt het niet, dan staat de reden in het `logboek`. Een deelproject (`"soort":"deelproject"`) alleen in een langlopend project en na toestemming. |
 | `wacht` | je kunt niet verder: `{"soort":"toestemming"\|"limiet","tekst":"…","waar":"…","tot":"<ISO-tijd>"}`; weer verder: `"wacht": null` |
+| `gebruik` | optioneel: hoe vol je tegoed of limiet is, alleen ter informatie (blok "Gebruik en limieten" op het AI-scherm). Bijv. `{"dienst":"claude","five_hour":{"pct":42,"reset":"<ISO-tijd>"},"seven_day":{"pct":61,"reset":"…"}}`; ook `aanvragen`/`tokens`: `{"over":…,"limiet":…,"reset":"…"}`, `run`: `{"in":…,"uit":…}` (tokens van één aanroep, Tijdkompas telt per dag op) of `tegoed`: `{"gebruikt":…,"limiet":…}` (dollars). `dienst` is `claude`, `openai`, `grok`, `openrouter`, `gemini` of `anders`. Een melding met alléén `gebruik` telt niet als "weer bezig" (een `wacht` blijft staan) en komt niet in `wachtend`. Stuur hooguit eens per ~10 minuten en alleen bij verandering. |
 | `door` | je naam (bijv. "Gemini") |
+
+Claude Code doet dat vanzelf met een statusregel-script (`tijdkompas_gebruik.py`); de automatische agenten via het doorgeefluik ook (OpenAI/Grok: limieten en tokens uit de antwoorden, OpenRouter: tegoed, Gemini: niets).
 
 Antwoord: `{"ok": true, "id": "…"}`. Je melding staat daarna in `wachtend` tot Tijdkompas hem verwerkt.
 
@@ -115,7 +118,7 @@ past daar al goed bij, zonder dat de taakverwerking afhangt van één AI-aanbied
 | MCP-functie (tool) | bestaat al als | doet |
 |---|---|---|
 | `taken_lezen` | `GET /ai/<sleutel>` | taken, aandacht en gesprekken ophalen |
-| `melding` | `POST /ai/<sleutel>` (en intern `meldingOpslaan`) | status, tekst, deeltaken, vraag, bericht, nieuw, wacht |
+| `melding` | `POST /ai/<sleutel>` (en intern `meldingOpslaan`) | status, tekst, deeltaken, vraag, bericht, nieuw, wacht, gebruik |
 
 Een MCP-server wordt dan een dun laagje in hetzelfde doorgeefluik (bijv. `/ai/<sleutel>/mcp`, Streamable HTTP), dat deze twee
 functies aanbiedt en precies dezelfde controles gebruikt. De automatische OpenAI-koppeling gebruikt nu al exact deze `melding`-functie

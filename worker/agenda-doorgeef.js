@@ -28,7 +28,8 @@ async function geefFeed(req, sleutel) {
 
 // ---------- AI-toegang: /ai/<sleutel> ----------
 // GET  → de gedeelde AI-taken (JSON, met uitleg voor de AI) en de meldingen die nog verwerkt moeten worden
-// POST → een melding van de AI: { taak, status?: "open"|"bezig"|"beoordelen", tekst?, deeltaken?: [{ titel, klaar }], vraag? | bericht?, door? }
+// POST → een melding van de AI: { taak, status?: "open"|"bezig"|"beoordelen", tekst?, deeltaken?: [{ titel, klaar }], vraag? | bericht?, door?, gebruik? }
+//        gebruik = optioneel hoe vol het tegoed/de limiet van de agent is (zie schoonGebruik); telt niet als "weer bezig"
 // Het doorgeefluik bewaart niets zelf: alles staat in Firestore, waar de beveiligingsregels het formaat afdwingen.
 const AI = /^\/ai\/([A-Za-z0-9_-]{32,64})(?:\.json)?(\/sein|\/auto)?\/?$/;
 const FS = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT}/databases/(default)/documents`;
@@ -57,12 +58,12 @@ async function geefAi(req, sleutel, extra, env, ctx) {
     try { inhoud = JSON.parse(waarde(f.json) || "{}"); } catch {}
     let wachtend = [];
     const m = await fsGet(`ai/${sleutel}/meldingen?pageSize=100`);
-    if (m.ok) wachtend = ((await m.json()).documents || []).map(x => {
+    if (m.ok) wachtend = ((await m.json()).documents || []).filter(x => !alleenGebruik(x.fields)).map(x => {
       const v = x.fields || {}; let deel = null;
       try { deel = v.deeltaken ? JSON.parse(waarde(v.deeltaken)) : null; } catch {}
       return { taak: waarde(v.taak), status: waarde(v.status), tekst: waarde(v.tekst), deeltaken: deel, ...(v.bericht ? { [waarde(v.vraag) ? "vraag" : "bericht"]: waarde(v.bericht) } : {}), door: waarde(v.door), tijd: waarde(v.tijd) };
     });
-    return aiJson({ ...inhoud, bijgewerkt: waarde(f.bijgewerkt), wachtend });
+    return aiJson({ ...inhoud, bijgewerkt: waarde(f.bijgewerkt), wachtend, kan: ["gebruik"] });
   }
   if (req.method !== "POST") return aiJson({ fout: "Alleen GET en POST" }, 405);
   let b;
@@ -103,11 +104,98 @@ async function meldingOpslaan(sleutel, b) {
       velden.wacht = { stringValue: JSON.stringify({ soort: ["toestemming", "limiet", "anders"].includes(w.soort) ? w.soort : "anders", tekst: String(w.tekst || "").slice(0, 600), ...(tot ? { tot } : {}), ...(w.waar ? { waar: String(w.waar).slice(0, 100) } : {}) }) };
     }
   }
-  if (Object.keys(velden).length <= 2) return { json: { fout: "Geef minstens status, tekst, deeltaken, vraag, bericht, nieuw of wacht mee" }, status: 400 };
+  // gebruik: hoe vol het tegoed/de limiet is (Claude-abonnement, OpenAI/Grok-limieten, OpenRouter-tegoed); alleen informatie
+  if (b.gebruik != null) { const g = schoonGebruik(b.gebruik); if (g) velden.gebruik = { stringValue: JSON.stringify(g).slice(0, 2000) }; }
+  if (!INHOUD.some(k => k in velden)) return { json: { fout: "Geef minstens status, tekst, deeltaken, vraag, bericht, nieuw, wacht of gebruik mee" }, status: 400 };
   const id = "m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const r = await fetch(`${FS}/ai/${sleutel}/meldingen?documentId=${id}`, { method: "POST", headers: { "Content-Type": "application/json", "User-Agent": "Tijdkompas-ai" }, body: JSON.stringify({ fields: velden }) });
   if (!r.ok) return { json: { fout: `Melding niet opgeslagen (${r.status})` }, status: 502 };
-  return { json: { ok: true, id, uitleg: "Ontvangen. Wordt verwerkt zodra de eigenaar Tijdkompas open heeft; tot die tijd staat hij bij 'wachtend'." }, status: 200 };
+  return { json: { ok: true, id, uitleg: "Ontvangen. Wordt verwerkt zodra de eigenaar Tijdkompas open heeft; tot die tijd staat hij bij 'wachtend'.", ...(velden.gebruik ? { gebruik: true } : {}) }, status: 200 };
+}
+// Velden die een melding inhoud geven ('door' alleen is geen melding)
+const INHOUD = ["status", "tekst", "deeltaken", "bericht", "nieuw", "wacht", "gebruik"];
+/** Firestore-velden van een melding met alléén gebruik (geen status, tekst, vraag, wacht …): telt nergens mee als activiteit */
+const alleenGebruik = (v) => !!v?.gebruik && !INHOUD.some(k => k !== "gebruik" && k in v);
+
+// ---------- Gebruik en limieten ----------
+// Wat een agent (of het doorgeefluik zelf) over zijn tegoed weet. Alles wordt begrensd en opnieuw opgebouwd:
+//   { dienst, five_hour?: { pct, reset }, seven_day?: { pct, reset },              ← Claude-abonnement (Claude Code-statusregel)
+//     aanvragen?: { over, limiet, reset }, tokens?: { over, limiet, reset },        ← x-ratelimit-koppen (OpenAI, Grok)
+//     run?: { in, uit, aanvragen },                                                ← tokens van deze ene aanroep (Tijdkompas telt per dag op)
+//     tegoed?: { gebruikt, limiet, over, vandaag, gratis },                         ← OpenRouter /api/v1/key (in dollars)
+//     model? }
+const DIENSTEN = ["claude", "openai", "grok", "openrouter", "gemini", "anders"];
+function schoonGebruik(g) {
+  if (!g || typeof g !== "object" || Array.isArray(g)) return null;
+  const getal = (x, max = 1e12) => { const n = typeof x === "string" && x.trim() !== "" ? Number(x) : x;
+    return typeof n === "number" && Number.isFinite(n) && n >= 0 ? Math.min(max, Math.round(n * 100) / 100) : null; };
+  const tijd = (x) => {   // ISO-tekst of seconden/milliseconden sinds 1970; alleen binnen ±400 dagen
+    const t = typeof x === "number" ? (x < 1e11 ? x * 1000 : x) : typeof x === "string" && x.length <= 40 && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(x) ? Date.parse(x) : NaN;
+    return Number.isFinite(t) && Math.abs(t - Date.now()) < 400 * 864e5 ? new Date(t).toISOString() : ""; };
+  const obj = (x) => x && typeof x === "object" && !Array.isArray(x) ? x : null;
+  const velden = (v, namen, max) => { const o = {}; for (const [k, m] of namen) { const n = getal(v[k], m ?? max); if (n != null) o[k] = n; } return o; };
+  const uit = { dienst: DIENSTEN.includes(g.dienst) ? g.dienst : "anders" };
+  for (const k of ["five_hour", "seven_day"]) {
+    const v = obj(g[k]); if (!v) continue;
+    const pct = getal(v.pct ?? v.used_percentage, 100); if (pct == null) continue;
+    const r = tijd(v.reset ?? v.resets_at); uit[k] = { pct, ...(r ? { reset: r } : {}) };
+  }
+  for (const k of ["aanvragen", "tokens"]) {
+    const v = obj(g[k]); if (!v) continue;
+    const o = velden(v, [["over"], ["limiet"]]), r = tijd(v.reset); if (r) o.reset = r;
+    if ("over" in o || "limiet" in o) uit[k] = o;
+  }
+  const run = obj(g.run); if (run) { const o = velden(run, [["in"], ["uit"], ["aanvragen", 1000]]); if (Object.keys(o).length) uit.run = o; }
+  const teg = obj(g.tegoed); if (teg) { const o = velden(teg, [["gebruikt"], ["limiet"], ["over"], ["vandaag"]], 1e9); if (Object.keys(o).length) uit.tegoed = { ...o, ...(teg.gratis != null ? { gratis: !!teg.gratis } : {}) }; }
+  if (typeof g.model === "string" && /^[A-Za-z0-9._:\/-]{1,80}$/.test(g.model)) uit.model = g.model;
+  return Object.keys(uit).length > 1 ? uit : null;
+}
+/** Rate-limitkoppen uit een AI-antwoord (OpenAI, xAI: x-ratelimit-remaining-requests/-tokens …) bij 'meter' zetten */
+function meetKoppen(r, meter) {
+  const h = r?.headers; if (!h || typeof h.get !== "function") return;
+  meter.run = { ...meter.run, aanvragen: (meter.run?.aanvragen || 0) + 1 };
+  for (const [k, naar] of [["requests", "aanvragen"], ["tokens", "tokens"]]) {
+    const over = h.get(`x-ratelimit-remaining-${k}`), limiet = h.get(`x-ratelimit-limit-${k}`), reset = duurTot(h.get(`x-ratelimit-reset-${k}`));
+    if (over == null && limiet == null) continue;
+    meter[naar] = { ...(over != null && over !== "" ? { over: Number(over) } : {}), ...(limiet != null && limiet !== "" ? { limiet: Number(limiet) } : {}), ...(reset ? { reset } : {}) };
+  }
+}
+/** "6m0s", "1.5s", "20ms", "1h2m" of seconden → ISO-tijd vanaf nu (of een ISO-tijd zoals hij is) */
+function duurTot(x) {
+  if (x == null || x === "") return "";
+  const s = String(x).trim().slice(0, 40);
+  if (/^\d+(\.\d+)?$/.test(s)) return new Date(Date.now() + Number(s) * 1000).toISOString();
+  let ms = 0, gezien = false;
+  for (const [, n, e] of s.matchAll(/(\d+(?:\.\d+)?)(ms|h|m|s)/g)) { gezien = true; ms += Number(n) * { ms: 1, s: 1e3, m: 6e4, h: 36e5 }[e]; }
+  if (gezien) return new Date(Date.now() + ms).toISOString();
+  const t = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s) ? Date.parse(s) : NaN; return Number.isFinite(t) ? new Date(t).toISOString() : "";
+}
+/** Tokens uit een antwoord (chat: prompt_/completion_tokens, Responses API: input_/output_tokens) bij 'meter' optellen */
+function meetTokens(j, meter) {
+  const u = j?.usage; if (!u || typeof u !== "object") return;
+  const i = Number(u.prompt_tokens ?? u.input_tokens) || 0, o = Number(u.completion_tokens ?? u.output_tokens) || 0;
+  if (i || o) meter.run = { ...meter.run, in: (meter.run?.in || 0) + i, uit: (meter.run?.uit || 0) + o };
+}
+// OpenRouter-tegoed (GET /api/v1/key kost niets): hooguit eens per uur per sleutel, en alleen als er toch al een
+// automatische aanroep is. Het doorgeefluik bewaart niets: dit geheugen leeft alleen zolang de Worker warm is.
+const tegoedGehaald = new Map();
+async function openrouterTegoed(apisleutel, meter) {
+  const k = apisleutel.slice(-12);
+  if (Date.now() - (tegoedGehaald.get(k) || 0) < 36e5) return;
+  tegoedGehaald.set(k, Date.now());
+  if (tegoedGehaald.size > 200) tegoedGehaald.delete(tegoedGehaald.keys().next().value);
+  const ac = new AbortController(), klok = setTimeout(() => ac.abort(), 5000);
+  try {
+    const r = await fetch("https://openrouter.ai/api/v1/key", { signal: ac.signal, headers: { "Authorization": `Bearer ${apisleutel}`, "User-Agent": "Tijdkompas-auto" } });
+    if (!r.ok) return;
+    const x = (await r.json())?.data || {};
+    meter.tegoed = { gebruikt: x.usage, limiet: x.limit, over: x.limit_remaining, vandaag: x.usage_daily, gratis: x.is_free_tier };
+  } catch {} finally { clearTimeout(klok); }
+}
+/** Na een automatische aanroep: wat we zagen over limieten en tokens als gebruik-melding (niet voor Gemini: die geeft niets) */
+async function meldGebruik(sleutel, agent, naam, model, meter) {
+  if (naam === "gemini" || !Object.keys(meter).some(k => k !== "run" || meter.run?.in || meter.run?.uit)) return;
+  try { await meldingOpslaan(sleutel, { taak: "algemeen", door: agent, gebruik: { dienst: naam, model, ...meter } }); } catch {}
 }
 
 // ---------- Automatische AI: /ai/<sleutel>/auto?ai=gemini ----------
@@ -163,7 +251,7 @@ async function autoAi(sleutel, f, params, env) {
   if (!aandacht.length) return { status: 200, json: { ok: true, overgeslagen: "niets in aandacht" } };
   // wat al wacht (nog niet verwerkt) en wat vandaag al gedaan is
   const m = await fsGet(`ai/${sleutel}/meldingen?pageSize=100`);
-  const wachtend = m.ok ? ((await m.json()).documents || []).map(x => ({ taak: waarde(x.fields?.taak), door: waarde(x.fields?.door), tijd: waarde(x.fields?.tijd) || "" })) : [];
+  const wachtend = m.ok ? ((await m.json()).documents || []).filter(x => !alleenGebruik(x.fields)).map(x => ({ taak: waarde(x.fields?.taak), door: waarde(x.fields?.door), tijd: waarde(x.fields?.tijd) || "" })) : [];
   const vanMij = (door) => door === agent || String(door || "").startsWith(agent + " (");
   if (!apisleutel) {   // zeg het in Tijdkompas (bovenaan Vandaag), anders lijkt de agent gewoon niet te reageren
     if (!wachtend.some(w => w.taak === "algemeen" && vanMij(w.door))) await meldingOpslaan(sleutel, { taak: "algemeen", door: agent,
@@ -184,14 +272,19 @@ async function autoAi(sleutel, f, params, env) {
   const nodig = new Set(open.map(x => x.taak));
   const relevant = (inhoud.taken || []).filter(t => nodig.has(t.id) || (t.taken || []).some(c => nodig.has(c.id) || (c.taken || []).some(g => nodig.has(g.id))));
   const invoer = JSON.stringify({ agent, aandacht: open, taken: relevant.length ? relevant : (inhoud.taken || []) }).slice(0, 60000);
-  if (naam === "openai") return autoOpenAi({ sleutel, agent, apisleutel, model, reserve: params.get("model") ? [] : (a.reserve || []), invoer, ids, open, wachtend, vanMij, url: a.url });
+  const meter = {};   // limieten en tokens die we onderweg zien (zie meldGebruik)
+  if (naam === "openai") {
+    const r = await autoOpenAi({ sleutel, agent, apisleutel, model, reserve: params.get("model") ? [] : (a.reserve || []), invoer, ids, open, wachtend, vanMij, url: a.url, meter });
+    await meldGebruik(sleutel, agent, naam, r.json?.model || model, meter); return r;
+  }
   let gebruikt = model;
   const vraag = async (extra, mdl = gebruikt) => {
     const ac = new AbortController(), klok = setTimeout(() => ac.abort(), 55000);
     try {
-      return await fetch(a.url, { method: "POST", signal: ac.signal, headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apisleutel}`, "User-Agent": "Tijdkompas-auto" },
+      const res = await fetch(a.url, { method: "POST", signal: ac.signal, headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apisleutel}`, "User-Agent": "Tijdkompas-auto" },
         body: JSON.stringify({ model: mdl, temperature: 0.4, max_tokens: 4000, ...extra,
           messages: [{ role: "system", content: AUTO_REGELS(agent) }, { role: "user", content: invoer }] }) });
+      meetKoppen(res, meter); return res;
     } catch (e) { return { ok: false, status: ac.signal.aborted ? "tijdslimiet (55 s)" : String(e?.message || e), text: async () => "" }; }
     finally { clearTimeout(klok); }
   };
@@ -208,10 +301,12 @@ async function autoAi(sleutel, f, params, env) {
     const uitleg = r.status === 429 ? "het gratis tegoed van de AI is (even) op; later gaat het vanzelf verder"
       : r.status === 400 || r.status === 401 || r.status === 403 ? `de AI weigerde (${r.status}); klopt je API-sleutel?` : `de AI gaf fout ${r.status}`;
     if (!wachtend.some(w => w.taak === "algemeen" && vanMij(w.door))) await meldingOpslaan(sleutel, { taak: "algemeen", door: agent, wacht: { soort: r.status === 429 ? "limiet" : "anders", tekst: `Automatisch antwoorden lukte niet: ${uitleg}`, waar: naam } });
+    if (naam === "openrouter") await openrouterTegoed(apisleutel, meter);
+    await meldGebruik(sleutel, agent, naam, gebruikt, meter);
     return { status: 502, json: { fout: `AI-aanroep mislukt (${r.status})`, uitleg, detail } };
   }
   let tekst = "";
-  try { tekst = (await r.json())?.choices?.[0]?.message?.content || ""; } catch {}
+  try { const j = await r.json(); meetTokens(j, meter); tekst = j?.choices?.[0]?.message?.content || ""; } catch {}
   let uit = null;
   try { uit = JSON.parse(String(tekst).replace(/^\s*```(?:json)?/i, "").replace(/```\s*$/, "")); } catch {}
   const lijst = Array.isArray(uit?.meldingen) ? uit.meldingen.slice(0, 10) : [];
@@ -227,6 +322,8 @@ async function autoAi(sleutel, f, params, env) {
   if (!lijst.length) {   // de AI gaf geen bruikbaar antwoord: zeg het, anders lijkt het alsof hij niet reageert
     await meldingOpslaan(sleutel, { taak: open[0].taak, door: agent, bericht: "Ik kon hier geen goed antwoord op geven (het antwoord van de AI was onleesbaar). Probeer het nog eens of geef de taak aan een andere agent." });
   }
+  if (naam === "openrouter") await openrouterTegoed(apisleutel, meter);
+  await meldGebruik(sleutel, agent, naam, gebruikt, meter);
   return { status: 200, json: { ok: true, ai: naam, model: gebruikt, meldingen: resultaat } };
 }
 
@@ -244,12 +341,12 @@ const MELDING_TOOL = { type: "function", name: "melding", description: "Meld iet
     vraag: { type: "string", description: "één duidelijke vraag aan de eigenaar" },
     bericht: { type: "string", description: "mededeling aan de eigenaar (geen vraag)" },
     nieuw: { type: "array", items: { type: "object", additionalProperties: false, required: ["titel"], properties: { titel: { type: "string" }, omschrijving: { type: "string" }, geschat_minuten: { type: "number" } } }, description: "nieuwe taken in dit project (alleen als het project aan jou gegeven is)" } } } };
-async function autoOpenAi({ sleutel, agent, apisleutel, model, reserve, invoer, ids, open, wachtend, vanMij, url }) {
+async function autoOpenAi({ sleutel, agent, apisleutel, model, reserve, invoer, ids, open, wachtend, vanMij, url, meter = {} }) {
   const regels = AUTO_REGELS(agent).replace(/Antwoord UITSLUITEND met JSON[\s\S]*$/, "Voer elke actie uit met de functie 'melding' (één aanroep per taak of per stap). Je mag meerdere keren melden. Stop als alles in 'aandacht' is afgehandeld; geef dan een korte samenvatting als tekst.");
   let gebruikt = model, vorige = null, invoerNu = [{ role: "user", content: invoer }], acties = [], fout = null;
   const roep = async (body) => {
     const ac = new AbortController(), klok = setTimeout(() => ac.abort(), 50000);
-    try { return await fetch(url, { method: "POST", signal: ac.signal, headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apisleutel}`, "User-Agent": "Tijdkompas-auto" }, body: JSON.stringify(body) }); }
+    try { const res = await fetch(url, { method: "POST", signal: ac.signal, headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apisleutel}`, "User-Agent": "Tijdkompas-auto" }, body: JSON.stringify(body) }); meetKoppen(res, meter); return res; }
     catch (e) { return { ok: false, status: ac.signal.aborted ? "tijdslimiet (50 s)" : "onbereikbaar", text: async () => "" }; }
     finally { clearTimeout(klok); }
   };
@@ -266,6 +363,7 @@ async function autoOpenAi({ sleutel, agent, apisleutel, model, reserve, invoer, 
       fout = { status: r.status, uitleg, detail }; await meldFout(r.status === 429 ? "limiet" : "anders", uitleg); break;
     }
     let j = null; try { j = await r.json(); } catch {}
+    meetTokens(j, meter);
     if (!j || !Array.isArray(j.output)) { fout = { uitleg: "onleesbaar antwoord van OpenAI" }; await meldFout("anders", fout.uitleg); break; }
     vorige = j.id;
     const aanroepen = j.output.filter(o => o.type === "function_call");
@@ -291,7 +389,7 @@ async function autoOpenAi({ sleutel, agent, apisleutel, model, reserve, invoer, 
     invoerNu = uit;
   }
   if (!fout && !acties.some(a => !a.fout)) await meldingOpslaan(sleutel, { taak: open[0].taak, door: agent, bericht: "Ik kon hier geen actie voor bepalen. Kun je de taak iets concreter maken, of hem aan een andere agent geven?" });
-  if (fout) return { status: 502, json: { fout: "AI-aanroep mislukt", ...fout } };
+  if (fout) return { status: 502, json: { fout: "AI-aanroep mislukt", model: gebruikt, ...fout } };
   return { status: 200, json: { ok: true, ai: "openai", model: gebruikt, meldingen: acties } };
 }
 

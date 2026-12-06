@@ -92,6 +92,10 @@ const vijand = {
   afspraakVerzoeken: [{ id: "v1", voor: "uidB", soort: "maak", k: "google:x|cal", titel: P, plaats: P, start: new Date().toISOString(), eind: new Date(Date.now() + 36e5).toISOString(), extra: [{ titel: P, start: P, eind: P }] },
     { id: "v2", voor: P, soort: "maak", k: "x" }, { id: "v3", voor: "uidB", soort: P, k: "google:a|b" }],
   afspraakGedaan: { v9: { ok: true, t: P, fout: P }, [P]: { ok: 1 } },
+  // AI-agent met vijandige gebruik-stand (v152)
+  aiToegang: [{ id: "y".repeat(40), aid: "aKwaad", naam: "Claude " + P, toegang: [P] }],
+  aiGebruik: { aKwaad: { dienst: P, five_hour: { pct: P, reset: P }, seven_day: { pct: 55, reset: P }, aanvragen: { over: P, limiet: 5 }, tokens: { over: 3, limiet: P, reset: P },
+    tegoed: { gebruikt: P, limiet: 2, vandaag: P, gratis: P }, dag: { datum: P, in: P }, t: P, tegoedT: P, model: P, door: P, [P]: P }, [P]: { dienst: "claude", five_hour: { pct: 3 } } },
   boodschappen: {
     items: [{ id: "b1", tekst: "melk " + P, aantal: P, soort: P, keten: P, notitie: P, door: P, gemaakt: P },
             { id: "b2", tekst: "halfvolle melk", aantal: 2, keten: "testmarkt" }, { id: "b3", tekst: P, klaar: true, klaarOp: P },
@@ -153,10 +157,11 @@ if (D.overzichten[0]?.kleur !== "#8a978e") fout("onveilige kleur niet vervangen"
 if (D.taken.find(t => t.id === "t1")?.links?.some(l => /^javascript/i.test(l.url))) fout("javascript:-link niet weggehaald");
 
 function allesTekenen(ronde) {
-  for (const v of ["vandaag", "matrix", "projecten", "taken", "agenda", "boodschappen", "inzicht", "koers", "instellingen"]) {
+  for (const v of ["vandaag", "matrix", "projecten", "taken", "agenda", "boodschappen", "inzicht", "koers", "ai", "instellingen"]) {
     globalThis.location.hash = "#" + v;
     try { bewaar(); } catch (e) { fout(`${ronde}/${v}: ${e.message}`); }
     controleer(`${ronde}/${v}`);
+    if (v === "ai" && !main.querySelector(".aigebruik .aistand")) fout(`${ronde}/ai: blok 'Gebruik en limieten' niet getekend`);
   }
   for (const t of ["lijsten", "locaties", "koppelingen", "overig"]) {
     localStorage.setItem("tk_instTab", JSON.stringify(t));
@@ -233,6 +238,10 @@ const W = D.locaties.find(l => l.id === "winkel1");
 if (!W || W.ketens.includes(P) || W.soorten.includes(P) || W.sluit === P || typeof W.omweg !== "number") fout("winkel-locatie niet ontsmet");
 if (D.afspraakVerzoeken.length !== 1 || D.afspraakVerzoeken[0].extra.length || Object.keys(D.afspraakGedaan).length !== 1) fout("afspraakverzoeken niet ontsmet");
 if (B.favorieten.some(f => f.id.includes('"') || f.bron)) fout("favorieten niet ontsmet");
+{ const G = D.aiGebruik || {};
+  if (Object.keys(G).some(k => k.includes('"'))) fout("aiGebruik: onveilige agent-id niet weggefilterd");
+  if (JSON.stringify(G).includes("xss")) fout("aiGebruik: vijandige tekst niet weggefilterd: " + JSON.stringify(G).slice(0, 200));
+  if (G.aKwaad?.seven_day?.pct !== 55 || G.aKwaad?.dienst !== "anders") fout("aiGebruik: geldige waarden weggefilterd of dienst niet 'anders'"); }
 if (B.ketens.includes(P) || Object.values(B.geleerd).includes(P) || Object.keys(B.voorkeur).includes(P)) fout("boodschappen: onveilige instellingen niet weggefilterd");
 globalThis.location.hash = "#boodschappen"; bewaar();          // de pagina vraagt de prijzen op
 const { laadPrijzen } = await import(ROOT + "/js/prijzen.js");
@@ -256,6 +265,8 @@ D.taken[0].links = [{ url: "javascript:alert(1)", label: P }];
 for (const i of D.boodschappen.items) Object.assign(i, { tekst: "melk " + P, notitie: P, soort: P, keten: P });
 for (const l of D.locaties.filter(l => l.soort === "winkel")) Object.assign(l, { naam: P, icoon: P, sluit: P });
 for (const f of D.boodschappen.favorieten) Object.assign(f, { tekst: "halfvolle melk " + P, bron: { k: P } });
+D.aiGebruik = { aKwaad: { dienst: P, five_hour: { pct: P, reset: P }, seven_day: { pct: P, reset: P }, aanvragen: { over: P, limiet: P, reset: P }, tokens: { over: P, limiet: P },
+  tegoed: { gebruikt: P, limiet: P, vandaag: P, gratis: P }, dag: { datum: P, in: P, uit: P, aanvragen: P }, t: P, tegoedT: P, model: P, door: P } };
 D.boodschappen.voorkeur = { bouwmarkt: P }; D.boodschappen.historie = { y: { tekst: P, n: 9, laatst: P } };
 const echtBewaar = bewaar;
 allesTekenen("zonder filter");

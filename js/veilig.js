@@ -99,6 +99,26 @@ export function veiligeAi(a) {
     ...(typeof a.sinds === "string" && !isNaN(Date.parse(a.sinds)) ? { sinds: tekst(a.sinds, 40) } : {}) };   // sinds = wanneer hij aan de agent gegeven is
 }
 
+// Gebruik en limieten per agent (aiGebruik[aid]): uit gebruik-meldingen van de agent of het doorgeefluik. Alleen getallen,
+// tijden en een paar vaste woorden blijven over; de rest valt weg.
+const DIENSTEN = ["claude", "openai", "grok", "openrouter", "gemini", "anders"];
+const isoOk = (x) => typeof x === "string" && x.length <= 40 && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(x) && !isNaN(Date.parse(x)) ? new Date(Date.parse(x)).toISOString() : "";
+const getalOk = (x, max = 1e12) => { const n = typeof x === "string" && x.trim() !== "" ? Number(x) : x; return typeof n === "number" && Number.isFinite(n) && n >= 0 ? Math.min(max, n) : null; };
+const getallen = (v, namen, max) => { const o = {}; for (const k of namen) { const n = getalOk(v?.[k], max); if (n != null) o[k] = n; } return o; };
+/** Eén gebruik-stand (uit een melding of uit de opslag) schoonmaken; null als er niets bruikbaars in staat */
+export function veiligGebruik(g) {
+  g = obj(g); const uit = { dienst: DIENSTEN.includes(g.dienst) ? g.dienst : "anders" };
+  for (const k of ["five_hour", "seven_day"]) { const v = obj(g[k]), pct = getalOk(v.pct, 100); if (pct != null) uit[k] = { pct, ...(isoOk(v.reset) ? { reset: isoOk(v.reset) } : {}) }; }
+  for (const k of ["aanvragen", "tokens"]) { const v = obj(g[k]), o = getallen(v, ["over", "limiet"]); if (isoOk(v.reset)) o.reset = isoOk(v.reset); if ("over" in o || "limiet" in o) uit[k] = o; }
+  const run = getallen(obj(g.run), ["in", "uit", "aanvragen"]); if (Object.keys(run).length) uit.run = run;
+  const t = obj(g.tegoed), teg = getallen(t, ["gebruikt", "limiet", "over", "vandaag"], 1e9); if (Object.keys(teg).length) uit.tegoed = { ...teg, ...(t.gratis != null ? { gratis: !!t.gratis } : {}) };
+  // dag = wat Tijdkompas zelf optelt (tokens en aanvragen vandaag); t / tegoedT = wanneer bijgewerkt
+  const dag = obj(g.dag); if (/^\d{4}-\d{2}-\d{2}$/.test(dag.datum || "")) uit.dag = { datum: dag.datum, ...getallen(dag, ["in", "uit", "aanvragen"]) };
+  for (const k of ["t", "tegoedT"]) if (isoOk(g[k])) uit[k] = isoOk(g[k]);
+  if (typeof g.model === "string" && /^[A-Za-z0-9._:\/-]{1,80}$/.test(g.model)) uit.model = g.model;
+  return Object.keys(uit).length > 1 ? uit : null;
+}
+
 /**
  * Maakt een volledig data-object veilig (in place). Lijsten, mappen, taken en koersafspraken met een onveilige id
  * vallen weg; kleuren, iconen en links worden vervangen door veilige waarden.
@@ -213,6 +233,7 @@ export function ontsmet(n) {
   n.rolKeuzes = Object.fromEntries(Object.entries(n.rolKeuzes && typeof n.rolKeuzes === "object" && !Array.isArray(n.rolKeuzes) ? n.rolKeuzes : {})
     .filter(([k, v]) => k.length <= 500 && v && ["werk", "prive"].includes(v.rol) && veiligId(v.lijst) && (k.split("|").at(-2) || "") >= grensV)
     .slice(-500).map(([k, v]) => [k, { rol: v.rol, lijst: v.lijst }]));
+  n.aiGebruik = Object.fromEntries(Object.entries(obj(n.aiGebruik)).filter(([k]) => veiligId(k)).slice(0, 20).map(([k, v]) => [k, veiligGebruik(v)]).filter(([, v]) => v));
   n.boodschappen = veiligeBoodschappen(n.boodschappen);
   n.afspraakVerzoeken = veiligeVerzoeken(n.afspraakVerzoeken);
   n.reistijden = Object.fromEntries(Object.entries(obj(n.reistijden)).filter(([k, v]) => k.length <= 700 && v && typeof v === "object" && Number(v.min) > 0).slice(-600)

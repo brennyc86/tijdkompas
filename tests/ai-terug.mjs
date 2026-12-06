@@ -215,5 +215,46 @@ if (T("tg1").status !== "open" || T("tg1").ai || T("tg1").voorAf) fout(`gewone t
 heropen(T("toud"));
 if (T("toud").ai.status !== "beoordelen" || aandacht("toud").length) fout(`oude taak heropend: ${T("toud").ai.status} ${JSON.stringify(aandacht("toud"))}`);
 
+// ---- v152: gebruik-meldingen (tegoed/limiet) — bewaren bij de agent, geen 'weer bezig', geen gesprek of logboek ----
+{
+  const { aiVerwerk } = await import(ROOT + "/js/app.js");
+  const SL = "x".repeat(40), P = `"'><xss-g data-xss="1">`;
+  let id = 0;
+  const mld = (velden, minGeleden = 0) => ({ id: "g" + (++id), taak: "algemeen", door: "Claude Code", tijd: { toDate: () => new Date(Date.now() - minGeleden * 60e3) }, ...velden });
+  const bron = (lijst) => { const gewist = []; return { gewist, lees: async (k) => k === SL ? lijst.splice(0) : [], wis: async (k, mid) => { gewist.push(mid); } }; };
+  const resetT = new Date(Date.now() + 2 * 36e5).toISOString(), weekT = new Date(Date.now() + 4 * 864e5).toISOString();
+  opslag.d.aiWacht = { [AID]: { soort: "toestemming", tekst: "mag ik?", waar: "Claude Code", t: new Date().toISOString(), naam: "Claude" } };
+  const logVoor = JSON.stringify(opslag.d.taken.map(t => [t.ai?.log?.length, t.ai?.chat?.length]));
+  const b1 = bron([mld({ gebruik: JSON.stringify({ dienst: "claude", five_hour: { pct: 42, reset: resetT }, seven_day: { pct: 61, reset: weekT } }) }, 2)]);
+  await aiVerwerk(b1);
+  const g = opslag.d.aiGebruik?.[AID];
+  if (!opslag.d.aiWacht?.[AID]) fout("gebruik-melding wiste de 'wacht op toestemming'");
+  if (g?.five_hour?.pct !== 42 || g?.seven_day?.pct !== 61 || g.dienst !== "claude") fout(`gebruik niet bewaard: ${JSON.stringify(g)}`);
+  if (g?.five_hour?.reset !== resetT) fout("resettijd 5 uur niet bewaard");
+  if (b1.gewist.length !== 1) fout("gebruik-melding niet opgeruimd");
+  if (JSON.stringify(opslag.d.taken.map(t => [t.ai?.log?.length, t.ai?.chat?.length])) !== logVoor) fout("gebruik-melding kwam in een logboek of gesprek");
+  // tokens per aanroep tellen op per dag; een nieuwere stand vervangt de oude, een vijandige stand wordt ontsmet
+  await aiVerwerk(bron([mld({ gebruik: JSON.stringify({ dienst: "claude", run: { in: 1000, uit: 200, aanvragen: 1 } }) }, 1),
+                       mld({ gebruik: JSON.stringify({ dienst: P, five_hour: { pct: 250, reset: P }, run: { in: 500, uit: "50", aanvragen: 1 }, model: P, tegoed: { gebruikt: P, limiet: -3 }, extra: P }) })]));
+  const g2 = opslag.d.aiGebruik?.[AID];
+  if (g2?.dag?.in !== 1500 || g2?.dag?.uit !== 250 || g2?.dag?.aanvragen !== 2) fout(`tokens niet per dag opgeteld: ${JSON.stringify(g2?.dag)}`);
+  if (g2?.five_hour?.pct !== 100 || g2.five_hour.reset) fout(`percentage/reset niet begrensd: ${JSON.stringify(g2?.five_hour)}`);
+  if (g2?.seven_day?.pct !== 61) fout("week-stand ging verloren door een melding zonder week");
+  if (g2?.dienst !== "anders" || g2.model || g2.tegoed || g2.extra || JSON.stringify(g2).includes("xss")) fout(`vijandige gebruik-melding niet ontsmet: ${JSON.stringify(g2)}`);
+  if (!opslag.d.aiWacht?.[AID]) fout("tweede gebruik-melding wiste de wacht");
+  // weergave op het AI-scherm
+  opslag.d.aiGebruik[AID] = { ...g, dag: g2.dag };
+  scherm("#ai");
+  const blok = main.querySelector(".aigebruik")?.textContent.replace(/\s+/g, " ") || "";
+  if (!/5 uur: 42 %/.test(blok) || !/week: 61 %/.test(blok)) fout(`AI-scherm toont de Claude-stand niet: ${blok.slice(0, 300)}`);
+  if (!/reset/.test(blok) || !/bijgewerkt/.test(blok)) fout("AI-scherm mist reset of 'bijgewerkt'");
+  if (!/Alleen bijgewerkt terwijl Claude Code draait/.test(blok)) fout("AI-scherm mist de beperking voor Claude");
+  if (main.querySelectorAll(".aigebruik .aimeter").length < 2) fout("geen balkjes bij de Claude-stand");
+  if (/💬/.test(main.querySelector(".aiaandacht")?.textContent || "")) fout("gebruik-melding gaf een 💬-bericht");
+  // een gewone melding (met tekst) betekent wél: weer bezig
+  await aiVerwerk(bron([mld({ tekst: "ik ga weer verder" })]));
+  if (opslag.d.aiWacht?.[AID]) fout("gewone melding wist de wacht niet meer (regressie)");
+}
+
 console.log(fouten.length ? "FOUT:\n- " + [...new Set(fouten)].join("\n- ") : "✓ ai-terug-test geslaagd");
 process.exit(fouten.length ? 1 : 0);
