@@ -116,6 +116,15 @@ const THEMASOORT = { gewoon: ["", "Kleuren", ""], contrast: ["◐", "Hoog contra
 /** Lijsten van een gelinkt account (privé ↔ werk) blijven zichtbaar maar vallen minder op; die van jou vallen op. */
 /** Eerst wat van het account is waarmee je bent ingelogd, daarna wat van je gekoppelde account(s) komt */
 const vanGekoppeld = (x) => inFocus(x?.overzicht) || ookInVan(x).some(inFocus) ? 0 : 1;
+/** Alfabetisch op titel (nl): hoofdletters/accenten tellen niet, "Taak 2" vóór "Taak 10", emoji en leestekens vooraan genegeerd */
+const ALFA = new Intl.Collator("nl", { sensitivity: "base", numeric: true });
+const alfaSleutel = (x) => { const t = String(x?.titel || "").trim(); return t.replace(/^[^\p{L}\p{N}]+/u, "") || t; };
+const alfa = (a, b) => ALFA.compare(alfaSleutel(a), alfaSleutel(b)) || ALFA.compare(String(a?.titel || ""), String(b?.titel || ""));
+/** Projecten op volgorde voor een lijst: eerst je eigen account, dan alfabetisch; deelprojecten direct onder hun (langlopende) project, ook alfabetisch */
+function projectVolgorde(a, b) {
+  const oa = ouderVan(a) || a, ob = ouderVan(b) || b;
+  return vanGekoppeld(a) - vanGekoppeld(b) || alfa(oa, ob) || String(oa.id).localeCompare(String(ob.id)) || !!ouderVan(a) - !!ouderVan(b) || alfa(a, b);
+}
 /** Ingepland blok uit een lijst van je gekoppelde account? Niet als het item ook in een lijst van jou staat (ookIn): dan telt het als eigen */
 const blokGekoppeld = (b) => { const it = b?.item ? taak(b.item) || project(b.item) : null; return it ? !!vanGekoppeld(it) : !inFocus(b?.overzicht); };
 function inFocus(ovId) {
@@ -1417,8 +1426,8 @@ function activeerSlepen() {
 function projecten() {
   const toonKlaar = voorkeur.lees("toonKlaarProj", false);
   const lijst = d().projecten.filter(p => zichtbaar(p) && (toonKlaar || p.status !== "klaar") && !ouderVan(p))
-    // geen groepen: één overzicht, gesorteerd — eerst je eigen account, dan gekoppelde; daarbinnen eerst langlopend, dan kortlopend
-    .sort((a, b) => (a.status === "klaar") - (b.status === "klaar") || vanGekoppeld(a) - vanGekoppeld(b) || isLang(b) - isLang(a) || prioriteit(b) - prioriteit(a));
+    // geen groepen: één overzicht, gesorteerd — eerst je eigen account, dan gekoppelde; daarbinnen alfabetisch (afgeronde onderaan)
+    .sort((a, b) => (a.status === "klaar") - (b.status === "klaar") || vanGekoppeld(a) - vanGekoppeld(b) || alfa(a, b));
   const lang = lijst.filter(isLang);
   return `<div class="titelbalk"><h1>Projecten</h1><span class="sub">${lijst.length} ${lijst.length === 1 ? "project" : "projecten"}</span>
     <div class="rechts"><label class="schakel"><input type="checkbox" data-actie="toonKlaarProj" ${toonKlaar ? "checked" : ""}> afgerond tonen</label>
@@ -1444,7 +1453,9 @@ function kortKaart(p) {
 }
 function langKaart(p) {
   const v = projectVoortgang(p), ov = overzicht(p.overzicht);
-  const deel = deelprojecten(p.id), open = deel.filter(x => x.status !== "klaar").sort((a, b) => (doelDatum(a) || "9999").localeCompare(doelDatum(b) || "9999") || prioriteit(b) - prioriteit(a));
+  const deel = deelprojecten(p.id), open = deel.filter(x => x.status !== "klaar").sort(alfa);
+  // 'nu' = het tussendoel dat als eerste aan de beurt is (vroegste deadline, dan prioriteit); de lijst zelf staat alfabetisch
+  const nu = [...open].sort((a, b) => (doelDatum(a) || "9999").localeCompare(doelDatum(b) || "9999") || prioriteit(b) - prioriteit(a))[0];
   const gehaald = deel.filter(x => x.status === "klaar").sort((a, b) => (b.klaarOp || "").localeCompare(a.klaarOp || ""));
   const los = takenVan(p.id).filter(t => t.status !== "klaar");
   const wacht = aiActiesIn(p);
@@ -1452,9 +1463,9 @@ function langKaart(p) {
       <div class="imeta"><span class="tag">♾️ doorlopend</span>${aiActie(p) ? aiTag(p) : ""}${aiWachtTag(wacht)}<span>${ov ? esc(ov.icoon) + " " + esc(ov.naam) : ""}</span>${andereLeden(ov).length ? `<span title="Gedeelde lijst">👥 ${andereLeden(ov).length + 1}</span>` : ""}</div>
       <h2>${projectIcoon(p) ? `<span class="picoon">${esc(projectIcoon(p))}</span> ` : ""}${esc(p.titel)}</h2>
       <div class="pdoel">${p.doel ? `🧭 ${esc(p.doel)}` : `<span class="hint">🧭 Stip op de horizon nog niet geformuleerd</span>`}</div>
-      ${open.length ? `<div class="tussendoelen">${open.map((x, i) => { const w = projectVoortgang(x), dl = doelDatum(x);
-        return `<div class="tussendoel${i ? "" : " nu"}" data-id="${x.id}" data-type="project">
-          <div class="tdkop"><span>🏁</span><b>${esc(x.titel)}</b>${i ? "" : `<span class="tag">nu</span>`}${dl ? `<small>${fmtDatum(dl)}</small>` : ""}</div>
+      ${open.length ? `<div class="tussendoelen">${open.map(x => { const w = projectVoortgang(x), dl = doelDatum(x), isNu = x === nu;
+        return `<div class="tussendoel${isNu ? " nu" : ""}" data-id="${x.id}" data-type="project">
+          <div class="tdkop"><span>🏁</span><b>${esc(x.titel)}</b>${isNu ? `<span class="tag">nu</span>` : ""}${dl ? `<small>${fmtDatum(dl)}</small>` : ""}</div>
           ${x.doel ? `<div class="hint">${esc(x.doel)}</div>` : ""}
           ${w.totaal ? `<div class="balk"><i style="width:${w.pct}%"></i></div><small class="hint">${w.klaar}/${w.totaal} taken</small>` : `<small class="hint">nog geen taken</small>`}</div>`; }).join("")}</div>`
         : `<div class="hint">Nog geen tussendoel. Wat is een mooi, haalbaar eerste resultaat?</div>`}
@@ -1548,20 +1559,21 @@ function takenInhoud() {
   let lijst = d().taken.filter(zichtbaar).filter(t => doorWie(t))
     .filter(t => f.status === "alles" || (f.status === "open" ? t.status !== "klaar" : t.status === "klaar"))
     .filter(t => !f.zoek || (t.titel + " " + t.notitie).toLowerCase().includes(f.zoek.toLowerCase()))
-    .sort((a, b) => vanGekoppeld(a) - vanGekoppeld(b) || (f.status === "klaar" ? String(b.klaarOp || "").localeCompare(String(a.klaarOp || "")) : prioriteit(b) - prioriteit(a)));   // eerst je eigen account, dan gekoppelde; afgerond: nieuwste eerst
+    .sort((a, b) => vanGekoppeld(a) - vanGekoppeld(b) || (f.status === "klaar" ? String(b.klaarOp || "").localeCompare(String(a.klaarOp || "")) : prioriteit(b) - prioriteit(a) || alfa(a, b)));   // eerst je eigen account, dan gekoppelde; afgerond: nieuwste eerst
   let inhoud = "";
   if (f.groep === "project") {
+    if (f.status !== "klaar") lijst.sort((a, b) => vanGekoppeld(a) - vanGekoppeld(b) || alfa(a, b));   // taken binnen een groep alfabetisch; afgerond: blijft nieuwste eerst
     const losse = lijst.filter(t => !t.project);
-    const volg = (p) => { const o = ouderVan(p); return o ? d().projecten.indexOf(o) + 0.5 + d().projecten.indexOf(p) / 1e6 : d().projecten.indexOf(p); };
     // ook open (deel)projecten zonder taken, zodat je er met ＋ Taak meteen de eerste in zet (niet bij zoeken of alleen afgerond)
     const leegOok = !f.zoek && f.status !== "klaar";
-    const proj = d().projecten.filter(p => lijst.some(t => t.project === p.id) || (leegOok && p.status !== "klaar" && zichtbaar(p))).sort((a, b) => vanGekoppeld(a) - vanGekoppeld(b) || volg(a) - volg(b));
+    const proj = d().projecten.filter(p => lijst.some(t => t.project === p.id) || (leegOok && p.status !== "klaar" && zichtbaar(p))).sort(projectVolgorde);   // eigen account eerst, dan alfabetisch; deelprojecten onder hun project
     const groep = (p) => `<div class="groep${ouderVan(p) ? " deelgroep" : ""}"><div class="groepkop" data-id="${p.id}" data-type="project"><span class="picoon" style="color:${ovKleur(p.overzicht)}">${pIcoon(p)}</span><h2>${ouderVan(p) ? `<small class="hint">${esc(ouderVan(p).titel)} › </small>` : ""}${esc(p.titel)}${isLang(p) ? ` <small class="hint">♾️</small>` : ""}</h2><span class="tel">${lijst.filter(t => t.project === p.id).length}</span>${p.status === "klaar" ? "" : `<button type="button" class="knop klein gtoevoeg" data-taakin="${p.id}" title="Nieuwe taak in „${esc(p.titel)}”">＋ Taak</button>${isLang(p) ? `<button type="button" class="knop klein gtoevoeg" data-deelin="${p.id}" title="Nieuw deelproject (tussendoel) in „${esc(p.titel)}”">＋ Deelproject</button>` : ""}`}</div>
       <div class="lijst">${lijst.filter(t => t.project === p.id).map(t => itemRij(t, { toonProject: false })).join("") || (deelprojecten(p.id).length ? "" : `<div class="hint">Nog geen ${f.status === "open" ? "open " : ""}taken</div>`)}</div></div>`;
     const losGroep = (l) => l.length ? `<div class="groep"><div class="groepkop"><span>○</span><h2>Losse taken</h2><span class="tel">${l.length}</span></div><div class="lijst">${l.map(t => itemRij(t)).join("")}</div></div>` : "";
     const deel = (g) => proj.filter(p => vanGekoppeld(p) === g).map(groep).join("") + losGroep(losse.filter(t => vanGekoppeld(t) === g));
     inhoud = deel(0) + gekoppeldKop([...proj, ...losse].filter(x => vanGekoppeld(x)), deel(1)) + deel(1);
   } else if (f.groep === "kwadrant") {
+    if (f.status !== "klaar") lijst.sort((a, b) => vanGekoppeld(a) - vanGekoppeld(b) || alfa(a, b));   // binnen een kwadrant alfabetisch
     inhoud = Object.keys(KWADRANTEN).map(q => { const l = lijst.filter(t => kwadrant(t) === q); return l.length ? `<div class="groep"><div class="groepkop"><h2 style="color:${qKleur(q)}">${KWADRANTEN[q].naam}</h2><span class="tel">${KWADRANTEN[q].sub} · ${l.length}</span></div><div class="lijst">${l.map(t => itemRij(t)).join("")}</div></div>` : ""; }).join("");
   } else if (f.groep === "planning") {
     const st = new Map(lijst.map(t => [t.id, t.status === "klaar" ? "klaar" : planStatus(t).soort]));
@@ -1569,10 +1581,11 @@ function takenInhoud() {
     const groepen = [["niet", "○ Nog niet ingepland", "Klik op „Nog niet ingepland” voor voorstellen, of laat ⚡ Automatisch inplannen alles verdelen."],
                      ["deels", "◐ Deels ingepland", "Een deel staat in je agenda; de rest nog niet."],
                      ["ja", "📅 Ingepland", "Op volgorde van wanneer."], ["klaar", "✓ Afgerond", ""]];
-    inhoud = groepen.map(([k, kop, uitleg]) => { const l = lijst.filter(t => st.get(t.id) === k); if (k === "ja") l.sort((a, b) => vanGekoppeld(a) - vanGekoppeld(b) || van(a).localeCompare(van(b)));
+    inhoud = groepen.map(([k, kop, uitleg]) => { const l = lijst.filter(t => st.get(t.id) === k); if (k === "ja") l.sort((a, b) => vanGekoppeld(a) - vanGekoppeld(b) || van(a).localeCompare(van(b)) || alfa(a, b));
+      else if (k !== "klaar") l.sort((a, b) => vanGekoppeld(a) - vanGekoppeld(b) || alfa(a, b));
       return l.length ? `<div class="groep plgroep-${k}"><div class="groepkop"><h2>${kop}</h2><span class="tel">${l.length}</span></div>${uitleg ? `<p class="hint" style="margin:-4px 0 8px">${uitleg}</p>` : ""}<div class="lijst">${l.map(t => itemRij(t)).join("")}</div></div>` : ""; }).join("");
   } else if (f.groep === "datum") {
-    if (f.status !== "klaar") lijst.sort((a, b) => vanGekoppeld(a) - vanGekoppeld(b) || (doelDatum(a) || "9999").localeCompare(doelDatum(b) || "9999"));   // afgerond: blijft nieuwste eerst
+    if (f.status !== "klaar") lijst.sort((a, b) => vanGekoppeld(a) - vanGekoppeld(b) || (doelDatum(a) || "9999").localeCompare(doelDatum(b) || "9999") || alfa(a, b));   // afgerond: blijft nieuwste eerst
     inhoud = `<div class="lijst">${lijst.map(t => itemRij(t)).join("")}</div>`;
   } else inhoud = `<div class="lijst">${lijst.map(t => itemRij(t)).join("")}</div>`;
 
@@ -3093,13 +3106,14 @@ let inplannenNa = false;
 function projectOpties(gekozen) {
   const mag = (p) => p.status !== "klaar" || p.id === gekozen;
   const opt = (p, diep) => `<option value="${p.id}" ${p.id === gekozen ? "selected" : ""}>${diep ? "\u2003🏁 " : pIcoon(p) + " "}${esc(p.titel)}</option>`;
-  return d().projecten.filter(p => mag(p) && !ouderVan(p)).map(p => opt(p, false) + (isLang(p) ? deelprojecten(p.id).filter(mag).map(x => opt(x, true)).join("") : "")).join("");
+  return d().projecten.filter(p => mag(p) && !ouderVan(p)).sort((a, b) => vanGekoppeld(a) - vanGekoppeld(b) || alfa(a, b))
+    .map(p => opt(p, false) + (isLang(p) ? deelprojecten(p.id).filter(mag).sort(alfa).map(x => opt(x, true)).join("") : "")).join("");
 }
 // Kort- of langlopend, en wat het doel is; bij een langlopend project de tussendoelen (deelprojecten)
 function looptijdBlok(c, item) {
   const lang = c.looptijd === "lang";
-  const ouders = d().projecten.filter(p => isLang(p) && p.id !== item?.id && (p.status !== "klaar" || p.id === c.ouder));
-  const deel = item ? deelprojecten(item.id).sort((a, b) => (a.status === "klaar") - (b.status === "klaar") || (doelDatum(a) || "9999").localeCompare(doelDatum(b) || "9999")) : [];
+  const ouders = d().projecten.filter(p => isLang(p) && p.id !== item?.id && (p.status !== "klaar" || p.id === c.ouder)).sort((a, b) => vanGekoppeld(a) - vanGekoppeld(b) || alfa(a, b));
+  const deel = item ? deelprojecten(item.id).sort((a, b) => (a.status === "klaar") - (b.status === "klaar") || alfa(a, b)) : [];
   return `<div class="looptijd">
     <div class="chips looptijdkeuze">
       <button type="button" data-looptijd="kort" aria-pressed="${!lang}" title="Met een duidelijk eind: iets wat je oplevert">🏁 Kortlopend</button>
