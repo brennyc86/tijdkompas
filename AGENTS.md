@@ -25,7 +25,7 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
 | `worker/agenda-doorgeef.js` | Cloudflare Worker ("doorgeefluik"); wordt **door de eigenaar** handmatig uitgerold |
 | `firestore.rules` | beveiligingsregels; worden **door de eigenaar** uitgerold |
 | `tests/veiligheid.mjs` | veiligheidstest (draait ook in GitHub Actions) |
-| `tests/ai-terug.mjs` | test terugsturen/antwoorden/goedkeuren van AI-taken en de 'aandacht' (seintje) op de AI-link (ook in Actions) |
+| `tests/ai-terug.mjs` | test terugsturen/antwoorden/goedkeuren van AI-taken en de 'aandacht' (seintje) op de AI-link, het versleuteld vastleggen van het seintje, en dat alleen je eigen Tijdkompas een agent aanstuurt (gedeelde lijsten, `ai.door`, berichten van een medelid) (ook in Actions) |
 | `tests/worker-gebruik.mjs` | test van het doorgeefluik zonder uitrollen (Firestore en AI nagebootst): het veld `gebruik` in meldingen (ontsmetten, niet bij `wachtend`, telt niet voor de daglimiet) en het meten van limieten/tokens/tegoed in de automatische routes (ook in Actions) |
 | `tests/worker-sein.mjs` | test van het doorgeefluik zonder uitrollen: het seintje van een agent staat bij de AI-link alleen versleuteld (`/sein/versleutel` alleen met geldig ID-token, blob alleen voor die ene AI-link, nooit een API-sleutel of webhook-adres in antwoorden of meldingen) (ook in Actions) |
 | `tests/netwerk.mjs` | test dat een netwerkstoring (offline, net wakker: "Failed to fetch") geen foutmelding geeft maar als `NetwerkFout` terugkomt (ook in Actions) |

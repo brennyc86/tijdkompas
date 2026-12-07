@@ -140,9 +140,23 @@ service cloud.firestore {
       allow delete: if ingelogd() && welkom(resource.data.eigenaar);
 
       function lidVan(pad) { return ingelogd() && request.auth.uid in pad.data.leden; }
+      // Toewijzing aan een AI-agent (ai.aan/agent/door): wie hem maakt of verandert, zet als 'door' zichzelf of niemand (''):
+      // niemand kan een toewijzing op jouw naam zetten. Uitzetten mag altijd; een ongewijzigde toewijzing (status, logboek,
+      // gesprek bijwerken) ook. 'door' leeg mag, zodat een oudere app-versie (die 'door' nog niet kent) een AI-taak nog kan
+      // verplaatsen of bijwerken zonder dat hij geweigerd wordt; zo'n toewijzing telt in een gedeelde lijst niet mee (js/cloud.js aiLijstMag).
+      function aiToewijzingOk() {
+        let naRuw = request.resource.data.get('ai', {});
+        let voorRuw = resource == null ? {} : resource.data.get('ai', {});
+        let na = naRuw is map ? naRuw : {};
+        let voor = voorRuw is map ? voorRuw : {};
+        return (na.get('aan', false) == voor.get('aan', false) && na.get('agent', '') == voor.get('agent', '') && na.get('door', '') == voor.get('door', ''))
+            || na.get('aan', false) == false
+            || na.get('door', '') == request.auth.uid
+            || na.get('door', '') == '';
+      }
       match /items/{item} {
         allow read:            if lidVan(get(/databases/$(db)/documents/lijsten/$(lijst)));
-        allow create, update:  if veiligeId(item) && lidVan(getAfter(/databases/$(db)/documents/lijsten/$(lijst)));
+        allow create, update:  if veiligeId(item) && lidVan(getAfter(/databases/$(db)/documents/lijsten/$(lijst))) && aiToewijzingOk();
         allow delete:          if lidVan(get(/databases/$(db)/documents/lijsten/$(lijst)));
       }
       // Koersafspraken voor iedereen in deze lijst

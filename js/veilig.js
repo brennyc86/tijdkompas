@@ -94,8 +94,10 @@ export function veiligeAi(a) {
   const log = (Array.isArray(a.log) ? a.log : []).filter(x => x && typeof x.tekst === "string").slice(-30)
     .map(x => ({ id: veiligId(x.id) ? x.id : "", t: tekst(x.t, 40), door: tekst(x.door, 60), tekst: tekst(x.tekst, 4000) }));
   const chat = (Array.isArray(a.chat) ? a.chat : []).filter(x => x && typeof x.tekst === "string" && x.tekst.trim()).slice(-100)
-    .map(x => ({ id: veiligId(x.id) ? x.id : "", t: tekst(x.t, 40), van: x.van === "ai" ? "ai" : "ik", naam: tekst(x.naam, 100), tekst: tekst(x.tekst, 4000), vraag: !!x.vraag }));
-  return { chat, aan: !!a.aan, agent: veiligId(a.agent) ? a.agent : "", status: ["open", "bezig", "beoordelen"].includes(a.status) ? a.status : "open", deeltaken: deel, log, opmerking: tekst(a.opmerking, 2000),
+    .map(x => ({ id: veiligId(x.id) ? x.id : "", t: tekst(x.t, 40), van: x.van === "ai" ? "ai" : "ik", naam: tekst(x.naam, 100), tekst: tekst(x.tekst, 4000), vraag: !!x.vraag,
+                 ...(x.van !== "ai" && veiligId(x.uid) ? { uid: x.uid } : {}) }));   // uid = wie het bericht schreef (T2)
+  // door = wie de toewijzing deed (T2)
+  return { chat, aan: !!a.aan, agent: veiligId(a.agent) ? a.agent : "", ...(veiligId(a.door) ? { door: a.door } : {}), status: ["open", "bezig", "beoordelen"].includes(a.status) ? a.status : "open", deeltaken: deel, log, opmerking: tekst(a.opmerking, 2000),
     ...(typeof a.sinds === "string" && !isNaN(Date.parse(a.sinds)) ? { sinds: tekst(a.sinds, 40) } : {}) };   // sinds = wanneer hij aan de agent gegeven is
 }
 
@@ -236,6 +238,8 @@ export function ontsmet(n) {
   n.rolKeuzes = Object.fromEntries(Object.entries(n.rolKeuzes && typeof n.rolKeuzes === "object" && !Array.isArray(n.rolKeuzes) ? n.rolKeuzes : {})
     .filter(([k, v]) => k.length <= 500 && v && ["werk", "prive"].includes(v.rol) && veiligId(v.lijst) && (k.split("|").at(-2) || "") >= grensV)
     .slice(-500).map(([k, v]) => [k, { rol: v.rol, lijst: v.lijst }]));
+  // gedeelde lijsten waar AI-agenten toch taken uit mogen krijgen (T2): alleen { <lijst-id>: true }
+  n.aiGedeeldOk = Object.fromEntries(Object.entries(obj(n.aiGedeeldOk)).filter(([k, v]) => veiligId(k) && v === true).slice(0, 500).map(([k]) => [k, true]));
   n.aiGebruik = Object.fromEntries(Object.entries(obj(n.aiGebruik)).filter(([k]) => veiligId(k)).slice(0, 20).map(([k, v]) => [k, veiligGebruik(v)]).filter(([, v]) => v));
   n.boodschappen = veiligeBoodschappen(n.boodschappen);
   n.afspraakVerzoeken = veiligeVerzoeken(n.afspraakVerzoeken);

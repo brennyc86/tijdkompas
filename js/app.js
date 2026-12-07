@@ -16,7 +16,7 @@ import { veiligeUrl, veiligeFoto, veiligGebruik } from "./veilig.js";
 import { initAdresZoeker } from "./adres.js";
 import { VERVOER, vervoer, bron as routeBron, routeStand, mapsSleutel, routesAan, opRoute, wisRoutes, isFysiek, routeUitleg, reistijdenLijst, reistijdWeg, reistijdZelf, isKamer, reistijd as routeReistijd } from "./route.js";
 import { familieSchrijfAgendas, verzoekenVoorMij, verzoekGedaan, idToken } from "./cloud.js";
-import { appStaat, laadFouten, allesEchtGeladen, alleAgenten, aiSein, seinVastleggen, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink,
+import { appStaat, laadFouten, allesEchtGeladen, alleAgenten, aiSein, seinVastleggen, aiLijstMag, aiGedeeldAan, lijstAlleenFamilie, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink,
          koppel as koppelStaat, vraagKoppelcode, gebruikKoppelcode, beantwoordKoppel, stopKoppelcode, stuurBevestiging, controleerBevestiging } from "./cloud.js";
 familieHaak.agenda = familieAgenda;
 familieHaak.instVan = (o) => (ingelogd() && gelinkteInfo(o)?.inst) || null;
@@ -1065,6 +1065,9 @@ function naarBerichtvak(root) {
   try { vak.focus({ preventScroll: true }); } catch { vak.focus(); }
 }
 /** Stuurt een bericht van jou deze taak terug? Ja als de agent hem ter beoordeling zette (klaar meldde) en hij nog niet is goedgekeurd */
+/** Wie dit schrijft of toewijst (T2): je eigen inlog. Zonder inlog niets (dan telt het als oud bericht in je eigen lijst). */
+const ikUid = () => sessie.ik ? { uid: sessie.ik } : {};
+const ikDoor = () => sessie.ik ? { door: sessie.ik } : {};
 const aiTerugBijBericht = (x) => !!x && x.status !== "klaar" && isAi(x) && aiStatus(x) === "beoordelen";
 /** Tekst op de verstuurknop: maakt duidelijk dat versturen de taak terugstuurt */
 const aiStuurKnop = (x, gewoon, kort = false) => aiTerugBijBericht(x) ? (kort ? "↩ Terugsturen" : "↩ Terugsturen met dit bericht") : gewoon;
@@ -1076,7 +1079,7 @@ function aiBericht(x, tekst) {
   if (!x || !tekst) return "";
   if (!aiTerugBijBericht(x)) return aiStuur(x, tekst) ? "bericht" : "";
   const t = new Date().toISOString();
-  x.ai = { ...x.ai, chat: [...(x.ai?.chat || []), { id: "c" + Date.now().toString(36), t, van: "ik", tekst }].slice(-100) };
+  x.ai = { ...x.ai, chat: [...(x.ai?.chat || []), { id: "c" + Date.now().toString(36), t, van: "ik", ...ikUid(), tekst }].slice(-100) };
   aiLog(x, "Teruggestuurd: " + tekst);
   x.ai = { ...x.ai, status: "open", opmerking: tekst.slice(0, 2000) };
   bewaar(); return "terug";
@@ -1127,11 +1130,11 @@ function aiNieuw(t, m) {
     const log = [{ id: "n" + uid(), t: new Date().toISOString(), door: t.naam, tekst: "Aangemaakt door " + t.naam }];
     if (x.soort === "deelproject" && isLang(p)) {
       nieuwProject({ titel, omschrijving: String(x.omschrijving || "").slice(0, 4000), looptijd: "kort", ouder: p.id, overzicht: p.overzicht, urgent: false, belangrijk: true,
-        ai: { aan: true, agent: t.aid, status: "open", deeltaken: [], log, chat: [] } });
+        ai: { aan: true, agent: t.aid, ...ikDoor(), status: "open", deeltaken: [], log, chat: [] } });
       gemaakt.push("deelproject „" + titel + "”");
     } else {
       nieuweTaak({ titel, omschrijving: String(x.omschrijving || "").slice(0, 4000), project: p.id, overzicht: p.overzicht, urgent: !!p.urgent, belangrijk: p.belangrijk ?? true,
-        schatting: Math.max(0, Math.min(10000, +x.geschat_minuten || 0)), ...(p.ai?.aan ? { ai: { aan: false, status: "open", deeltaken: [], log, chat: [] } } : { ai: { aan: true, agent: t.aid, status: "open", deeltaken: [], log, chat: [] } }) });
+        schatting: Math.max(0, Math.min(10000, +x.geschat_minuten || 0)), ...(p.ai?.aan ? { ai: { aan: false, status: "open", deeltaken: [], log, chat: [] } } : { ai: { aan: true, agent: t.aid, ...ikDoor(), status: "open", deeltaken: [], log, chat: [] } }) });
       gemaakt.push("„" + titel + "”");
     }
   }
@@ -1208,7 +1211,7 @@ export async function aiVerwerk(bron = null) {
         let verwerkt = alleenGebruik || typeof m.wacht === "string" || m.taak === "algemeen" || !!(x && (x.ai?.log || []).some(l => l.id === m.id)) || (x && x.status === "klaar" && !naAf);
         if (!alleenGebruik && x && isAi(x) && aiMag(t, x.id) && (x.status !== "klaar" || naAf) && !(x.ai?.log || []).some(l => l.id === m.id)) {
           verwerkt = true;
-          const ai = { aan: !!x.ai?.aan, agent: x.ai?.agent || "", status: aiStatus(x), deeltaken: x.ai?.deeltaken || [], log: x.ai?.log || [], opmerking: x.ai?.opmerking || "" };
+          const ai = { aan: !!x.ai?.aan, agent: x.ai?.agent || "", ...(x.ai?.door ? { door: x.ai.door } : {}), status: aiStatus(x), deeltaken: x.ai?.deeltaken || [], log: x.ai?.log || [], opmerking: x.ai?.opmerking || "" };
           if (naAf) { m.status = null; delete m.deeltaken; }
           if (m.status && AISTATUS[m.status]) ai.status = m.status;
           else if (ai.status === "open" && (typeof m.deeltaken === "string" || (m.tekst && !m.vraag) || (m.bericht && !m.vraag))) ai.status = "bezig";   // meldt voortgang → opgepakt (ook als de AI vergat 'bezig' te zetten)
@@ -1323,7 +1326,7 @@ function aiGesprek(c) {
   const tijd = (t) => t ? new Date(t).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
   return `<div class="aigesprek${terug ? " terug" : ""}"><div class="veld" style="font-size:13px;color:var(--meta)">💬 Gesprek met ${esc(naam)} <small class="hint">— vragen en antwoorden over de opdracht hierboven; er is geen haast</small></div>
     <div class="aichat" data-aichatlijst>${chat.map(m => `<div class="aibericht ${m.van === "ai" ? "vanai" : "vanmij"}${m.vraag ? " vraag" : ""}">
-        <div class="aiwie">${m.van === "ai" ? "🤖 " + esc(m.naam || naam) + (m.vraag ? " · ❓ vraag" : "") : "Jij"} <small>${esc(tijd(m.t))}</small></div><div class="aitekst">${esc(m.tekst)}</div></div>`).join("")
+        <div class="aiwie">${m.van === "ai" ? "🤖 " + esc(m.naam || naam) + (m.vraag ? " · ❓ vraag" : "") : m.uid && !isIk(m.uid) ? "👤 " + esc(overzicht(c.overzicht)?.ledenInfo?.[m.uid]?.naam || "Medelid") + " <small class=\"hint\">(geen opdracht voor de agent)</small>" : "Jij"} <small>${esc(tijd(m.t))}</small></div><div class="aitekst">${esc(m.tekst)}</div></div>`).join("")
       || `<div class="hint">Nog geen berichten. Heeft ${esc(naam)} een vraag, dan verschijnt die hier; jij kunt ook zelf iets toelichten.</div>`}</div>
     ${terug ? `<div class="hint aiterughint">👀 ${esc(naam)} meldde dit klaar. Klopt er iets niet of moet er meer gebeuren? Schrijf het hier: versturen stuurt de taak terug naar ${esc(naam)}, met jouw bericht erbij. Is het goed, gebruik dan ✓ Goedkeuren bovenaan.</div>` : ""}
     <div class="aiinvoer"><textarea data-aichattekst rows="${terug ? 4 : 2}" placeholder="${terug ? "Wat moet " + esc(naam) + " nog doen of anders doen?" : aiVraagOpen(c) ? "Je antwoord aan " + esc(naam) + "…" : "Bericht of extra toelichting voor " + esc(naam) + "…"}"></textarea>
@@ -1335,13 +1338,13 @@ function aiSamen(item, ai) {
   const nu = actueel(item)?.ai;                     // de echte taak: de agent kan intussen iets gemeld hebben
   if (!nu) return ai;
   const ander = ai.agent !== nu.agent;
-  return { ...nu, aan: ai.aan, agent: ai.agent, ...(ander ? { status: "open", deeltaken: [], sinds: ai.sinds || new Date().toISOString() } : {}) };
+  return { ...nu, aan: ai.aan, agent: ai.agent, ...(ai.door ? { door: ai.door } : {}), ...(ander ? { status: "open", deeltaken: [], sinds: ai.sinds || new Date().toISOString() } : {}) };
 }
 /** Bericht van jou in het gesprek bij een AI-taak */
 function aiStuur(x, tekst) {
   tekst = String(tekst || "").trim().slice(0, 4000);
   if (!x || !tekst) return false;
-  x.ai = { status: "open", deeltaken: [], log: [], opmerking: "", ...(x.ai || {}), chat: [...(x.ai?.chat || []), { id: "c" + Date.now().toString(36), t: new Date().toISOString(), van: "ik", tekst }].slice(-100) };
+  x.ai = { status: "open", deeltaken: [], log: [], opmerking: "", ...(x.ai || {}), chat: [...(x.ai?.chat || []), { id: "c" + Date.now().toString(36), t: new Date().toISOString(), van: "ik", ...ikUid(), tekst }].slice(-100) };
   bewaar(); return true;
 }
 function aiVoortgang(c) {
@@ -2251,6 +2254,7 @@ function instRij(r) {
       <label class="veld" title="${esc(d().instellingen.agendaDoel === "vast" ? "Staat nu niet aan: alles gaat naar één vaste agenda (Instellingen → Agenda's & accounts)" : d().instellingen.agendaDoel === "taak" ? "Voor taken die niet in een gekoppelde takenlijst staan; taken uit Google Taken of To Do gaan naar de agenda van dat account" : "Hier komen de ingeplande blokken van deze lijst")}">Agenda van deze lijst<select data-veld="doelAgenda">${doelAgendaOpties(o.doelAgenda, { lijst: true })}</select></label>
       ${takenVerbindingen().length ? `<label class="veld">Taken synchroniseren met<select data-tlijstvan="${o.id}">${takenlijstOpties(takenlijstVan(o.id))}</select></label>` : ""}
       ${opslagKeuze(o)}
+      ${aiGedeeldKeuze(o)}
       ${ander ? `<span class="hint" style="align-self:center">Verdeling: ${VERDELING[o.verdeling || "samen"][0]} (ingesteld door ${esc(eigenaarNaam(o))})</span>`
         : `<div class="segment" role="group" aria-label="Verdeling">${Object.entries(VERDELING).map(([k, [n, uitleg]]) =>
         `<button type="button" data-actie="verdeling" data-w="${k}" aria-pressed="${(o.verdeling || "samen") === k}" title="${esc(uitleg)}">${n}</button>`).join("")}</div>`}
@@ -2268,6 +2272,12 @@ function instRij(r) {
   </div>`;
   }
 
+/** Gedeelde lijst met mensen buiten je eigen Tijdkompas: mogen je AI-agenten hier taken uit krijgen? (T2, standaard uit) */
+function aiGedeeldKeuze(o) {
+  if (!ingelogd() || o.opslag || lijstAlleenFamilie(o) || !alleAgenten().length) return "";
+  return `<div style="grid-column:1/-1;flex-basis:100%"><label class="schakel"><input type="checkbox" data-aigedeeld="${esc(o.id)}" ${aiGedeeldAan(o.id) ? "checked" : ""}> 🤖 AI-agenten mogen taken uit deze lijst krijgen</label>
+    <div class="hint">Andere leden kunnen taken in deze lijst wijzigen. Staat dit uit, dan krijgen je agenten hier niets uit; staat het aan, dan alleen wat jij (of je gelinkte account) aan een agent gaf.</div></div>`;
+}
 // Lijst van een gelinkt account: alles zien, alleen je eigen indeling (map) kiezen. Taken kun je gewoon bewerken.
 const KORT = ["zo", "ma", "di", "wo", "do", "vr", "za"];
 function alleenLezenRij(o, gl, inspring) {
@@ -2278,7 +2288,7 @@ function alleenLezenRij(o, gl, inspring) {
   return `<div class="ovrij gelinkt" data-ov="${o.id}" ${inspring}>
     <span style="text-align:center;font-size:20px">${esc(o.icoon)}</span><span class="kleurstip" style="background:${esc(o.kleur)}"></span>
     <b>${esc(o.naam)}</b><span class="tag" title="Deze lijst hoort bij je gelinkte account">🔗 ${esc(gl.email)}</span>
-    <div class="lijstopties"><label class="veld">In map (jouw eigen indeling)${mapKeuze(o.map, new Set(), `data-veld="map"`)}</label></div>
+    <div class="lijstopties"><label class="veld">In map (jouw eigen indeling)${mapKeuze(o.map, new Set(), `data-veld="map"`)}</label>${aiGedeeldKeuze(o)}</div>
     <div class="tijden">
       <div class="hint">🔒 Deze lijst hoort bij <b>${esc(gl.email)}</b>. Taken toevoegen, wijzigen en afvinken kan gewoon; de instellingen pas je aan als je met dat account inlogt.</div>
       <div class="alleenlezen">
@@ -3399,7 +3409,13 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
     if (q) { lees(); Object.assign(c, { urgent: KWADRANTEN[q].urgent, belangrijk: KWADRANTEN[q].belangrijk }); teken(); return; }
     if (b.dataset.aiagent !== undefined) {
       lees(); const aid = b.dataset.aiagent;
-      c.ai = { status: "open", deeltaken: [], log: [], opmerking: "", ...(c.ai || {}), aan: !!aid, agent: aid, ...(aid && c.ai?.agent !== aid ? { sinds: new Date().toISOString() } : {}) };
+      // gedeelde lijst met mensen buiten je eigen Tijdkompas: alleen als je dat voor die lijst hebt toegestaan (T2)
+      const lijstId = $("#editForm")?.overzicht?.value || c.overzicht;
+      if (aid && ingelogd() && !aiLijstMag({ overzicht: lijstId, ai: { door: sessie.ik } })) {
+        toast(`„${overzicht(lijstId)?.naam || "Deze lijst"}” is gedeeld met mensen buiten je eigen accounts. Zet eerst bij die lijst „AI-agenten mogen taken uit deze lijst krijgen” aan (⚙️ bij de lijst, of Instellingen → Lijsten); anders krijgt de agent deze taak niet.`);
+        return;
+      }
+      c.ai = { status: "open", deeltaken: [], log: [], opmerking: "", ...(c.ai || {}), aan: !!aid, agent: aid, ...(aid ? ikDoor() : {}), ...(aid && c.ai?.agent !== aid ? { sinds: new Date().toISOString() } : {}) };
       if (aid && item?.ai?.agent && item.ai.agent !== aid) c.ai = { ...c.ai, status: "open", deeltaken: [] };   // andere agent: begint opnieuw
       teken(); return;
     }
@@ -5748,6 +5764,13 @@ function hoofdWijzig(e) {
     else if (e.target.dataset.feedopt) f[e.target.dataset.feedopt] = e.target.checked;
     else f.naam = e.target.value.trim().slice(0, 100) || "Tijdkompas";
     bewaar(); feedsBijwerken().then(render).catch(() => {}); return;
+  }
+  if (e.target.dataset?.aigedeeld) {
+    const id = e.target.dataset.aigedeeld, nu = { ...(d().aiGedeeldOk || {}) };
+    if (e.target.checked) nu[id] = true; else delete nu[id];
+    d().aiGedeeldOk = nu; bewaar();
+    toast(e.target.checked ? "Je AI-agenten mogen taken uit deze lijst krijgen (alleen wat jij ze geeft)" : "Je AI-agenten krijgen niets meer uit deze lijst");
+    return;
   }
   const ad = e.target.closest?.("[data-aitoegang]");
   if (ad && e.target.dataset.aiveld) {
