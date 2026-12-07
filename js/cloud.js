@@ -1260,20 +1260,20 @@ function schrijf(gewenst, oud, opruimen = false) {
   // Verwijderde lijsten en mappen pas ná de rest, en dan met alles erin (taken, gedeelde koers): Firestore haalt
   // sub-verzamelingen niet vanzelf weg, en de regels willen dat de lijst nog bestaat zolang je de inhoud weghaalt.
   // Bestanden van weggegooide taken ook weg, vóórdat een hele lijst verdwijnt (het doorgeefluik controleert dat je lid bent)
-  let verhuisd = { melding: "", paden: new Set() };
-  Promise.all(klaar).then(async () => { verhuisd = await verhuizingenAfronden(verhuis, geweigerd); })
+  let uitslag = { melding: "", paden: new Set() };
+  Promise.all(klaar).then(async () => { uitslag = await verhuizingenAfronden(verhuis, geweigerd); })
     .then(() => Promise.all(bestandenWeg.filter(([pad]) => !geweigerd.some(([[, p]]) => p === pad)).map(([, l, t, ids]) => bestandenOpruimen(l, t, ids).catch(() => {}))))
     .then(() => Promise.all(metInhoud.map(verwijderMetInhoud))).then(() => {
     // wat niet opgeslagen is, niet als "opgeslagen" onthouden: bij de volgende wijziging wordt het opnieuw geprobeerd
     for (const [[, pad]] of geweigerd) { bekend.delete(pad); basis.delete(pad); }
     // een geweigerde verplaatsing is al afgehandeld (taak terug in de oude lijst) en heeft een eigen, duidelijkere melding
-    geweigerd.splice(0, geweigerd.length, ...geweigerd.filter(([[, p]]) => !verhuisd.paden.has(p)));
-    if (verhuisd.melding && !geweigerd.length) { cloud.fout = verhuisd.melding; cloud.geweigerd = []; return; }
+    geweigerd.splice(0, geweigerd.length, ...geweigerd.filter(([[, p]]) => !uitslag.paden.has(p)));
+    if (uitslag.melding && !geweigerd.length) { cloud.fout = uitslag.melding; cloud.geweigerd = []; return; }
     if (geweigerd.length) {
       console.warn("Tijdkompas: niet opgeslagen", geweigerd.map(([[soort, pad, obj], e]) => ({ soort, pad, fout: e?.code || e?.message, obj })));
       const [[, pad], e] = geweigerd[0];
       const meer = geweigerd.length > 1 ? ` (en ${geweigerd.length - 1} ander${geweigerd.length > 2 ? "e" : ""})` : "";
-      cloud.fout = `${verhuisd.melding ? verhuisd.melding + " " : ""}Opslaan mislukt voor ${padNaam(pad)}${meer}: ${String(e?.message || e).replace(/\.$/, "")}. De rest is wel opgeslagen.`;
+      cloud.fout = `${uitslag.melding ? uitslag.melding + " " : ""}Opslaan mislukt voor ${padNaam(pad)}${meer}: ${String(e?.message || e).replace(/\.$/, "")}. De rest is wel opgeslagen.`;
       cloud.geweigerd = geweigerd.map(([[soort, pad], e]) => ({ soort, pad, naam: padNaam(pad), fout: e?.message || String(e) }));
       return;
     }

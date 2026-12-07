@@ -48,6 +48,9 @@ jobs:
       - name: Test doorgeefluik — bestanden (KV nagebootst, zonder uitrollen)
         working-directory: tests
         run: node worker-bestanden.mjs
+      - name: Test verplaatsen tussen lijsten (geweigerd nieuw document, oud apparaat)
+        working-directory: tests
+        run: node verplaatsen.mjs
   regels:
     # firestore.rules echt uitvoeren in de Firestore-emulator (Java) en controleren wie wat mag (tests/regels.mjs)
     runs-on: ubuntu-latest
