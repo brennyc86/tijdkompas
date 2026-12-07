@@ -224,8 +224,12 @@ service cloud.firestore {
       function aiSleutelOk() { return sleutel.matches('^[A-Za-z0-9_-]{32,64}$'); }
       function magAi(e) { return ingelogd() && e is string && (e == request.auth.uid || familieVan(request.auth.uid, e)); }
       function aiOk(x) {
-        return x.keys().hasOnly(['eigenaar', 'naam', 'json', 'hash', 'bijgewerkt', 'sein'])
-          && (!('sein' in x) || (x.sein is string && x.sein.size() <= 500 && x.sein.matches('^https://.+')))
+        // Het seintje-adres (kan een API-sleutel of geheim webhook-adres bevatten) staat hier alleen versleuteld door het
+        // doorgeefluik (seinBlob); een leesbaar veld 'sein' wordt geweigerd, want dit document is leesbaar met de AI-link.
+        // Lengte apart gecontroleerd: de regex-motor van Firestore (RE2) staat geen herhaling boven 1000 toe (dus geen {40,4000}).
+        return x.keys().hasOnly(['eigenaar', 'naam', 'json', 'hash', 'bijgewerkt', 'seinBlob'])
+          && (!('seinBlob' in x) || (x.seinBlob is string && x.seinBlob.size() >= 43 && x.seinBlob.size() <= 4003
+                                     && x.seinBlob.matches('^v1\\.[A-Za-z0-9+/=]+$')))
           && x.json is string && x.json.size() < 800000 && x.naam is string && x.naam.size() <= 100
           && x.hash is string && x.hash.size() <= 40 && x.bijgewerkt is string && x.bijgewerkt.size() <= 40;
       }

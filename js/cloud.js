@@ -883,6 +883,17 @@ export function familieAgenten() {
 export const alleAgenten = () => [...(opslag.d.aiToegang || []), ...(cloud.gebruiker ? familieAgenten() : [])];
 /** Gedeelde toestand van dit tabblad; verouderd = er staat een nieuwere versie live (dan niets meer naar de AI-link schrijven) */
 export const appStaat = { verouderd: false };
+/**
+ * Wat er in ai/{sleutel} komt (iedereen met de AI-link kan dat document lezen). Nooit het leesbare seintje-adres (t.sein):
+ * dat kan een API-sleutel of geheim webhook-adres bevatten. Alleen de versleutelde blob (seinBlob), die alleen het doorgeefluik opent.
+ * Geen merge: setDoc overschrijft het hele document, zodat een oud veld 'sein' (van vóór v153) verdwijnt.
+ */
+export function aiDocVoor(t, seinBlob, eigenaar = t.vanUid || sessie.ik) {
+  const { _k, ...inhoud } = aiInhoud(t), json = JSON.stringify({ ...inhoud, intern: _k });
+  const blob = SEINBLOB.test(String(seinBlob || "")) ? seinBlob : "";
+  const h = hash(json + "|" + blob);
+  return { _k, doc: { eigenaar, naam: String(t.naam || "AI").slice(0, 100), json, hash: h, bijgewerkt: "", ...(blob ? { seinBlob: blob } : {}) } };
+}
 export async function aiBijwerken() {
   if (!cloudGeladen()) return;
   // ook de agenten van je gekoppelde accounts: wat jij hun hier geeft, moet op hún link komen, ook als dat account nu niet open is
@@ -890,21 +901,86 @@ export async function aiBijwerken() {
     const ref = F.doc(db, "ai", t.id);
     // 'intern' = welke dingen op dit moment op de agent wachten; staat mee op de link, zodat élk venster/account/apparaat
     // kan zien of er iets níeuws bij kwam (en dan het seintje stuurt) — niet afhankelijk van wat dít venster onthield
-    const { _k, ...inhoud } = aiInhoud(t), json = JSON.stringify({ ...inhoud, intern: _k }), h = hash(json + "|" + (t.sein || ""));
+    const sb = await seinBlobVoor(t);
+    const { _k, doc } = aiDocVoor(t, sb.blob), { json, hash: h } = doc;
     try {
       if (aiStand.get(t.id)?.hash === h) continue;
       if (json.length > 790000) throw new Error("te veel AI-taken voor één link (kies minder lijsten)");
       const nu0 = await F.getDoc(ref).catch(() => null);
       // staat precies dit er al (een ander tabblad, apparaat of je gekoppelde account was je voor)? Niet nog eens schrijven, geen tweede seintje
-      if (nu0?.exists() && nu0.data().hash === h) { aiStand.set(t.id, { hash: h, bijgewerkt: nu0.data().bijgewerkt }); continue; }
+      if (nu0?.exists() && nu0.data().hash === h) { aiStand.set(t.id, { hash: h, bijgewerkt: nu0.data().bijgewerkt, ...(sb.fout ? { seinFout: sb.fout } : {}) }); continue; }
       let oud = null;
       if (nu0?.exists()) { try { oud = new Set(JSON.parse(nu0.data().json || "{}").intern || []); } catch { oud = new Set(); } }
-      const bijgewerkt = new Date().toISOString();
-      await F.setDoc(ref, { eigenaar: t.vanUid || sessie.ik, naam: String(t.naam || "AI").slice(0, 100), json, hash: h, bijgewerkt, ...(t.sein ? { sein: t.sein } : {}) });
-      aiStand.set(t.id, { hash: h, bijgewerkt });
+      doc.bijgewerkt = new Date().toISOString();
+      let seinFout = sb.fout, metSein = !!doc.seinBlob;
+      try { await F.setDoc(ref, doc); }
+      catch (e) {
+        // Oude Firebase-regels kennen 'seinBlob' nog niet: dan zonder seintje schrijven (nooit het leesbare adres), zodat de
+        // taken op de link wel bijgewerkt worden. Het seintje doet het weer zodra de nieuwe regels er zijn.
+        if (!metSein || !/permission|toestemming|insufficient/i.test(String(e?.code || e?.message || e))) throw e;
+        const { seinBlob, ...zonder } = doc;
+        await F.setDoc(ref, { ...zonder, hash: ("z" + h).slice(0, 40) });
+        seinFout = "het seintje staat nog niet bij de AI-link: plak de nieuwste Firebase-regels (firestore.rules)"; metSein = false;
+      }
+      aiStand.set(t.id, { hash: h, bijgewerkt: doc.bijgewerkt, ...(seinFout ? { seinFout } : {}) });
       // Seintje: alleen als er iets bij kwam waar de agent iets mee moet (nieuwe taak, jouw bericht, teruggestuurd)
-      if (t.sein && oud && _k.some(k => !oud.has(k))) aiSein(t.id).catch(() => {});
+      if (metSein && oud && _k.some(k => !oud.has(k))) aiSein(t.id).catch(() => {});
     } catch (e) { aiStand.set(t.id, { ...(aiStand.get(t.id) || {}), fout: foutTekst(e) }); }
+  }
+}
+
+// ---------- Seintje alleen versleuteld bij de AI-link (sinds v153) ----------
+// t.sein (leesbaar) blijft alleen in je eigen gebruikersdocument (jij en je gelinkte accounts). Bij de AI-link staat t.seinBlob:
+// door het doorgeefluik versleuteld met zijn geheime TK_SLEUTEL en gebonden aan die ene AI-link. t.seinH = vingerafdruk van
+// (AI-link + adres) waarvoor de blob gemaakt is; klopt die niet meer (adres gewijzigd, nieuwe link, of een oudere versie van
+// de app op een ander apparaat paste het adres aan), dan wordt opnieuw versleuteld.
+const SEINBLOB = /^v1\.[A-Za-z0-9+/=]{40,4000}$/;
+export const seinVingerafdruk = (t) => hash(String(t?.id || "") + "|" + String(t?.sein || ""));
+const seinCache = new Map();   // vingerafdruk → blob (ook voor agenten van gekoppelde accounts; alleen in dit venster)
+let seinPauze = { tot: 0, fout: "" };   // na een mislukte poging niet bij elke wijziging opnieuw het doorgeefluik vragen
+/** Laat het doorgeefluik een seintje-adres versleutelen voor deze AI-link → blob ("v1.…"). Gooit een duidelijke fout. */
+export async function seinVersleutel(aiId, sein) {
+  const token = await idToken();
+  if (!token) throw new Error("log eerst in op Tijdkompas");
+  let r;
+  try { r = await fetch(`${CONFIG.icsProxy}/sein/versleutel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken: token, ai: aiId, sein }) }); }
+  catch { throw new Error("het doorgeefluik is niet bereikbaar (geen internet, of het is nog niet bijgewerkt)"); }
+  const j = await r.json().catch(() => ({}));
+  if (r.ok && SEINBLOB.test(String(j.blob || ""))) return j.blob;
+  if (r.status === 404 || r.status === 405 || !j.fout) throw new Error("het doorgeefluik is nog niet bijgewerkt");
+  throw new Error(String(j.fout).slice(0, 200));
+}
+/** Seintje instellen (of wissen met ""): eerst versleutelen; lukt dat niet, dan verandert er niets en komt er een fout. */
+export async function seinVastleggen(t, sein) {
+  sein = String(sein || "").trim();
+  if (!sein) { t.sein = ""; delete t.seinBlob; delete t.seinH; return; }
+  let blob;
+  try { blob = await seinVersleutel(t.id, sein); }
+  catch (e) { throw new Error("Seintje kon niet veilig worden opgeslagen: " + (e.message || e)); }
+  t.sein = sein; t.seinBlob = blob; t.seinH = seinVingerafdruk(t);
+  seinCache.set(t.seinH, blob); seinPauze = { tot: 0, fout: "" };
+}
+/** Moet het seintje van deze agent (opnieuw) versleuteld worden? Ja als er een adres is maar geen blob die bij precies deze
+ *  link en dit adres hoort (oude agent van vóór v153, ander adres, nieuwe link, of een oudere app-versie wijzigde het adres). */
+export const seinBlobNodig = (t) => !!t?.sein && !(SEINBLOB.test(String(t.seinBlob || "")) && t.seinH === seinVingerafdruk(t));
+/** De blob voor de AI-link van deze agent → { blob, fout? }. Migratie: oude agenten met alleen t.sein worden één keer versleuteld. */
+async function seinBlobVoor(t) {
+  if (!t?.sein) return { blob: "" };
+  const v = seinVingerafdruk(t);
+  if (!seinBlobNodig(t)) return { blob: t.seinBlob };
+  if (seinCache.has(v)) return { blob: seinCache.get(v) };
+  if (!cloudGeladen()) return { blob: "", fout: "nog niet alles geladen" };
+  if (Date.now() < seinPauze.tot) return { blob: "", fout: seinPauze.fout };
+  try {
+    const blob = await seinVersleutel(t.id, t.sein);
+    seinCache.set(v, blob);
+    // eigen agent: de blob bewaren in je eigen document (eenmalige migratie); van een gekoppeld account alleen in dit venster
+    const eigen = (opslag.d.aiToegang || []).find(x => x.id === t.id && x.sein === t.sein);
+    if (eigen && !t.vanUid) { eigen.seinBlob = blob; eigen.seinH = v; bewaar(); }
+    return { blob };
+  } catch (e) {
+    seinPauze = { tot: Date.now() + 5 * 60e3, fout: "Seintje kon niet veilig worden opgeslagen: " + (e.message || e) };
+    return { blob: "", fout: seinPauze.fout };
   }
 }
 /** Het doorgeefluik roept de webhook van de agent aan (de app zelf mag niet naar willekeurige adressen) */

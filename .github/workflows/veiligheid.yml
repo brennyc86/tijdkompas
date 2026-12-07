@@ -30,3 +30,6 @@ jobs:
       - name: Test doorgeefluik — gebruik en limieten (zonder uitrollen)
         working-directory: tests
         run: node worker-gebruik.mjs
+      - name: Test doorgeefluik — seintje alleen versleuteld (zonder uitrollen)
+        working-directory: tests
+        run: node worker-sein.mjs

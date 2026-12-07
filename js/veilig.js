@@ -218,6 +218,9 @@ export function ontsmet(n) {
   // AI-toegang: lange willekeurige sleutel per AI, alleen bestaande lijsten
   n.aiToegang = (Array.isArray(n.aiToegang) ? n.aiToegang : []).filter(f => f && typeof f.id === "string" && /^[A-Za-z0-9_-]{32,64}$/.test(f.id)).slice(0, 10)
     .map(f => ({ id: f.id, aid: veiligId(f.aid) ? f.aid : "a" + f.id.slice(0, 10).replace(/[^A-Za-z0-9]/g, "x"), naam: tekst(f.naam, 100) || "AI", sein: /^https:\/\/[^\s<>"']{3,490}$/.test(String(f.sein || "")) ? String(f.sein) : "", aangemaakt: tekst(f.aangemaakt, 40),
+      // seintje versleuteld door het doorgeefluik (alleen dat gaat naar de AI-link) + vingerafdruk van link en adres
+      ...(/^v1\.[A-Za-z0-9+/=]{40,4000}$/.test(String(f.seinBlob || "")) ? { seinBlob: String(f.seinBlob) } : {}),
+      ...(/^[0-9a-z]{1,8}:\d{1,7}$/.test(String(f.seinH || "")) ? { seinH: String(f.seinH) } : {}),
       ...(Number.isFinite(+f.reactie) && +f.reactie > 0 ? { reactie: Math.max(2, Math.min(1440, Math.round(+f.reactie))) } : {}),
       toegang: (Array.isArray(f.toegang) ? f.toegang : []).map(x => tekst(x, 60)).filter(Boolean).slice(0, 20) }));
   // afspraken die niet altijd meetellen: per naam + agenda alleen op werkdagen, of losse keren verborgen

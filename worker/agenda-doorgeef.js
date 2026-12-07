@@ -205,7 +205,18 @@ async function meldGebruik(sleutel, agent, naam, model, meter) {
 // Grenzen: alleen als er iets in 'aandacht' staat, niet nog eens als er al een antwoord wacht, en max. AUTO_MAX per dag.
 const AUTO_MAX = 30;
 // Iedereen gebruikt zijn eigen API-sleutel: die plak je bij de agent in Tijdkompas en staat in het seintje-adres
-// (…/auto?ai=gemini&sleutel=…). Het doorgeefluik leest hem alleen intern en stuurt hem nergens anders heen dan naar de AI.
+// (…/auto?ai=gemini&sleutel=…). Dat adres staat bij de AI-link alleen versleuteld (seinBlob, zie /sein/versleutel);
+// het doorgeefluik opent het alleen intern en stuurt de sleutel nergens anders heen dan naar de AI.
+// Nooit een API-sleutel of geheim adres in een antwoord, foutmelding of melding: bekende sleutelvormen (OpenAI sk-…,
+// OpenRouter sk-or-…, Gemini AIza…, xAI xai-…, Bearer …, ?sleutel=…) en de echte sleutel/het echte adres worden weggepoetst.
+function zonderGeheim(tekst, ...geheim) {
+  let t = String(tekst ?? "");
+  for (const g of geheim) if (g && String(g).length >= 8) t = t.split(String(g)).join("…");
+  return t.replace(/sk-or-[A-Za-z0-9_-]{6,}/g, "sk-or-…").replace(/sk-[A-Za-z0-9_-]{6,}/g, "sk-…")
+    .replace(/AIza[A-Za-z0-9_-]{10,}/g, "AIza…").replace(/xai-[A-Za-z0-9_-]{6,}/g, "xai-…")
+    .replace(/Bearer\s+[A-Za-z0-9._~+\/=-]{8,}/gi, "Bearer …")
+    .replace(/([?&](?:sleutel|key|api_key|apikey|token)=)[^&\s"'<>]+/gi, "$1…");
+}
 const AANBIEDERS = {
   // "gemini-flash-latest" wijst altijd naar het nieuwste Flash-model (oudere vaste versies worden voor nieuwe sleutels afgebouwd);
   // lukt die niet, dan de reserves hieronder
@@ -285,7 +296,7 @@ async function autoAi(sleutel, f, params, env) {
         body: JSON.stringify({ model: mdl, temperature: 0.4, max_tokens: 4000, ...extra,
           messages: [{ role: "system", content: AUTO_REGELS(agent) }, { role: "user", content: invoer }] }) });
       meetKoppen(res, meter); return res;
-    } catch (e) { return { ok: false, status: ac.signal.aborted ? "tijdslimiet (55 s)" : String(e?.message || e), text: async () => "" }; }
+    } catch (e) { return { ok: false, status: ac.signal.aborted ? "tijdslimiet (55 s)" : zonderGeheim(e?.message || e, apisleutel).slice(0, 200), text: async () => "" }; }
     finally { clearTimeout(klok); }
   };
   let r = await vraag({ response_format: { type: "json_object" }, ...(naam === "gemini" ? { reasoning_effort: "none" } : {}) });
@@ -297,7 +308,7 @@ async function autoAi(sleutel, f, params, env) {
     if (r.status === 400) r = await vraag({}, res);
   }
   if (!r.ok) {
-    const detail = (await r.text().catch(() => "")).slice(0, 300);
+    const detail = zonderGeheim(await r.text().catch(() => ""), apisleutel).slice(0, 300);   // nooit een sleutel in een foutmelding
     const uitleg = r.status === 429 ? "het gratis tegoed van de AI is (even) op; later gaat het vanzelf verder"
       : r.status === 400 || r.status === 401 || r.status === 403 ? `de AI weigerde (${r.status}); klopt je API-sleutel?` : `de AI gaf fout ${r.status}`;
     if (!wachtend.some(w => w.taak === "algemeen" && vanMij(w.door))) await meldingOpslaan(sleutel, { taak: "algemeen", door: agent, wacht: { soort: r.status === 429 ? "limiet" : "anders", tekst: `Automatisch antwoorden lukte niet: ${uitleg}`, waar: naam } });
@@ -358,7 +369,7 @@ async function autoOpenAi({ sleutel, agent, apisleutel, model, reserve, invoer, 
     let r = await roep(body);
     for (const res of ronde === 0 ? reserve : []) { if (r.ok || ![400, 404].includes(r.status)) break; gebruikt = res; r = await roep({ ...body, model: res }); }
     if (!r.ok) {
-      const detail = (await r.text().catch(() => "")).replace(/sk-[A-Za-z0-9_-]{6,}/g, "sk-…").slice(0, 300);   // nooit een sleutel in een foutmelding
+      const detail = zonderGeheim(await r.text().catch(() => ""), apisleutel).slice(0, 300);   // nooit een sleutel in een foutmelding
       const uitleg = r.status === 401 ? "de OpenAI-sleutel klopt niet" : r.status === 429 ? "geen tegoed meer of te veel aanvragen bij OpenAI" : r.status === 400 || r.status === 404 ? `OpenAI weigerde de aanvraag (${r.status})` : typeof r.status === "string" ? `OpenAI ${r.status}` : `OpenAI is (even) niet bereikbaar (${r.status})`;
       fout = { status: r.status, uitleg, detail }; await meldFout(r.status === 429 ? "limiet" : "anders", uitleg); break;
     }
@@ -395,15 +406,31 @@ async function autoOpenAi({ sleutel, agent, apisleutel, model, reserve, invoer, 
 
 // Seintje: de webhook die de eigenaar bij de agent heeft ingesteld (alleen https) krijgt te horen dat er iets is.
 // Werkt met o.a. Slack/Teams ("text"), Discord ("content"), ntfy, n8n, Make en Zapier. De geheime link gaat niet mee.
+// Het adres staat versleuteld bij de AI-link (seinBlob, zie /sein/versleutel): alleen dit doorgeefluik kan het openen,
+// en alleen voor de AI-link waarvoor het versleuteld is.
+async function seinAdres(sleutel, f, env) {
+  const blob = waarde(f.seinBlob);
+  if (blob) {
+    if (!env?.TK_SLEUTEL) return { status: 503, fout: "Het doorgeefluik mist TK_SLEUTEL en kan het seintje niet openen" };
+    let x; try { x = await ontsleutel(blob, env, "sein"); } catch { return { status: 400, fout: "Het seintje kan niet (meer) worden gelezen; stel het opnieuw in bij de agent" }; }
+    if (!x || x.ai !== sleutel) return { status: 403, fout: "seintje hoort bij een andere AI-link" };
+    return { url: String(x.sein || "") };
+  }
+  // OVERGANG: weghalen na migratie (zie T1). Oude AI-links met een leesbaar 'sein'-veld; de app schrijft dat niet meer
+  // en de nieuwe firestore.rules weigeren het.
+  return { url: waarde(f.sein) || "" };
+}
 async function stuurSein(req, sleutel, f, env, ctx) {
   if (req.method !== "POST") return aiJson({ fout: "Alleen POST" }, 405);
-  const url = waarde(f.sein) || "";
+  const adres = await seinAdres(sleutel, f, env);
+  if (adres.fout) return aiJson({ fout: adres.fout }, adres.status);
+  const url = adres.url;
   if (!/^https:\/\/[^\s]+$/.test(url)) return aiJson({ fout: "Geen seintje (webhook) ingesteld voor deze agent" }, 400);
   // Seintje naar de automatische AI van dit doorgeefluik zelf: hier afhandelen (een Worker kan zichzelf niet via internet aanroepen)
   try {
     const u = new URL(url);
     if (u.host === new URL(req.url).host && u.pathname.replace(/\/$/, "") === `/ai/${sleutel}/auto`) {
-      const klus = autoAi(sleutel, f, u.searchParams, env).catch(e => ({ status: 502, json: { fout: String(e?.message || e) } }));
+      const klus = autoAi(sleutel, f, u.searchParams, env).catch(e => ({ status: 502, json: { fout: zonderGeheim(e?.message || e, u.searchParams.get("sleutel"), url).slice(0, 200) } }));
       if (ctx?.waitUntil) ctx.waitUntil(klus);   // loopt door als de app de verbinding sluit…
       const r = await klus;                       // …maar normaal wachten we gewoon op het antwoord
       return aiJson({ ok: r.status < 400, auto: true, ...r.json }, r.status < 400 ? 200 : r.status);
@@ -416,7 +443,7 @@ async function stuurSein(req, sleutel, f, env, ctx) {
                          : `🤖 ${agent}: er is iets bijgewerkt in Tijdkompas.`;
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "User-Agent": "Tijdkompas-sein" },
     body: JSON.stringify({ text: tekst, content: tekst, message: tekst, agent, aandacht: a, tijd: new Date().toISOString() }) }).catch(e => ({ ok: false, status: String(e?.message || e) }));
-  return r.ok ? aiJson({ ok: true }) : aiJson({ fout: `Webhook gaf ${r.status}` }, 502);
+  return r.ok ? aiJson({ ok: true }) : aiJson({ fout: zonderGeheim(`Webhook gaf ${r.status}`, url).slice(0, 200) }, 502);
 }
 
 // ---------- Blijvende Google-koppeling ----------
@@ -449,20 +476,23 @@ async function fbGebruiker(idToken, env) {
   if (!await crypto.subtle.verify("RSASSA-PKCS1-v1_5", sleutel, b64uNaarBytes(s), tekstNaarBytes(h + "." + p))) throw new Error("Inlog niet geldig");
   return { uid: pl.sub };
 }
-async function aesSleutel(env) {
-  const h = await crypto.subtle.digest("SHA-256", tekstNaarBytes("tijdkompas-google|" + env.TK_SLEUTEL));
+// doel: "google" (blijvende Google-koppeling) of "sein" (seintje-adres van een agent). Elk doel heeft een eigen afgeleide
+// sleutel, zodat een blob van het ene doel nooit bij het andere te openen is.
+async function aesSleutel(env, doel = "google") {
+  if (!["google", "sein"].includes(doel)) throw new Error("onbekend doel");
+  const h = await crypto.subtle.digest("SHA-256", tekstNaarBytes(`tijdkompas-${doel}|` + env.TK_SLEUTEL));
   return crypto.subtle.importKey("raw", h, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
-async function versleutel(obj, env) {
+async function versleutel(obj, env, doel = "google") {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await aesSleutel(env), tekstNaarBytes(JSON.stringify(obj))));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await aesSleutel(env, doel), tekstNaarBytes(JSON.stringify(obj))));
   const uit = new Uint8Array(12 + ct.length); uit.set(iv); uit.set(ct, 12);
   return "v1." + bytesNaarB64(uit);
 }
-async function ontsleutel(blob, env) {
+async function ontsleutel(blob, env, doel = "google") {
   if (!/^v1\.[A-Za-z0-9+/=]{40,4000}$/.test(String(blob || ""))) throw new Error("Ongeldige koppeling");
   const b = Uint8Array.from(atob(blob.slice(3)), c => c.charCodeAt(0));
-  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.slice(0, 12) }, await aesSleutel(env), b.slice(12));
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.slice(0, 12) }, await aesSleutel(env, doel), b.slice(12));
   return JSON.parse(new TextDecoder().decode(pt));
 }
 async function googleTokenVraag(velden) {
@@ -499,10 +529,27 @@ async function geefGoogle(req, pad, env, cors) {
   return json({ fout: "Onbekend" }, 404);
 }
 
+// ---------- Seintje versleutelen: POST /sein/versleutel ----------
+// Het seintje-adres van een agent kan een API-sleutel (…/auto?ai=gemini&sleutel=…) of een geheim webhook-adres bevatten.
+// ai/{sleutel} is leesbaar voor iedereen met de AI-link, dus daar staat het alleen versleuteld (met TK_SLEUTEL, met een
+// eigen afgeleide sleutel 'sein'). Body: { idToken, ai, sein } → { blob: "v1.…" }. De blob werkt alleen voor die AI-link.
+async function seinVersleutel(req, env, cors) {
+  const json = (x, st = 200) => new Response(JSON.stringify(x), { status: st, headers: { ...cors, "Content-Type": "application/json; charset=utf-8" } });
+  if (req.method !== "POST") return json({ fout: "Gebruik POST" }, 405);
+  if (!env?.TK_SLEUTEL) return json({ fout: "Het doorgeefluik is nog niet ingesteld om seintjes veilig te bewaren (TK_SLEUTEL ontbreekt)." }, 503);
+  let body; try { body = JSON.parse((await req.text()).slice(0, 10000)); } catch { return json({ fout: "Geen geldige vraag" }, 400); }
+  let wie; try { wie = await fbGebruiker(body?.idToken, env); } catch (e) { return json({ fout: String(e?.message || e).slice(0, 200) }, 401); }
+  const ai = String(body?.ai ?? ""), sein = String(body?.sein ?? "");
+  if (!/^[A-Za-z0-9_-]{32,64}$/.test(ai)) return json({ fout: "Ongeldige AI-link" }, 400);
+  if (!/^https:\/\/[^\s<>"']{3,490}$/.test(sein)) return json({ fout: "Een seintje-adres begint met https:// (hooguit 500 tekens)" }, 400);
+  const blob = await versleutel({ ai, sein, uid: wie.uid, t: Date.now() }, env, "sein");
+  return json({ blob });
+}
+
 export default {
   async fetch(req, env, ctx) {
     const ai = new URL(req.url).pathname.match(AI);
-    if (ai) { try { return await geefAi(req, ai[1], ai[2] || "", env, ctx); } catch (e) { return aiJson({ fout: "Doorgeefluik: " + String(e?.message || e).slice(0, 200) }, 502); } }
+    if (ai) { try { return await geefAi(req, ai[1], ai[2] || "", env, ctx); } catch (e) { return aiJson({ fout: "Doorgeefluik: " + zonderGeheim(e?.message || e).slice(0, 200) }, 502); } }
     // Abonneer-link: agenda-apps sturen geen Origin mee; de lange sleutel is de toegang
     const feed = new URL(req.url).pathname.match(FEED);
     if (feed) return geefFeed(req, feed[1]);
@@ -514,6 +561,7 @@ export default {
     if (req.method === "OPTIONS") return new Response(null, { headers: { ...cors, "Access-Control-Allow-Methods": "GET, POST", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "600" } });
     const gpad = new URL(req.url).pathname.match(/^\/google\/(status|ruil|vernieuw)$/);
     if (gpad) { try { return await geefGoogle(req, gpad[1], env, cors); } catch (e) { return new Response(JSON.stringify({ fout: "Doorgeefluik: " + String(e?.message || e).slice(0, 200) }), { status: 502, headers: { ...cors, "Content-Type": "application/json" } }); } }
+    if (new URL(req.url).pathname === "/sein/versleutel") { try { return await seinVersleutel(req, env, cors); } catch (e) { return new Response(JSON.stringify({ fout: "Doorgeefluik: " + zonderGeheim(e?.message || e).slice(0, 200) }), { status: 502, headers: { ...cors, "Content-Type": "application/json" } }); } }
     if (req.method !== "GET") return new Response("Niet toegestaan", { status: 405, headers: cors });
     const ruw = (new URL(req.url).searchParams.get("url") || "").replace(/^webcals?:\/\//i, "https://");
     let doel;

@@ -256,5 +256,53 @@ if (T("toud").ai.status !== "beoordelen" || aandacht("toud").length) fout(`oude 
   if (opslag.d.aiWacht?.[AID]) fout("gewone melding wist de wacht niet meer (regressie)");
 }
 
+// ---- seintje alleen versleuteld (T1, v153): eerst versleutelen via het doorgeefluik, anders niets opslaan ----
+{
+  const C = await import(ROOT + "/js/cloud.js");
+  const ag = opslag.d.aiToegang[0], API = "AIzaSyGEHEIMgeheimGEHEIMgeheim12345";
+  const adres = (sl) => `${C.aiUrl(ag.id)}/auto?ai=gemini&sleutel=${sl}`;
+  ag.sein = ""; delete ag.seinBlob; delete ag.seinH;
+  // niet ingelogd: geen seintje, duidelijke melding
+  try { await C.seinVastleggen(ag, adres(API)); fout("seintje vastgelegd zonder inlog"); }
+  catch (e) { if (!/niet veilig worden opgeslagen/.test(e.message)) fout(`melding zonder inlog: ${e.message}`); }
+  if (ag.sein || ag.seinBlob) fout("seintje toch (deels) opgeslagen zonder inlog");
+  // ingelogd (nagebootst); het doorgeefluik is nog oud (kent de route niet: 405)
+  await C.cloudStart({ A: { onAuthStateChanged() {} }, F: {}, db: {}, auth: { currentUser: { getIdToken: async () => "nep-token" } } });
+  const vragen = [];
+  let antwoord = () => new Response("Niet toegestaan", { status: 405 });
+  zet("fetch", async (url, o = {}) => { vragen.push([String(url), o]); return String(url).endsWith("/sein/versleutel") ? antwoord(o) : new Response("nee", { status: 404 }); });
+  try { await C.seinVastleggen(ag, adres(API)); fout("seintje vastgelegd terwijl het doorgeefluik oud is"); }
+  catch (e) { if (!/niet veilig worden opgeslagen.*nog niet bijgewerkt/.test(e.message)) fout(`melding bij oud doorgeefluik: ${e.message}`); }
+  if (ag.sein || ag.seinBlob) fout("seintje toch opgeslagen bij een oud doorgeefluik");
+  // geen internet
+  antwoord = () => { throw new TypeError("Failed to fetch"); };
+  try { await C.seinVastleggen(ag, adres(API)); fout("seintje vastgelegd zonder internet"); }
+  catch (e) { if (/failed to fetch/i.test(e.message) || !/niet bereikbaar/.test(e.message)) fout(`melding zonder internet: ${e.message}`); }
+  // doorgeefluik bijgewerkt: blob opslaan, gebonden aan link + adres
+  const BLOB = "v1." + "QUJD".repeat(60);
+  antwoord = (o) => { const b = JSON.parse(o.body); return new Response(JSON.stringify(b.idToken === "nep-token" && b.ai === ag.id ? { blob: BLOB } : { fout: "x" }), { status: 200 }); };
+  await C.seinVastleggen(ag, adres(API)).catch(e => fout("vastleggen mislukt: " + e.message));
+  if (ag.sein !== adres(API) || ag.seinBlob !== BLOB || ag.seinH !== C.seinVingerafdruk(ag)) fout(`seintje niet goed vastgelegd: ${JSON.stringify(ag).slice(0, 200)}`);
+  if (C.seinBlobNodig(ag)) fout("na vastleggen toch opnieuw versleutelen nodig");
+  const [, o] = vragen.at(-1) || [];
+  if (!o || o.method !== "POST" || JSON.parse(o.body).sein !== adres(API)) fout("versleutel-vraag niet als POST met het adres");
+  // wat op de AI-link komt: alleen de blob
+  const { doc } = C.aiDocVoor(ag, ag.seinBlob, "uidIk");
+  if ("sein" in doc || JSON.stringify(doc).includes(API) || doc.seinBlob !== BLOB) fout("AI-link-document bevat het leesbare seintje of mist de blob");
+  // een oudere app-versie op een ander apparaat wijzigt het adres maar laat de blob staan → opnieuw versleutelen
+  ag.sein = adres("AIzaSyANDERsleutelANDERsleutel99999");
+  if (!C.seinBlobNodig(ag)) fout("gewijzigd adres met oude blob wordt niet opnieuw versleuteld");
+  // nieuwe AI-link: oude blob hoort er niet meer bij
+  ag.sein = adres(API); const oudId = ag.id; ag.id = "z".repeat(40);
+  if (!C.seinBlobNodig(ag)) fout("nieuwe AI-link met oude blob wordt niet opnieuw versleuteld");
+  ag.id = oudId;
+  // oude agent van vóór v153: wel adres, geen blob → migratie nodig; zonder adres niet
+  delete ag.seinBlob; delete ag.seinH;
+  if (!C.seinBlobNodig(ag)) fout("oude agent zonder blob wordt niet gemigreerd");
+  // uitzetten wist ook de blob
+  await C.seinVastleggen(ag, "");
+  if (ag.sein || "seinBlob" in ag || "seinH" in ag || C.seinBlobNodig(ag)) fout("uitzetten liet seintje of blob staan");
+}
+
 console.log(fouten.length ? "FOUT:\n- " + [...new Set(fouten)].join("\n- ") : "✓ ai-terug-test geslaagd");
 process.exit(fouten.length ? 1 : 0);

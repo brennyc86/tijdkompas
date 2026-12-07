@@ -16,7 +16,7 @@ import { veiligeUrl, veiligeFoto, veiligGebruik } from "./veilig.js";
 import { initAdresZoeker } from "./adres.js";
 import { VERVOER, vervoer, bron as routeBron, routeStand, mapsSleutel, routesAan, opRoute, wisRoutes, isFysiek, routeUitleg, reistijdenLijst, reistijdWeg, reistijdZelf, isKamer, reistijd as routeReistijd } from "./route.js";
 import { familieSchrijfAgendas, verzoekenVoorMij, verzoekGedaan, idToken } from "./cloud.js";
-import { appStaat, laadFouten, allesEchtGeladen, alleAgenten, aiSein, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink,
+import { appStaat, laadFouten, allesEchtGeladen, alleAgenten, aiSein, seinVastleggen, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink,
          koppel as koppelStaat, vraagKoppelcode, gebruikKoppelcode, beantwoordKoppel, stopKoppelcode, stuurBevestiging, controleerBevestiging } from "./cloud.js";
 familieHaak.agenda = familieAgenda;
 familieHaak.instVan = (o) => (ingelogd() && gelinkteInfo(o)?.inst) || null;
@@ -2574,7 +2574,7 @@ function aiToegangBlok() {
             <input type="password" data-aiveld="aisleutel" placeholder="Plak hier je sleutel (${au.ai === "openai" ? "sk-…" : au.ai === "grok" ? "xai-…" : "AIza…"})" autocomplete="off" spellcheck="false" maxlength="200"></label>
           <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="knop klein prim" data-actie="aiAutoNu" title="Laat ${esc(t.naam)} nu meteen kijken of er iets voor hem is, en zie wat hij terugzegt">▶ Nu proberen</button><button type="button" class="knop klein" data-actie="aiAutoUit">Automatisch uitzetten</button></div>
           ${aiStand.get(t.id)?.auto ? `<div class="${aiStand.get(t.id).auto.ok ? "hint" : "waarsch"}" style="margin:0">${aiStand.get(t.id).auto.html}</div>` : ""}
-          <div class="hint">Je sleutel wordt bij deze agent bewaard. Wie de geheime link van deze agent heeft, zou hem kunnen lezen; bij een automatische agent geef je die link aan niemand. Twijfel? Maak in AI Studio een nieuwe sleutel en plak die hier.</div></div>`;
+          <div class="hint">Je sleutel staat leesbaar alleen in je eigen account; bij de AI-link staat hij versleuteld, zodat alleen het doorgeefluik hem kan gebruiken. Wie de link heeft, ziet hem dus niet. Twijfel? Maak een nieuwe sleutel en plak die hier.</div></div>`;
         return `<label class="veld">🔔 Seintje als er iets voor ${esc(t.naam)} is <small class="hint">(optioneel: een webhook-adres, bijv. van n8n, Make, Zapier, Slack, Teams, Discord of ntfy.sh — die krijgt bericht bij een nieuwe taak, jouw antwoord of een teruggestuurde taak; de geheime link gaat niet mee)</small>
           <div class="feedurl"><input type="url" data-aiveld="sein" value="${esc(t.sein || "")}" placeholder="https://…" maxlength="500"><button type="button" class="knop klein" data-actie="aiSeinTest" ${t.sein ? "" : "disabled"}>Seintje testen</button></div></label>
         <div class="paneel aiauto"><b>⚡ Of: laat ${esc(t.naam)} automatisch antwoorden via Gemini of OpenAI (ChatGPT)</b>
@@ -2582,6 +2582,7 @@ function aiToegangBlok() {
           <div class="feedurl"><input type="password" data-aisleutelnieuw placeholder="Plak je API-sleutel (AIza…, sk-… of xai-…)" autocomplete="off" spellcheck="false" maxlength="200"><button type="button" class="knop klein prim" data-actie="aiAutoGemini" data-ai="gemini">Gemini automatisch</button><button type="button" class="knop klein prim" data-actie="aiAutoGemini" data-ai="openai">OpenAI automatisch</button><button type="button" class="knop klein prim" data-actie="aiAutoGemini" data-ai="grok">Grok automatisch</button></div></div>`; })()}
       <div class="hint">${n.length ? `${n.length} ${n.length === 1 ? "taak/project" : "taken/projecten"} gegeven${bo ? `, ${bo} ter beoordeling` : ""}` : "Nog niets aan deze agent gegeven"} · ${st.fout ? "" : st.bijgewerkt ? `✓ bijgewerkt ${esc(wanneer(st.bijgewerkt))}` : "nog niet gevuld"}</div>
       ${st.fout ? `<div class="waarsch" style="margin:0"><b>Deze AI-link werkt nog niet.</b> ${esc(st.fout)}${/permission|toestemming|rechten/i.test(st.fout) ? " — plak eerst de nieuwste Firebase-regels (zoals bij de abonneer-link)." : ""}</div>` : ""}
+      ${!st.fout && st.seinFout && t.sein ? `<div class="waarsch" style="margin:0"><b>Het seintje gaat nu niet af.</b> ${esc(st.seinFout)}</div>` : ""}
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="knop klein" data-actie="aiTest">🔍 Link testen</button>
         <button type="button" class="knop klein" data-actie="aiNieuw" title="Nieuwe sleutel; de oude werkt daarna niet meer">🔄 Nieuwe link</button>
         <button type="button" class="knop klein gevaar" data-actie="aiIntrekken">Agent verwijderen</button></div>
@@ -2659,14 +2660,16 @@ async function aiToegangActie(a, el) {
     if (sl && ai !== "grok" && /^xai-/.test(sl)) { toast("Dat is een Grok-sleutel; klik op 'Grok automatisch'"); return; }
     if (sl && ai === "openai" && /^AIza/.test(sl)) { toast("Dat is een Gemini-sleutel; klik op 'Gemini automatisch'"); return; }
     if (sl && ai === "gemini" && /^sk-/.test(sl)) { toast("Dat is een OpenAI-sleutel; klik op 'OpenAI automatisch'"); return; }
-    t.sein = aiAutoUrl(t, ai, sl); bewaar(); await aiBijwerken().catch(() => {}); render();
+    // eerst (versleuteld) vastleggen; lukt dat niet, dan blijft alles zoals het was
+    try { await seinVastleggen(t, aiAutoUrl(t, ai, sl)); } catch (e) { toast(e.message || String(e)); return; }
+    bewaar(); await aiBijwerken().catch(() => {}); render();
     toast(sl ? `⚡ ${t.naam} antwoordt nu automatisch via ${aiNaam}, met je eigen sleutel` : `⚡ ${t.naam} staat op automatisch via ${aiNaam} — plak nog je eigen sleutel, anders kan hij niet antwoorden`);
   } else if (a === "aiAutoNu") {
     const zet = (ok, html) => { aiStand.set(t.id, { ...(aiStand.get(t.id) || {}), auto: { ok, html } }); render(); };
     zet(true, `⏳ ${esc(t.naam)} kijkt nu of er iets voor hem is… (kan tot een minuut duren)`);
     try {
       await aiBijwerken();
-      const r = await fetch(t.sein, { method: "POST", cache: "no-store" }), j = await r.json().catch(() => ({}));
+      const r = await fetch(`${aiUrl(t.id)}/sein`, { method: "POST", cache: "no-store" }), j = await r.json().catch(() => ({}));
       if (j.overgeslagen) zet(true, j.overgeslagen === "niets in aandacht" ? `Er staat niets voor ${esc(t.naam)} klaar: geef hem een taak (of stuur een bericht in een taak van hem).`
         : j.overgeslagen === "daglimiet" ? "De daglimiet van 30 automatische antwoorden is bereikt; morgen gaat het verder."
         : "Zijn vorige antwoord wacht nog op verwerking; dat gebeurt nu vanzelf.");
@@ -2674,12 +2677,13 @@ async function aiToegangActie(a, el) {
       else zet(false, `<b>Lukte niet.</b> ${esc(j.uitleg || j.fout || ("fout " + r.status))}${j.detail ? `<br><small>${esc(String(j.detail).slice(0, 300))}</small>` : ""}${/Onbekende|404/.test(j.fout || "") ? " — werk het doorgeefluik bij." : ""}`);
     } catch (e) { zet(false, "<b>Lukte niet:</b> " + esc(e.message || e) + " — staat het doorgeefluik op de nieuwste versie?"); }
   } else if (a === "aiAutoUit") {
-    t.sein = ""; bewaar(); await aiBijwerken().catch(() => {}); render(); toast(`${t.naam} antwoordt niet meer automatisch`);
+    await seinVastleggen(t, ""); bewaar(); await aiBijwerken().catch(() => {}); render(); toast(`${t.naam} antwoordt niet meer automatisch`);
   } else if (a === "aiNieuw") {
     if (!confirm("Een nieuwe AI-link maken? De oude werkt daarna niet meer; geef de nieuwe opnieuw aan je AI.")) return;
     try { await aiWeg(t.id); } catch (e) { toast("De oude link intrekken mislukte: " + foutTekst(e)); return; }
     const oud = t.id; t.id = nieuweFeedSleutel();
     if (t.sein && t.sein.includes(`/ai/${oud}/auto`)) t.sein = t.sein.replace(`/ai/${oud}/auto`, `/ai/${t.id}/auto`);   // automatische AI (met eigen sleutel) loopt mee
+    delete t.seinBlob; delete t.seinH;   // de blob hoorde bij de oude link; aiBijwerken versleutelt hem opnieuw voor de nieuwe
     bewaar(); await aiBijwerken(); render(); toast("Nieuwe AI-link gemaakt; de oude werkt niet meer");
   } else if (a === "aiIntrekken") {
     if (!confirm(`Agent „${t.naam}” verwijderen? Hij kan je taken dan niet meer zien of melden. De taken die je hem gaf blijven staan en worden weer gewoon jouw taken.`)) return;
@@ -5498,7 +5502,7 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
     else if (a === "roosterBij" || a === "roosterWeg") roosterKlik(el, a);
     else if (a === "stdDag") stdDagKlik(el);
     else if (a?.startsWith("feed")) feedActie(a, el);
-    else if (["aiBij", "aiKopieLink", "aiKopieOpdracht", "aiTest", "aiNieuw", "aiIntrekken", "aiSeinTest"].includes(a)) aiToegangActie(a, el);
+    else if (["aiBij", "aiKopieLink", "aiKopieOpdracht", "aiTest", "aiNieuw", "aiIntrekken", "aiSeinTest", "aiAutoGemini", "aiAutoNu", "aiAutoUit"].includes(a)) aiToegangActie(a, el);
     else if (a === "herplanAlles") { const r = planAutomatisch(actieveOverzichten()); laatsteWaarschuwingen = r.waarschuwingen; bewaar(); toast(`${r.blokken} blokken ingepland`); }
     else if (a === "herplanWis") { zetHerplan([]); render(); }
     else if (a === "verborgenWeg") { d().verborgen = {}; d().rolKeuzes = {}; d().herinneringen = {}; bewaar(); toast("Alles telt weer zoals de agenda zegt"); }
@@ -5751,12 +5755,17 @@ function hoofdWijzig(e) {
     if (e.target.dataset.aiveld === "aisleutel") {
       const sl = e.target.value.trim(), au = aiAutoInfo(t); if (!sl || !au) return;
       if (!/^[A-Za-z0-9_.-]{20,200}$/.test(sl)) { toast("Dat lijkt geen API-sleutel (alleen letters, cijfers, - en _)"); return; }
-      t.sein = aiAutoUrl(t, au.ai, sl); bewaar(); aiBijwerken().then(render).catch(() => {}); toast("Sleutel opgeslagen"); return;
+      seinVastleggen(t, aiAutoUrl(t, au.ai, sl)).then(() => { bewaar(); aiBijwerken().then(render).catch(() => {}); toast("Sleutel opgeslagen (versleuteld)"); })
+        .catch(err => toast(err.message || String(err)));
+      return;
     }
     if (e.target.dataset.aiveld === "sein") {
       const v = e.target.value.trim();
       if (v && !/^https:\/\/[^\s<>"']{3,490}$/.test(v)) { toast("Een webhook-adres begint met https://"); return; }
-      t.sein = v;
+      // eerst versleutelen; lukt dat niet, dan geen seintje opslaan (het vak toont weer het oude adres)
+      seinVastleggen(t, v).then(() => { bewaar(); aiBijwerken().then(render).catch(() => {}); })
+        .catch(err => { toast(err.message || String(err)); render(); });
+      return;
     } else if (e.target.dataset.aiveld === "toegang") {
       const w = e.target.dataset.wat, l = new Set(t.toegang || []); e.target.checked ? l.add(w) : l.delete(w); t.toegang = [...l].slice(0, 20);
     } else if (e.target.dataset.aiveld === "toegangnieuw") {

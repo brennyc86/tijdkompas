@@ -8,12 +8,12 @@ Gebruikers merken er niets van. Zij klikken alleen in de app op „Inloggen met 
 
 | Stap | Waarvoor | Status |
 |---|---|---|
-| **A** Firebase | inloggen met Google of met een link per e-mail (2b), online opslag, delen | ⚠️ **plak de nieuwste `firestore.rules` opnieuw** (01-12-2026: agenten maken zelf taken aan en melden ‘wacht’, D5) |
+| **A** Firebase | inloggen met Google of met een link per e-mail (2b), online opslag, delen | ⚠️ **plak de nieuwste `firestore.rules` opnieuw** (07-12-2026, v153: seintje van een agent alleen versleuteld; ná het doorgeefluik) |
 | **B** Microsoft-omgeving + app | inloggen met Microsoft (B0: eenmalig een gratis eigen omgeving) | ✅ gedaan — maak het geheim (B2) opnieuw aan als het ooit in een chat of mail heeft gestaan |
 | **C-Google** | Google Agenda, Google Taken en Google Drive koppelen | Client ID ✅ ingevuld; controleer de rest van stap C-Google |
 | **C-Microsoft** | Outlook-agenda, Microsoft To Do (Outlook-taken) en OneDrive koppelen | ✅ client-ID ingevuld, redirect-URI (SPA) staat |
 | **E** Extra afschermen (aanbevolen) | API-sleutel beperken tot deze site; controleren wie bij het Firebase-project kan | zie [E. Extra afschermen](#e-extra-afschermen-aanbevolen-10-minuten) |
-| **D** Doorgeefluik (Cloudflare) | Outlook-agenda via een link lezen, én de **abonneer-link** waarmee je je blokken in je werkagenda krijgt (D4) | ⚠️ **plak de nieuwe code in het doorgeefluik** (D1 → Bijwerken; 01-12-2026: velden `nieuw` en `wacht` voor AI-agenten, D5) |
+| **D** Doorgeefluik (Cloudflare) | Outlook-agenda via een link lezen, én de **abonneer-link** waarmee je je blokken in je werkagenda krijgt (D4) | ⚠️ **plak de nieuwe code in het doorgeefluik** (D1 → Bijwerken; 07-12-2026, v153: seintjes versleuteld, `TK_SLEUTEL` nodig, D6 stap 3) |
 
 **Over de knoppen in deze handleiding:** de Firebase-console is altijd Engels. Google Cloud en Microsoft tonen soms Nederlands, afhankelijk van je instellingen.
 Daarom staat elke knop er zo: **English label** (Nederlandse vertaling). Kijk dus naar wat jouw scherm toont.
@@ -293,7 +293,8 @@ Eenmalig: plak de nieuwste `firestore.rules` (zie hieronder) en werk het doorgee
   (bijv. een Claude-routine die elke paar uur draait), ziet zo meteen of er werk is en doet anders niets.
 - Vul bij de agent een **webhook** in (🔔 Seintje). Tijdkompas laat het doorgeefluik die aanroepen bij een nieuwe taak, jouw antwoord of een
   teruggestuurde taak (alleen als er echt iets nieuws bij kwam). Het bericht heeft `text`/`content`/`message`, dus het werkt direct met Slack, Teams, Discord
-  en ntfy.sh, en met n8n/Make/Zapier om er een AI mee te starten. De geheime link gaat niet mee.
+  en ntfy.sh, en met n8n/Make/Zapier om er een AI mee te starten. De geheime link gaat niet mee. Het webhook-adres (en een
+  API-sleutel van een automatische agent) staat bij de AI-link alleen versleuteld; daarvoor moet `TK_SLEUTEL` in het doorgeefluik staan (zie D6, stap 3).
 
 Wat de agent kan: alleen de taken zien die aan hém zijn gegeven, status (open / bezig / beoordelen), eigen deeltaken en een toelichting melden.
 Wat hij niet kan: afvinken, wissen, wijzigen of andere taken zien. Meldingen verwerkt Tijdkompas zodra je de app open hebt (ingelogd).
@@ -314,7 +315,9 @@ bij de koppeling, en alleen het doorgeefluik kan hem openen, en alleen voor deze
 3. **Cloudflare.** Workers & Pages → *tijdkompas-agenda* → *Settings → Variables and Secrets* → **Add** (type *Secret*):
    - `GOOGLE_CLIENT_SECRET` = het secret uit stap 1
    - `TK_SLEUTEL` = een lange willekeurige tekst die je zelf verzint (minstens 30 tekens; bijv. een rare zin). Niet meer veranderen:
-     dan moeten alle blijvende koppelingen opnieuw.
+     dan moeten alle blijvende koppelingen opnieuw, en moet je de seintjes van je AI-agenten opnieuw instellen.
+     Sinds v153 is `TK_SLEUTEL` ook nodig voor **seintjes van AI-agenten**: het seintje-adres (met een eventuele API-sleutel of
+     geheim webhook-adres) staat bij de AI-link alleen versleuteld met deze sleutel. Zonder `TK_SLEUTEL` kun je geen seintje instellen.
 4. **Doorgeefluik bijwerken** met de nieuwste `worker/agenda-doorgeef.js` (zoals bij eerdere updates: *Edit code*, alles vervangen, *Deploy*).
 5. **In Tijdkompas:** Instellingen → *Agenda's & accounts* → bij je Google-account op **🔒 Blijvend verbinden**, toestemming geven.
    Daarna staat er *🔒 blijvend verbonden*. Doe dit per Tijdkompas-inlog (privé/werk) waarmee je de koppeling gebruikt.

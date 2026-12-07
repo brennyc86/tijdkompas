@@ -61,6 +61,7 @@ if (!/fetch\(url[^)]*\)/.test(wkRuw) || !/const url = `https:\/\/firestore\.goog
 
 // ---------- 2. dynamisch ----------
 const P = `"'><xss-x data-xss="1" onmouseover="alert(1)">`;
+const API_GEHEIM = "AIzaSyGEHEIMgeheimGEHEIMgeheim12345", SEIN_GEHEIM = "https://tijdkompas-agenda.example.workers.dev/ai/" + "y".repeat(40) + "/auto?ai=gemini&sleutel=" + API_GEHEIM;
 const dagNa = (n) => { const x = new Date(Date.now() + n * 864e5); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
 const vijand = {
   versie: 2, demo: false,
@@ -93,7 +94,8 @@ const vijand = {
     { id: "v2", voor: P, soort: "maak", k: "x" }, { id: "v3", voor: "uidB", soort: P, k: "google:a|b" }],
   afspraakGedaan: { v9: { ok: true, t: P, fout: P }, [P]: { ok: 1 } },
   // AI-agent met vijandige gebruik-stand (v152)
-  aiToegang: [{ id: "y".repeat(40), aid: "aKwaad", naam: "Claude " + P, toegang: [P] }],
+  // seintje met API-sleutel (T1, v153): blijft in je eigen document, komt nooit leesbaar op de AI-link; een vijandige blob gaat eruit
+  aiToegang: [{ id: "y".repeat(40), aid: "aKwaad", naam: "Claude " + P, toegang: [P], sein: SEIN_GEHEIM, seinBlob: P, seinH: P }],
   aiGebruik: { aKwaad: { dienst: P, five_hour: { pct: P, reset: P }, seven_day: { pct: 55, reset: P }, aanvragen: { over: P, limiet: 5 }, tokens: { over: 3, limiet: P, reset: P },
     tegoed: { gebruikt: P, limiet: 2, vandaag: P, gratis: P }, dag: { datum: P, in: P }, t: P, tegoedT: P, model: P, door: P, [P]: P }, [P]: { dienst: "claude", five_hour: { pct: 3 } } },
   boodschappen: {
@@ -270,6 +272,37 @@ D.aiGebruik = { aKwaad: { dienst: P, five_hour: { pct: P, reset: P }, seven_day:
 D.boodschappen.voorkeur = { bouwmarkt: P }; D.boodschappen.historie = { y: { tekst: P, n: 9, laatst: P } };
 const echtBewaar = bewaar;
 allesTekenen("zonder filter");
+
+// ---------- 3. AI-link: nooit het seintje-adres of een API-sleutel (T1, v153) ----------
+// ai/{sleutel} is leesbaar voor iedereen met de AI-link (Firestore beveiligt per document, niet per veld).
+{
+  const { aiDocVoor } = await import(ROOT + "/js/cloud.js");
+  const A = D.aiToegang.find(a => a.aid === "aKwaad");
+  if (!A) fout("aiToegang: agent weggefilterd");
+  else {
+    if ("seinBlob" in A || "seinH" in A) fout("veilig.js: vijandige seinBlob/seinH bleef staan");
+    if (A.sein !== SEIN_GEHEIM) fout("veilig.js: geldig seintje-adres weggefilterd (eigen document mag het houden)");
+    const blob = "v1." + "QUJD".repeat(60);
+    for (const b of [blob, "", P, "v1.kort"]) {
+      const { doc } = aiDocVoor(A, b, "uidEigenaar");
+      const buiten = JSON.stringify({ ...doc, json: "" });
+      if ("sein" in doc) fout("ai/{sleutel}: veld 'sein' wordt geschreven");
+      if (/sleutel=/.test(buiten) || /https:\/\//.test(buiten)) fout("ai/{sleutel}: adres of sleutel buiten 'json': " + buiten.slice(0, 200));
+      if (JSON.stringify(doc).includes(API_GEHEIM) || JSON.stringify(doc).includes("sleutel=")) fout("ai/{sleutel}: API-sleutel staat in het document");
+      if (Object.keys(doc).some(k => !["eigenaar", "naam", "json", "hash", "bijgewerkt", "seinBlob"].includes(k))) fout("ai/{sleutel}: onbekend veld " + Object.keys(doc));
+      if (b === blob ? doc.seinBlob !== blob : "seinBlob" in doc) fout(`ai/{sleutel}: seinBlob ${b === blob ? "niet" : "ongeldig"} meegeschreven`);
+    }
+    if (aiDocVoor(A, blob).doc.hash === aiDocVoor(A, "").doc.hash) fout("ai/{sleutel}: seinBlob telt niet mee in de hash");
+  }
+  const cb = fs.readFileSync(ROOT + "/js/cloud.js", "utf8");
+  if (/sein:\s*t\.sein/.test(cb)) fout("cloud.js: schrijft het leesbare seintje ergens weg");
+  if (/setDoc\(ref,[^;]*merge/.test(cb.slice(cb.indexOf("export async function aiBijwerken")))) fout("aiBijwerken: setDoc met merge (dan blijft een oud 'sein'-veld staan)");
+  const aiRegels = (regels.match(/function aiOk\(x\) \{[\s\S]*?\n      \}/)?.[0] || "").replace(/\/\/.*$/gm, "");
+  if (!aiRegels) fout("firestore.rules: aiOk niet gevonden");
+  if (/'sein'/.test(aiRegels)) fout("firestore.rules: ai/{sleutel} staat een leesbaar 'sein'-veld toe");
+  if (!/seinBlob\.matches\('\^v1/.test(aiRegels)) fout("firestore.rules: seinBlob zonder vormcontrole");
+  if (/\{\d+,\d{4,}\}/.test(regels.replace(/\/\/.*$/gm, ""))) fout("firestore.rules: regex-herhaling boven 1000 (RE2 weigert die)");
+}
 
 console.log(fouten.length ? "ONVEILIG:\n- " + [...new Set(fouten)].join("\n- ") : "✓ veiligheidstest geslaagd");
 process.exit(fouten.length ? 1 : 0);
