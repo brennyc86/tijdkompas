@@ -25,7 +25,7 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
 | `js/bestanden.js` | bestanden bij taken (uploaden, downloadlink, verwijderen) via het doorgeefluik; het bestand staat in Workers KV, de gegevens in `bestanden` van de taak |
 | `bekijk.html`, `js/bekijk.js` | bekijk-tabblad (`bekijk.html?taak=<id>`): testomgeving van een AI-taak in een frame met bovenin goedkeuren/terugsturen; geen eigen cloudverbinding, de knoppen gaan via een BroadcastChannel naar het open Tijdkompas-tabblad |
 | `js/testlink.js` | testlink van een AI-taak: de regel `Testlink: https://…` uit de melding van de agent (logboek/gesprek) |
-| `js/spraak.js` | 🎤 inspreken bij tekstvakken (`spraakVak()`, alleen als de browser `SpeechRecognition` kent) en 🔊 voorlezen van vragen/berichten van agenten (`voorleesKnop()`, `speechSynthesis` met Nederlandse stem); alles via de browser, geen externe dienst vanuit Tijdkompas |
+| `js/spraak.js` | 🎤 inspreken bij tekstvakken (`spraakVak()`, alleen als de browser `SpeechRecognition` kent) en 🔊 voorlezen van alles wat een agent schrijft (`voorleesKnop()`, `speechSynthesis`; prettigste Nederlandse stem, eigen stem/snelheid per apparaat in `localStorage` `tk_voorlezen`, Instellingen → Overig); alles via de browser, geen externe dienst vanuit Tijdkompas |
 | `js/veilig.js` | ontsmetten van alles wat van buiten komt |
 | `style.css` | alle opmaak |
 | `sw.js` | service worker; `CACHE`-naam `tijdkompas-vNNN` = het versienummer dat de gebruiker ziet |

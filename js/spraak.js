@@ -123,11 +123,55 @@ export const spraakActief = () => !!actief;
 let leest = null;   // sleutel van wat er nu voorgelezen wordt
 let stemmen = [];
 function laadStemmen() { try { stemmen = window.speechSynthesis.getVoices() || []; } catch { stemmen = []; } return stemmen; }
-/** Een Nederlandse stem: nl-NL, dan nl-BE, dan elke nl; anders geen (dan kiest de browser op lang = nl-NL) */
+// Instelling per apparaat (de stemmen verschillen per apparaat): { stem: naam, snelheid: 0.8–1.4 }
+const INST = "tk_voorlezen";
+export function voorleesInst() {
+  try { const x = JSON.parse(localStorage.getItem(INST) || "{}") || {}; const r = Number(x.snelheid);
+    return { stem: typeof x.stem === "string" ? x.stem.slice(0, 200) : "", snelheid: r >= 0.8 && r <= 1.4 ? r : 1 }; }
+  catch { return { stem: "", snelheid: 1 }; }
+}
+export function zetVoorleesInst(w) { try { localStorage.setItem(INST, JSON.stringify({ ...voorleesInst(), ...w })); } catch {} }
+const taalVan = (v) => String(v?.lang || "").replace("_", "-").toLowerCase();
+/** Hoe prettig een stem is (hoger = beter): Google Nederlands (online, natuurlijk) > Premium/Enhanced/Natural > overige nl-NL > nl-BE.
+ *  De lokale Windows-stemmen (Microsoft Frank/Colette) klinken robotachtig: die komen pas daarna. */
+export function stemScore(v) {
+  const t = taalVan(v), n = String(v?.name || "");
+  if (!t.startsWith("nl")) return 0;
+  let s = t === "nl-nl" ? 60 : t === "nl-be" ? 40 : 30;
+  if (/google/i.test(n)) s += 40;
+  else if (/premium|enhanced|natural|neural|verbeterd|online/i.test(n)) s += 30;
+  else if (/microsoft/i.test(n)) s -= 5;
+  return s;
+}
+/** Nederlandse stemmen, prettigste eerst */
+export const nlStemmen = () => laadStemmen().filter(v => stemScore(v) > 0).sort((a, b) => stemScore(b) - stemScore(a) || String(a.name).localeCompare(String(b.name)));
+/** De stem om mee voor te lezen: die je zelf koos (als hij op dit apparaat bestaat), anders de prettigste Nederlandse;
+ *  geen (stemmen nog niet geladen) = de browser kiest op lang = nl-NL */
 export function nlStem() {
-  const l = stemmen.length ? stemmen : laadStemmen();
-  const taal = (v) => String(v.lang || "").replace("_", "-").toLowerCase();
-  return l.find(v => taal(v) === "nl-nl" && v.localService) || l.find(v => taal(v) === "nl-nl") || l.find(v => taal(v) === "nl-be") || l.find(v => taal(v).startsWith("nl")) || null;
+  const l = laadStemmen(), keuze = voorleesInst().stem;
+  return (keuze && l.find(v => v.name === keuze)) || nlStemmen()[0] || null;
+}
+/** Instellingenblok '🔊 Voorlezen' (HTML zonder gegevens van buiten; de stemmen vult vulStemKeuzes() met DOM-methodes) */
+export function voorleesInstelling() {
+  if (!kanVoorlezen()) return `<p class="hint">🔊 Voorlezen: deze browser kan niet voorlezen.</p>`;
+  const r = voorleesInst().snelheid;
+  return `<div class="paneel voorleesinst" style="display:flex;flex-direction:column;gap:10px;font-size:14px">
+    <label class="veld">Stem <select data-stemkeuze><option value="">Automatisch (prettigste Nederlandse stem)</option></select></label>
+    <label class="veld">Snelheid <span data-stemsnelheidtekst>${r.toFixed(2).replace(".", ",")}×</span><input type="range" min="0.8" max="1.4" step="0.05" value="${r}" data-stemsnelheid></label>
+    <div><button type="button" class="knop klein" data-stemproef>🔊 Proef</button></div>
+    <div class="hint">Geldt alleen voor dit apparaat: elk apparaat heeft andere stemmen. Stemmen met „Google”, „Premium”, „Enhanced” of „Natural” klinken meestal het natuurlijkst.</div>
+  </div>`;
+}
+/** Keuzelijsten met stemmen vullen (de browser laadt de stemmen pas later: opnieuw bij 'voiceschanged') */
+export function vulStemKeuzes(root = typeof document !== "undefined" ? document : null) {
+  if (!root || !kanVoorlezen()) return;
+  const keuze = voorleesInst().stem, nl = nlStemmen(), rest = laadStemmen().filter(v => stemScore(v) === 0);
+  for (const sel of root.querySelectorAll("select[data-stemkeuze]")) {
+    const optie = (v) => { const o = document.createElement("option"); o.value = v.name; o.textContent = `${v.name} (${v.lang}${v.localService === false ? ", online" : ""})`; o.selected = v.name === keuze; return o; };
+    const auto = document.createElement("option"); auto.value = ""; auto.textContent = "Automatisch" + (nl[0] ? ` — nu: ${nl[0].name}` : " (prettigste Nederlandse stem)");
+    const groep = (label, l) => { const g = document.createElement("optgroup"); g.label = label; g.append(...l.map(optie)); return g; };
+    sel.replaceChildren(auto, ...(nl.length ? [groep("Nederlands", nl)] : []), ...(rest.length ? [groep("Andere talen", rest)] : []));
+  }
 }
 /** Lange tekst in stukken (Chrome breekt na ±15 s af); op zinnen, hooguit ~220 tekens */
 function stukken(t) {
@@ -157,7 +201,7 @@ export function leesVoor(teksten, sleutel = "", klaar = null) {
   markeer(true);
   delen.forEach((d, i) => {
     const u = new window.SpeechSynthesisUtterance(d);
-    u.lang = stem?.lang?.replace("_", "-") || "nl-NL"; if (stem) try { u.voice = stem; } catch {} u.rate = 1;
+    u.lang = stem?.lang?.replace("_", "-") || "nl-NL"; if (stem) try { u.voice = stem; } catch {} u.rate = voorleesInst().snelheid;
     if (i === delen.length - 1) u.onend = () => { if (leest !== sleutel) return; leest = null; markeer(false); try { klaar?.(); } catch {} };
     u.onerror = () => { if (leest === sleutel && i === delen.length - 1) { leest = null; markeer(false); } };
     s.speak(u);
@@ -180,7 +224,18 @@ let gestart = false;
 export function spraakStart() {
   if (gestart || typeof document === "undefined") return;
   gestart = true;
-  if (kanVoorlezen()) { laadStemmen(); try { window.speechSynthesis.addEventListener?.("voiceschanged", laadStemmen); } catch {} }
+  if (kanVoorlezen()) { laadStemmen(); try { window.speechSynthesis.addEventListener?.("voiceschanged", () => { laadStemmen(); vulStemKeuzes(); }); } catch {} }
+  document.addEventListener("change", (e) => {
+    const sel = e.target.closest?.("select[data-stemkeuze]");
+    if (sel) { zetVoorleesInst({ stem: sel.value }); stopVoorlezen(); }
+  });
+  document.addEventListener("input", (e) => {
+    const r = e.target.closest?.("input[data-stemsnelheid]");
+    if (!r) return;
+    const w = Math.min(1.4, Math.max(0.8, Number(r.value) || 1));
+    zetVoorleesInst({ snelheid: w });
+    const t = r.closest(".voorleesinst")?.querySelector("[data-stemsnelheidtekst]"); if (t) t.textContent = w.toFixed(2).replace(".", ",") + "×";
+  });
   document.addEventListener("click", (e) => {
     const mic = e.target.closest?.("[data-inspreek]");
     if (mic) {
@@ -188,6 +243,12 @@ export function spraakStart() {
       const vak = mic.closest(".spraakvak")?.querySelector("textarea,input");
       if (actief && (actief.vak === vak || !vak)) { stopInspreken(); return; }
       startInspreken(vak);
+      return;
+    }
+    if (e.target.closest?.("[data-stemproef]")) {
+      e.preventDefault();
+      if (leest === "proef") { stopVoorlezen(); return; }
+      leesVoor(["Hallo! Zo klink ik als ik de berichten van je agenten voorlees."], "proef");
       return;
     }
     const lb = e.target.closest?.("[data-voorlees]");

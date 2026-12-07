@@ -29,7 +29,8 @@ async function context(breed, nep = true) {
       zeg(t, f) { this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: t }], { isFinal: f })] }); } }
     window.webkitSpeechRecognition = Nep; window.SpeechRecognition = undefined;
     window.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
-    const synth = { speaking: false, getVoices: () => [{ name: "Engels", lang: "en-US" }, { name: "Xander", lang: "nl-NL" }], speak(u) { window.__spraak.gezegd.push({ tekst: u.text, stem: u.voice?.name, lang: u.lang }); },
+    const synth = { speaking: false, getVoices: () => [{ name: "Engels", lang: "en-US" }, { name: "Microsoft Frank - Dutch (Netherlands)", lang: "nl-NL", localService: true }, { name: "Google Nederlands", lang: "nl-NL", localService: false }, { name: "Microsoft Colette", lang: "nl-NL", localService: true }],
+      speak(u) { window.__spraak.gezegd.push({ tekst: u.text, stem: u.voice?.name, lang: u.lang, rate: u.rate }); },
       cancel() { window.__spraak.gezegd.length = 0; }, resume() {}, addEventListener() {} };
     Object.defineProperty(window, "speechSynthesis", { value: synth, configurable: true });
   });
@@ -50,7 +51,9 @@ async function zetData(page) {
                { id: "c1", t: iso(30), van: "ai", naam: "Claude", vraag: true, tekst: "Welke kleur wil je voor het logo?" }] }),
       t("v2", "Contactpagina", { chat: [{ id: "c2", t: iso(20), van: "ai", naam: "Claude", vraag: true, tekst: "Mag het telefoonnummer erop?" }] }),
       t("k1", "Kop vernieuwen", { status: "beoordelen", log: [{ id: "l1", t: iso(10), door: "Claude", tekst: "Status: Ter beoordeling — Nieuwe kop gebouwd." }] }),
-      t("k2", "Zonder toelichting", { status: "beoordelen", log: [{ id: "l2", t: iso(8), door: "Claude", tekst: "Status: Ter beoordeling" }] }));
+      t("k2", "Zonder toelichting", { status: "beoordelen", log: [{ id: "l2", t: iso(8), door: "Claude", tekst: "Status: Ter beoordeling" }] }),
+      t("w1", "Website bouwen", { status: "bezig", log: [{ id: "l3", t: iso(6), door: "Claude", tekst: "Status: Bezig — Menu staat, nu de footer." }] }));
+    d.aiWacht = { "a-claude": { soort: "toestemming", waar: "de terminal", naam: "Claude", tekst: "Mag ik de pakketten bijwerken?", t: iso(3) } };
     m.bewaar();
   });
 }
@@ -67,7 +70,27 @@ for (const breed of [1280, 390]) {
   if ((await vragen.locator(".airij [data-voorlees]").count()) !== 2) fout("niet bij elke vraag een 🔊");
   if ((await vragen.locator(".airij [data-inspreek]").count()) !== 2) fout("niet bij elk antwoordvak een 🎤");
   if ((await app.locator('.aiklaar [data-voorlees^="k:"]').count()) !== (await app.locator(".aiklaar").count())) fout("niet bij elke beoordelingskaart een 🔊 (ook zonder toelichting)");
-  await app.screenshot({ path: `${SHOTS}/tk-spraak-ai-${breed}.png` });
+  await app.screenshot({ path: `${SHOTS}/tk-spraak-ai-${breed}.png`, fullPage: true });
+  // v170: 🔊 direct naast de tekst die je leest (niet alleen in de kop): links van de tekst, op dezelfde hoogte
+  const naast = async (wat, rij, tekstSel) => {
+    const k = await rij.locator(".aileesrij > [data-voorlees]").first().boundingBox(), t = await rij.locator(tekstSel).first().boundingBox();
+    if (!k || !t) { fout(`${wat}: 🔊 of tekst niet gevonden`); return; }
+    if (!(k.x + k.width <= t.x + 2 && t.x - (k.x + k.width) < 20 && k.y < t.y + t.height && k.y + k.height > t.y)) fout(`${wat}: 🔊 staat niet naast de tekst ${JSON.stringify({ k, t })}`);
+    if (k.width < 28) fout(`${wat}: 🔊 te klein (${k.width}px)`);
+  };
+  await naast("vraag", vragen.locator(".airij").first(), ".aitekst");
+  await naast("beoordelingskaart", app.locator('.aiklaar[data-id="k1"]'), ".aitekst");
+  await naast("werkblok (laatste melding)", app.locator(".aiwerkrij").filter({ hasText: "Website bouwen" }), ".ailaatst small");
+  await naast("wachtmelding", app.locator(".aiwacht"), ".aileesinhoud .hint");
+  await app.locator(".aiwerkrij").filter({ hasText: "Website bouwen" }).locator("[data-voorlees]").click();
+  { const g = (await app.evaluate(() => window.__spraak.gezegd)).map(x => x.tekst).join(" ");
+    if (!/Website bouwen.*Claude.*footer/.test(g)) fout(`werkblok 🔊 leest: "${g}"`); }
+  if (await app.locator("#dlg[open]").count()) fout("🔊 in het werkblok opent ook de taak");
+  await app.locator(".aiwerkrij").filter({ hasText: "Website bouwen" }).locator("[data-voorlees]").click();
+  await app.locator(".aiwacht [data-voorlees]").click();
+  { const g = (await app.evaluate(() => window.__spraak.gezegd)).map(x => x.tekst).join(" ");
+    if (!/pakketten bijwerken/.test(g)) fout(`wachtmelding 🔊 leest: "${g}"`); }
+  await app.locator(".aiwacht [data-voorlees]").click();
   // 🎤 knop binnen het tekstvak, niet buiten beeld, raakt de verstuurknop niet
   const mic = vragen.locator(".airij").first().locator("[data-inspreek]"), vak = vragen.locator(".airij").first().locator("textarea");
   const rm = await mic.boundingBox(), rv = await vak.boundingBox(), rs = await vragen.locator(".airij").first().locator("[data-aiantwoordstuur]").boundingBox();
@@ -89,7 +112,7 @@ for (const breed of [1280, 390]) {
   const gezegd = await app.evaluate(() => window.__spraak.gezegd);
   const alles = gezegd.map(g => g.tekst).join(" ");
   if (!/Logo kiezen.*Welke kleur.*Contactpagina.*telefoonnummer/.test(alles)) fout(`'Lees alle vragen voor' leest: "${alles}"`);
-  if (!gezegd.length || gezegd.some(g => g.stem !== "Xander")) fout(`geen Nederlandse stem: ${JSON.stringify(gezegd[0])}`);
+  if (!gezegd.length || gezegd.some(g => g.stem !== "Google Nederlands")) fout(`niet de prettigste Nederlandse stem (Google Nederlands): ${JSON.stringify(gezegd[0])}`);
   if (!(await vragen.locator('[data-voorlees="alle"].spreekt').count())) fout("'Lees alle vragen voor' toont niet dat hij leest");
   await vragen.locator('[data-voorlees="alle"]').click();
   if (await app.locator(".spreekt").count()) fout("nogmaals tikken stopt het voorlezen niet");
@@ -117,6 +140,25 @@ for (const breed of [1280, 390]) {
   await app.evaluate(() => window.__spraak.rec.at(-1).zeg("bellen met de gemeente", true));
   if ((await not.inputValue()) !== "Bellen met de gemeente") fout(`notitie: "${await not.inputValue()}"`);
   await app.screenshot({ path: `${SHOTS}/tk-spraak-taak-${breed}.png` });
+  // Instellingen → Overig → 🔊 Voorlezen: stem kiezen, snelheid, proef (lokaal per apparaat)
+  await app.evaluate(() => localStorage.setItem("tk_instTab", JSON.stringify("overig")));
+  await app.goto(URL0 + "#instellingen"); await app.reload(); await app.waitForTimeout(800);
+  const sel = app.locator("select[data-stemkeuze]");
+  if (!(await sel.count())) fout("instelling 🔊 Voorlezen ontbreekt");
+  else {
+    const opties = await sel.locator("option").allTextContents();
+    if (!/Google Nederlands/.test(opties[0] || "") || !opties.some(o => /Microsoft Frank/.test(o)) || !opties.some(o => /Engels/.test(o))) fout("keuzelijst stemmen onvolledig: " + opties.join(" | "));
+    await sel.selectOption("Microsoft Colette");
+    await app.locator("input[data-stemsnelheid]").fill("1.2");
+    await app.locator("[data-stemproef]").click();
+    const g = await app.evaluate(() => window.__spraak.gezegd);
+    if (!g.length || g[0].stem !== "Microsoft Colette" || Math.abs(g[0].rate - 1.2) > 0.01) fout("proef gebruikt gekozen stem/snelheid niet: " + JSON.stringify(g[0]));
+    const inst = await app.evaluate(() => JSON.parse(localStorage.getItem("tk_voorlezen") || "{}"));
+    if (inst.stem !== "Microsoft Colette" || inst.snelheid !== 1.2) fout("instelling niet lokaal bewaard: " + JSON.stringify(inst));
+    if (!(await app.locator("[data-stemsnelheidtekst]").textContent()).includes("1,20")) fout("snelheid niet zichtbaar bijgewerkt");
+    await app.locator(".voorleesinst").screenshot({ path: `${SHOTS}/tk-spraak-inst-${breed}.png` });
+    await app.evaluate(() => localStorage.removeItem("tk_voorlezen"));
+  }
   if (consoleFout.length) fout("fouten in de pagina: " + consoleFout.join(" | "));
   await ctx.close();
 }
