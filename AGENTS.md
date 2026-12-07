@@ -22,6 +22,7 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
 | `js/koppeling.js`, `js/sync.js` | Google Agenda / Outlook-koppeling |
 | `js/schijf.js` | lijsten in eigen Drive/OneDrive |
 | `js/kader.js` | eerste import van `app.js`: start niet in een frame van een andere site (clickjacking) |
+| `js/bestanden.js` | bestanden bij taken (uploaden, downloadlink, verwijderen) via het doorgeefluik; het bestand staat in R2, de gegevens in `bestanden` van de taak |
 | `js/veilig.js` | ontsmetten van alles wat van buiten komt |
 | `style.css` | alle opmaak |
 | `sw.js` | service worker; `CACHE`-naam `tijdkompas-vNNN` = het versienummer dat de gebruiker ziet |
@@ -35,6 +36,8 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
 | `tests/ontkoppel.mjs` | test gelinkte accounts (Firestore nagebootst): aanmelden leest het hoofd pas als het in je eigen aliassen staat, loskoppelen haalt beide kanten weg, niets wordt automatisch weggehaald; plus vormcontrole van de regels (`familie()` wederzijds, `mezelfEraf()`) (ook in Actions) |
 | `tests/netwerk.mjs` | test dat een netwerkstoring (offline, net wakker: "Failed to fetch") geen foutmelding geeft maar als `NetwerkFout` terugkomt (ook in Actions) |
 | `tests/overgang.mjs` | test van de overgang naar het versleutelde seintje (T1): met oud/nieuw doorgeefluik en oude/nieuwe `firestore.rules` in elke volgorde blijft het seintje werken of komt er een uitleg, zonder lus en zonder dat de AI-link stilvalt (ook in Actions) |
+| `tests/bestanden.mjs` | bestanden in de app: uploaden/downloadlink/verwijderen (doorgeefluik nagebootst), bestanden op de AI-link, weggooien van een taak haalt bestanden weg en verplaatsen niet (ook in Actions) |
+| `tests/worker-bestanden.mjs` | bestanden in het doorgeefluik (R2 nagebootst): alleen met inlog en toegang tot de taak, soorten/grootte/aantal begrensd, ondertekende downloadlinks, uploaden door een agent (ook in Actions) |
 | `tests/mobiel-nav.mjs` | browsertest (Playwright, lokaal; niet in Actions): op telefoonformaat elk menu-item onderin aantikken met rijke data, controleren dat niets over de onderbalk ligt (ook geen weggegane melding), tikvlakken ≥ 44 px en dat de juiste pagina opent |
 
 ## Vaste regels bij elke wijziging
