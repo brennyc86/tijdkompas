@@ -13,8 +13,9 @@ import { verversAgendas, zetNaarAgendas, verversLinks, linkBron, doelAgendaVan, 
 import { syncTaken, takenVerbindingen, koppelTakenlijst, takenlijstVan, takenVerbindingVan, takenBesluit, dubbelDaar, dubbelDaarUitvoeren } from "./takensync.js";
 import { kiesEmoji, voorstellen } from "./emoji.js";
 import { boodschappenWeergave, initBoodschappen, focusInvoer, winkelVelden, winkelOpen, boodschappenVandaag } from "./boodschappen.js";
-import { veiligeUrl, veiligeFoto, veiligGebruik, GRENS } from "./veilig.js";
+import { veiligeUrl, veiligeFoto, veiligGebruik, GRENS, veiligeBestanden } from "./veilig.js";
 import { initAdresZoeker } from "./adres.js";
+import { bestandenKunnen, bestandUpload, bestandLink, bestandWeg, bestandAccept, grootteTekst, bestandIcoon } from "./bestanden.js";
 import { VERVOER, vervoer, bron as routeBron, routeStand, mapsSleutel, routesAan, opRoute, wisRoutes, isFysiek, routeUitleg, reistijdenLijst, reistijdWeg, reistijdZelf, isKamer, reistijd as routeReistijd } from "./route.js";
 import { familieSchrijfAgendas, verzoekenVoorMij, verzoekGedaan, idToken } from "./cloud.js";
 import { appStaat, laadFouten, allesEchtGeladen, alleAgenten, aiSein, seinVastleggen, aiLijstMag, aiGedeeldAan, lijstAlleenFamilie, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, losVanHoofd, losVanHoofdMogelijk, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink,
@@ -1224,6 +1225,15 @@ export async function aiVerwerk(bron = null) {
           const delen = [nieuwTekst, m.status ? "Status: " + AISTATUS[m.status] : "", m.bericht ? (m.vraag ? "Vraag gesteld (zie gesprek)" : "Bericht (zie gesprek)") : "", typeof m.deeltaken === "string" ? `Deeltaken bijgewerkt (${ai.deeltaken.filter(y => y.klaar).length}/${ai.deeltaken.length} klaar)` : "", m.tekst ? String(m.tekst) : ""].filter(Boolean);
           ai.log = [...ai.log, { id: m.id, t: m.tijd?.toDate?.()?.toISOString?.() || new Date().toISOString(), door, tekst: delen.join(" — ").slice(0, 4000) }].slice(-30);
           x.ai = ai; iets = true;
+          // bestand dat de agent uploadde (via het doorgeefluik): bij de taak zetten, met zijn naam
+          if (typeof m.bestand === "string") {
+            let bm = null; try { bm = veiligeBestanden([{ ...JSON.parse(m.bestand), van: "ai", door: t.naam, tijd: m.tijd?.toDate?.()?.toISOString?.() || new Date().toISOString() }])[0]; } catch {}
+            if (bm && !(x.bestanden || []).some(y => y.id === bm.id) && (x.bestanden || []).length < GRENS.bestanden) {
+              x.bestanden = [...(x.bestanden || []), bm];
+              ai.log = [...ai.log.slice(0, -1), { ...ai.log.at(-1), tekst: [ai.log.at(-1)?.tekst, `Bestand: ${bm.naam}`].filter(Boolean).join(" — ").slice(0, 4000) }];
+              toast(`📎 ${t.naam} zette „${bm.naam}” bij „${x.titel}”`);
+            }
+          }
           // links die de agent noemt (resultaat, voorbeeld, pull request…) komen bij de taak te staan, zodat je ze daar terugvindt
           const urls = [...new Set(String((m.tekst || "") + " " + (m.bericht || "")).match(/https:\/\/[^\s<>"'()]+/g) || [])].map(u => u.replace(/[.,;:!?]+$/, "")).filter(veiligeUrl).slice(0, 10);
           if (urls.length) { x.links ||= []; for (const u of urls) if (x.links.length < GRENS.links && !x.links.some(l => l.url === u)) x.links.push({ url: u, label: `${t.naam}: ${linkInfo(u).label || "link"}` }); }
@@ -3285,6 +3295,7 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
       <div><div class="veld" style="font-size:13px;color:var(--meta);margin-bottom:6px">Mails &amp; links</div>
         <div class="lijst" id="links">${(c.links || []).map((l, i) => { const inf = linkInfo(l.url); return `<div class="linkrij"><span>${esc(inf.icoon)}</span><a href="${esc(veiligeUrl(l.url) || "#")}" target="_blank" rel="noopener noreferrer">${esc(l.label || inf.label)}</a><span class="hint">${esc(inf.label)}</span><button type="button" class="x" data-linkweg="${i}" aria-label="Verwijderen">✕</button></div>`; }).join("")}
         <div class="linkrij"><span>🔗</span><input type="url" id="nieuweLink" placeholder="Plak link van een mail (Gmail/Outlook), document…"><input type="text" id="nieuwLabel" placeholder="omschrijving (optioneel)" style="max-width:180px"><button type="button" class="knop klein" data-actie="linkBij">Koppel</button></div></div></div>
+      ${bestandenBlok(c, item, nieuw)}
 
       ${isProj ? (nieuw ? `<label class="veld">Opdelen in taken — één per regel, optioneel met ~duur<textarea name="opdeling" placeholder="Slides opzetten ~2u&#10;Testopstelling controleren ~1u30&#10;Generale repetitie ~1u"></textarea></label>`
         : `<div><div class="veld" style="font-size:13px;color:var(--meta);margin-bottom:6px">${c.looptijd === "lang" ? "Losse taken in dit project <small class=\"hint\">(doorlopend werk; wat bij een tussendoel hoort, zet je in dat deelproject)</small>" : "Taken in dit project"}</div>
@@ -3449,6 +3460,8 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
     }
     const iq = b.dataset.iq;
     if (iq) { lees(); Object.assign(c, iq === "nog" ? { impact: null, inspanning: null } : { impact: IMPACTVAKKEN[iq].impact, inspanning: IMPACTVAKKEN[iq].inspanning }); teken(); return; }
+    if (b.dataset.bestandopen) { bestandOpenen(item, b.dataset.bestandopen); return; }
+    if (b.dataset.bestandweg) { lees(); bestandVerwijderen(item, b.dataset.bestandweg, () => { c.bestanden = structuredClone(item.bestanden || []); teken(); }); return; }
     const a = b.dataset.actie;
     if (a === "linkBij") {
       const url = $("#nieuweLink").value.trim(); if (!url) return;
@@ -3491,6 +3504,10 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
       lees(); const p = project(e.target.value); if (p && overzicht(p.overzicht) && !overzicht(p.overzicht).slot) c.overzicht = p.overzicht; teken();
     }
     else if (e.target.id === "depKies" && e.target.value) { lees(); c.wachtOp = [...c.wachtOp, e.target.value]; teken(); }
+    else if (e.target.dataset.bestandkies !== undefined && item) {
+      const files = [...(e.target.files || [])]; e.target.value = ""; if (!files.length) return;
+      lees(); bestandenToevoegen(item, files, () => { c.bestanden = structuredClone(item.bestanden || []); teken(); });
+    }
   };
   dlg.onkeydown = (e) => {
     if (e.key !== "Enter" || e.target.tagName === "TEXTAREA") return;
@@ -3513,6 +3530,53 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
 const lokaalDT = (x) => { const t = new Date(x); return `${dagStr(t)}T${fmtTijd(t.toISOString())}`; };
 // Gewerkte tijd: een kaal getal is hier uren ("1,5" = 1u30), anders zoals overal ("45m", "1u15")
 const leesUren = (s) => /^\s*\d+([.,]\d+)?\s*$/.test(String(s || "")) ? Math.round(parseFloat(String(s).replace(",", ".")) * 60) : leesDuur(s);
+
+// ---------- Bestanden bij een taak (js/bestanden.js; het bestand staat in de R2-bucket van het doorgeefluik) ----------
+// Alleen bij een taak die al bestaat (dan staat hij in Firebase en kan het doorgeefluik controleren dat jij hem mag zien).
+// De gegevens (naam, grootte, wie) komen meteen in de taak zelf, ook als je het venster daarna annuleert.
+function bestandenBlok(c, item, nieuw) {
+  const lijst = overzicht(c.overzicht), lijstAnders = item && c.overzicht !== item.overzicht;
+  const reden = nieuw ? "Sla de taak eerst op; daarna kun je hier bestanden toevoegen (schets, sjabloon, foto…)."
+    : lijstAnders ? "Sla eerst op (andere lijst gekozen); daarna kun je hier bestanden toevoegen."
+    : bestandenKunnen(item, { ingelogd: ingelogd(), lijst: overzicht(item.overzicht) });
+  const l = item?.bestanden || [];
+  if (!l.length && reden && nieuw) return `<div><div class="veld" style="font-size:13px;color:var(--meta);margin-bottom:6px">📎 Bestanden</div><div class="hint">${esc(reden)}</div></div>`;
+  return `<div class="bestanden"><div class="veld" style="font-size:13px;color:var(--meta);margin-bottom:6px">📎 Bestanden${l.length ? ` <small class="hint">(${l.length})</small>` : ""}</div>
+    <div class="lijst">${l.map(b => `<div class="linkrij bestandrij"><span>${bestandIcoon(b.type)}</span>
+      <button type="button" class="linkknop" data-bestandopen="${esc(b.id)}" title="Openen of downloaden">${esc(b.naam)}</button>
+      <span class="hint">${esc(grootteTekst(b.grootte))}${b.van === "ai" ? ` · van ${esc(b.door || "de agent")}` : ""}</span>
+      <button type="button" class="x" data-bestandweg="${esc(b.id)}" aria-label="Bestand verwijderen" title="Verwijderen">✕</button></div>`).join("")}</div>
+    ${reden ? `<div class="hint">${esc(reden)}</div>` : `<div class="linkrij bestandkies">
+      <label class="knop klein">📎 Bestand toevoegen<input type="file" multiple data-bestandkies accept="${esc(bestandAccept)}" hidden></label>
+      <label class="knop klein">📷 Foto<input type="file" accept="image/*" capture="environment" data-bestandkies hidden></label>
+      <span class="hint">hooguit 25 MB per bestand${lijst?.leden?.length > 1 ? "; iedereen in deze lijst (en een agent die de taak heeft) kan ze openen" : "; een agent die de taak heeft kan ze ook openen"}</span></div>`}</div>`;
+}
+async function bestandenToevoegen(x, files, klaar) {
+  const reden = bestandenKunnen(x, { ingelogd: ingelogd(), lijst: overzicht(x.overzicht) });
+  if (reden) { toast(reden); return; }
+  let n = 0;
+  for (const f of files) {
+    if ((x.bestanden || []).length >= GRENS.bestanden) { toast(`Hooguit ${GRENS.bestanden} bestanden per taak`); break; }
+    toast(`⏳ „${f.name || "foto"}” uploaden…`);
+    try { const b = await bestandUpload(x, f); x.bestanden = [...(x.bestanden || []), b]; n++; bewaar(); klaar?.(); }
+    catch (e) { toast(e.message || String(e)); }
+  }
+  if (n) toast(n === 1 ? "📎 Bestand toegevoegd" : `📎 ${n} bestanden toegevoegd`);
+}
+async function bestandOpenen(x, id) {
+  // eerst een (leeg) venster openen, anders houdt een telefoon het tegen als pop-up; daarna de downloadlink erin
+  const w = window.open("", "_blank", "noopener=no");
+  try { const url = await bestandLink(x, id); if (w) { w.opener = null; w.location.href = url; } else location.href = url; }
+  catch (e) { w?.close(); toast(e.message || String(e)); }
+}
+async function bestandVerwijderen(x, id, klaar) {
+  const b = (x.bestanden || []).find(y => y.id === id); if (!b) return;
+  if (!confirm(`„${b.naam}” verwijderen? Het bestand is daarna ook voor anderen (en de agent) weg.`)) return;
+  try { await bestandWeg(x.overzicht, x.id, id); }
+  catch (e) { if (!/niet \(meer\) bij|niet verwijderen/.test(e.message || "")) { toast(e.message || String(e)); return; } }
+  x.bestanden = (x.bestanden || []).filter(y => y.id !== id); if (!x.bestanden.length) delete x.bestanden;
+  bewaar(); klaar?.(); toast("Bestand verwijderd");
+}
 
 // Wie doet het? Meerdere mag; niemand gekozen = de hele groep. Iedereen in de lijst kan altijd meedoen of afvinken.
 function wieBlok(c) {

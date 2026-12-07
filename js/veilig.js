@@ -18,7 +18,7 @@ export function veiligeUrl(u) {
 /** Profielfoto: alleen van Google (lh3.googleusercontent.com e.d.), zodat een ander geen eigen server kan laten meekijken */
 export const veiligeFoto = (u) => { const v = veiligeUrl(u); try { return v.startsWith("https:") && new URL(v).hostname.endsWith(".googleusercontent.com") ? v : ""; } catch { return ""; } };
 /** Maxima die ook in firestore.rules staan (T7). Pas je hier iets aan, pas dan ook de regels aan (de veiligheidstest controleert dat). */
-export const GRENS = { titel: 500, omschrijving: 20000, notitie: 100000, links: 50, koersTitel: 300, mensen: 50, uitgenodigd: 20 };
+export const GRENS = { titel: 500, omschrijving: 20000, notitie: 100000, links: 50, koersTitel: 300, mensen: 50, uitgenodigd: 20, bestanden: 30 };
 const tekst = (x, max = 2000) => (typeof x === "string" ? x : x == null ? "" : String(x)).slice(0, max);
 
 // Boodschappenlijst: tekst blijft tekst (wordt bij tonen ge-escaped); soorten en supermarkten alleen als korte id
@@ -86,6 +86,22 @@ export function veiligeAfwijkingen(m) {
 export function veiligGenegeerd(m) {
   if (!m || typeof m !== "object" || Array.isArray(m)) return {};
   return Object.fromEntries(Object.entries(m).filter(([k, v]) => k.length <= 200 && typeof v === "string" && v.length <= 40).slice(-300));
+}
+
+/**
+ * Bestanden bij een taak (alleen de gegevens; het bestand zelf staat in de R2-bucket van het doorgeefluik):
+ * id = "b" + kleine letters/cijfers (zoals het doorgeefluik ze maakt), naam zonder mappen of stuurtekens, grootte in bytes,
+ * type (MIME), van = "ik" of "ai", door = naam van wie hem zette, tijd = ISO. Hooguit GRENS.bestanden per taak.
+ */
+export const veiligBestandId = (x) => typeof x === "string" && /^b[a-z0-9]{8,40}$/.test(x);
+export function veiligeBestanden(l) {
+  const gezien = new Set();
+  return (Array.isArray(l) ? l : []).filter(b => b && veiligBestandId(b.id) && !gezien.has(b.id) && gezien.add(b.id)).slice(0, GRENS.bestanden).map(b => ({
+    id: b.id, naam: tekst(String(b.naam ?? "").split(/[\\/]/).pop().replace(/[\u0000-\u001f\u007f]/g, ""), 120) || "bestand",
+    grootte: Number.isFinite(+b.grootte) && +b.grootte >= 0 ? Math.min(+b.grootte, 1e9) : 0,
+    type: typeof b.type === "string" && /^[a-z]+\/[a-z0-9.+-]{1,100}$/i.test(b.type) ? b.type : "application/octet-stream",
+    van: b.van === "ai" ? "ai" : "ik", door: tekst(b.door, 60), tijd: typeof b.tijd === "string" && !isNaN(Date.parse(b.tijd)) ? tekst(b.tijd, 40) : "",
+  }));
 }
 
 /** AI-gegevens bij een taak (status, deeltaken en logboek van de AI): alleen tekst, begrensd */
@@ -169,6 +185,7 @@ export function ontsmet(n) {
       if (Array.isArray(x.wie)) x.wie = x.wie.filter(w => typeof w === "string" && (veiligId(w) || w === "ik" || /^~[^<>"'&`]{1,100}$/.test(w)));
       for (const k of ["deadline", "streef"]) if (x[k] && !/^\d{4}-\d{2}-\d{2}(T[\d:.]+Z?)?$/.test(String(x[k]))) delete x[k];
       for (const k of ["schatting", "werkelijk"]) if (x[k] != null && !Number.isFinite(+x[k])) delete x[k]; else if (x[k] != null) x[k] = +x[k];
+      if (x.bestanden != null) { x.bestanden = veiligeBestanden(x.bestanden); if (!x.bestanden.length) delete x.bestanden; }
       if (Array.isArray(x.links)) x.links = x.links.map(l => ({ url: veiligeUrl(l?.url), label: tekst(l?.label, 200) })).filter(l => l.url);
     }
   }
