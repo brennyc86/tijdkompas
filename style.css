@@ -153,6 +153,9 @@ label.veld{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(-
 .groepkop h2{font-size:16px}
 .groepkop .tel{color:var(--meta);font-size:13px}
 .gekoppeldkop{grid-column:1/-1;margin:22px 0 4px;padding-top:12px;border-top:1px dashed var(--rand);font-size:14px;font-weight:600;color:var(--meta)}
+.gekoppeldkop.aisub{margin:12px 0 6px;padding-top:8px;font-size:13px}
+.aiaandacht .aigekoppeld{font-size:.92em}
+.aiaandacht .aieigen+.aigekoppeld{margin-left:6px;padding-left:8px;border-left:1px dashed var(--rand)}
 .groepkop .gtoevoeg{margin-left:auto;flex:none}
 
 /* ---------- agenda ---------- */

@@ -128,6 +128,16 @@ function projectVolgorde(a, b) {
   return vanGekoppeld(a) - vanGekoppeld(b) || alfa(oa, ob) || String(oa.id).localeCompare(String(ob.id)) || !!ouderVan(a) - !!ouderVan(b) || alfa(a, b);
 }
 /** Ingepland blok uit een lijst van je gekoppelde account? Niet als het item ook in een lijst van jou staat (ookIn): dan telt het als eigen */
+/** v168: binnen een project in Taken telt de eigen lijst van de taak (en haar eigen 'Ook tonen in'), niet die van het project:
+ *  een project uit je gekoppelde account dat je via 'Ook tonen in' ziet, toont zo welke taken bij je actieve inlog horen */
+const lijstGekoppeld = (t) => inFocus(t?.overzicht) || (t?.ookIn || []).some(inFocus) ? 0 : 1;
+/** v168: AI-items op volgorde van inlog: eerst die van je actieve inlog, dan onder een kopje die van je gekoppelde account (licht).
+ *  html(x) geeft de rij; gek(x) zegt of hij van het gekoppelde account is; info(x) een item voor de e-mail in het kopje */
+function aiSplits(lijst, html, gek = (x) => !!vanGekoppeld(x), info = (x) => x) {
+  const eigen = lijst.filter(x => !gek(x)), ander = lijst.filter(gek);
+  const licht = (h) => h.replace('class="', 'class="elders ');
+  return eigen.map(html).join("") + (ander.length ? gekoppeldKop(ander.map(info).filter(Boolean).concat({}), "x", "aisub") + ander.map(x => licht(html(x))).join("") : "");
+}
 const blokGekoppeld = (b) => { const it = b?.item ? taak(b.item) || project(b.item) : null; return it ? !!vanGekoppeld(it) : !inFocus(b?.overzicht); };
 function inFocus(ovId) {
   const o = overzicht(ovId), fam = sessie.familie || [];
@@ -136,7 +146,8 @@ function inFocus(ovId) {
 function markeerFocus(root) {
   for (const el of root.querySelectorAll("[data-id][data-type], [data-sub]")) {
     const x = el.dataset.sub ? taak(el.dataset.sub) : el.dataset.type === "project" ? project(el.dataset.id) : taak(el.dataset.id);
-    if (x) el.classList.toggle("elders", !!vanGekoppeld(x));   // ook in een lijst van jou getoond (ookIn): even sterk als eigen items
+    const binnenProject = x?.type === "taak" && el.closest("[data-eigenlijst]");   // v168: taken binnen een project in Taken: hun eigen lijst
+    if (x) el.classList.toggle("elders", !!(binnenProject ? lijstGekoppeld(x) : vanGekoppeld(x)));   // ook in een lijst van jou getoond (ookIn): even sterk als eigen items
   }
   for (const el of root.querySelectorAll("[data-blok]")) {
     const b = d().planning.find(b => b.id === el.dataset.blok);
@@ -854,20 +865,23 @@ function vandaag() {
 /** Op Vandaag: waar je agenten nu aan werken en wat klaarstaat om opgepakt te worden. Wat nog op een andere taak wacht,
  *  komt pas als die af is; vragen en "ter beoordeling" staan al bovenaan (aiBeoordelenBlok). */
 /** Wat er bij je AI-agenten op jou wacht (vragen, nieuwe berichten, ter beoordeling, vastgelopen/wachtend) */
-function aiTelling() {
-  const alle = [...d().projecten, ...d().taken].filter(isAi);
+function aiTelling(gekoppeld = null) {   // v168: null = alles; false = alleen je actieve inlog; true = alleen je gekoppelde account
+  const mee = (g) => gekoppeld === null || g === gekoppeld;
+  const alle = [...d().projecten, ...d().taken].filter(isAi).filter(x => mee(!!vanGekoppeld(x)));
   const vragen = alle.filter(x => (x.status !== "klaar" || x.ai?.aan) && aiVraagOpen(x)).length;
   const berichten = alle.filter(aiBerichtLos).length;
   const klaar = alle.filter(x => x.status !== "klaar" && aiStatus(x) === "beoordelen").length;
-  const wacht = Object.keys(d().aiWacht || {}).length + aiStiltes().length;
+  const wacht = Object.entries(d().aiWacht || {}).filter(([aid, x]) => mee(aiWachtGekoppeld(aid, aiWachtItem(x?.taak)))).length
+    + aiStiltes().filter(s => mee(aiWachtGekoppeld(s.aid, aiWachtItem(s.id)))).length;
   return { vragen, berichten, klaar, wacht, totaal: vragen + berichten + klaar + wacht };
 }
 /** Op Vandaag nog maar één regel: wat er op jou wacht, met een knop naar het AI-scherm */
 function aiVandaagRegel() {
-  const n = aiTelling(); if (!n.totaal) return "";
-  const delen = [n.klaar && `👀 ${n.klaar} ter beoordeling`, n.vragen && `❓ ${n.vragen} ${n.vragen === 1 ? "vraag" : "vragen"}`,
-                 n.wacht && `⏸ ${n.wacht} ${n.wacht === 1 ? "agent wacht of reageert niet" : "agenten wachten of reageren niet"}`, n.berichten && `💬 ${n.berichten} ${n.berichten === 1 ? "nieuw bericht" : "nieuwe berichten"}`].filter(Boolean);
-  return `<a class="paneel aiaandacht" href="#ai"><b>🤖 Je AI-agenten:</b> ${delen.join(" · ")} <span class="knop klein prim" style="margin-left:auto">Naar AI →</span></a>`;
+  const delen = (n) => [n.klaar && `👀 ${n.klaar} ter beoordeling`, n.vragen && `❓ ${n.vragen} ${n.vragen === 1 ? "vraag" : "vragen"}`,
+                 n.wacht && `⏸ ${n.wacht} ${n.wacht === 1 ? "agent wacht of reageert niet" : "agenten wachten of reageren niet"}`, n.berichten && `💬 ${n.berichten} ${n.berichten === 1 ? "nieuw bericht" : "nieuwe berichten"}`].filter(Boolean).join(" · ");
+  // v168: eerst wat bij je actieve inlog hoort, daarna (licht) wat van je gekoppelde account komt
+  const eigen = aiTelling(false), ander = aiTelling(true); if (!eigen.totaal && !ander.totaal) return "";
+  return `<a class="paneel aiaandacht" href="#ai"><b>🤖 Je AI-agenten:</b> ${eigen.totaal ? `<span class="aieigen">${delen(eigen)}</span>` : ""}${ander.totaal ? `<span class="elders aigekoppeld" title="Van je gekoppelde account">🔗 Gekoppeld: ${delen(ander)}</span>` : ""} <span class="knop klein prim" style="margin-left:auto">Naar AI →</span></a>`;
 }
 /** Het AI-scherm: alles van je agenten bij elkaar, plus een overzicht per agent */
 function aiPagina() {
@@ -994,8 +1008,8 @@ function aiWerkBlok() {
   if (!alle.length) return "";
   const rij = (x) => { const h = x.type === "taak" ? itemRij(x) : projectRij(x); return zichtbaar(x) ? h : h.replace('class="item', 'class="item buitenfilter'); };
   return `<h3>🤖 Je AI-agenten</h3>
-    ${bezig.length ? `<div class="hint" style="margin:-2px 0 6px">Mee bezig</div><div class="lijst">${bezig.map(rij).join("")}</div>` : ""}
-    ${klaar.length ? `<div class="hint" style="margin:${bezig.length ? 10 : -2}px 0 6px">Klaar om opgepakt te worden</div><div class="lijst">${klaar.map(rij).join("")}</div>` : ""}`;
+    ${bezig.length ? `<div class="hint" style="margin:-2px 0 6px">Mee bezig</div><div class="lijst">${aiSplits(bezig, rij)}</div>` : ""}
+    ${klaar.length ? `<div class="hint" style="margin:${bezig.length ? 10 : -2}px 0 6px">Klaar om opgepakt te worden</div><div class="lijst">${aiSplits(klaar, rij)}</div>` : ""}`;
 }
 /** Wat op jou wacht, in deze volgorde: ter beoordeling, vragen, (met wacht=true: agenten die niet verder kunnen of niet reageren), nieuwe berichten */
 function aiBeoordelenBlok(wacht = false) {
@@ -1006,20 +1020,20 @@ function aiBeoordelenBlok(wacht = false) {
 function aiBerichtenBlok(lijst) {
   if (!lijst.length) return "";
   return `<div class="paneel aibeoordeel aiberichten"><h3 style="margin-top:0">💬 Nieuwe berichten van je agenten</h3>
-    ${lijst.map(x => { const v = x.ai.chat.at(-1);
+    ${aiSplits(lijst, x => { const v = x.ai.chat.at(-1);
       return `<div class="airij"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">${aiLogo(v.naam || agentNaam(aiAgent(x)), 13)} ${esc(v.naam || agentNaam(aiAgent(x)))} · ${esc(v.t ? fmtTijd(v.t) : "")}${x.status === "klaar" ? " · al goedgekeurd" : ""}</small>
         ${voorleesKnop("b:" + x.id)}
         <div class="aitekst">${tekstMetLinks(v.tekst)}</div>
         <div class="aiinvoer">${spraakVak(`<textarea data-aiantwoord="${x.id}" rows="1" placeholder="Reageren (hoeft niet)…"></textarea>`)}<button type="button" class="knop klein" data-aiantwoordstuur="${x.id}" data-aitype="${x.type}">${aiStuurKnop(x, "Reageren", true)}</button>
-        <button type="button" class="knop klein" data-aigelezen="${x.id}" data-aitype="${x.type}">✓ Gelezen</button></div></div></div>`; }).join("")}</div>`;
+        <button type="button" class="knop klein" data-aigelezen="${x.id}" data-aitype="${x.type}">✓ Gelezen</button></div></div></div>`; })}</div>`;
 }
 function aiVragenBlok(lijst) {
   if (!lijst.length) return "";
   return `<div class="paneel aibeoordeel aivragen"><h3 style="margin-top:0">❓ Vragen van je agenten ${voorleesKnop("alle", "Lees alle vragen voor")}</h3>
-    ${lijst.map(x => { const v = x.ai.chat.at(-1);
+    ${aiSplits(lijst, x => { const v = x.ai.chat.at(-1);
       return `<div class="airij"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">${aiLogo(v.naam || agentNaam(aiAgent(x)), 13)} ${esc(v.naam || agentNaam(aiAgent(x)))}</small> ${voorleesKnop("v:" + x.id)}
         <div class="aitekst">${tekstMetLinks(v.tekst)}</div>
-        <div class="aiinvoer">${spraakVak(`<textarea data-aiantwoord="${x.id}" rows="2" placeholder="Je antwoord…"></textarea>`)}<button type="button" class="knop klein prim" data-aiantwoordstuur="${x.id}" data-aitype="${x.type}">${aiStuurKnop(x, "Antwoorden", true)}</button></div></div></div>`; }).join("")}</div>`;
+        <div class="aiinvoer">${spraakVak(`<textarea data-aiantwoord="${x.id}" rows="2" placeholder="Je antwoord…"></textarea>`)}<button type="button" class="knop klein prim" data-aiantwoordstuur="${x.id}" data-aitype="${x.type}">${aiStuurKnop(x, "Antwoorden", true)}</button></div></div></div>`; })}</div>`;
 }
 function aiKlaarBlok() {
   const lijst = [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && isAi(x) && aiStatus(x) === "beoordelen");
@@ -1028,8 +1042,9 @@ function aiKlaarBlok() {
   const hoofd = (x) => { let p = x.type === "project" ? x : x.project ? project(x.project) : null; for (let i = 0; p?.ouder && project(p.ouder) && i < 10; i++) p = project(p.ouder); return p; };
   const projecten = [...new Set(lijst.map(hoofd).filter(Boolean))].filter(p => projectLive(p).length + projectGoed(p).length > 1);
   return `<div class="paneel aibeoordeel"><h3 style="margin-top:0">🤖 Ter beoordeling <small class="hint">${lijst.length === 1 ? "een agent is klaar met één taak" : `je agenten zijn klaar met ${lijst.length} taken`}</small></h3>
-    ${projecten.map(p => `<div class="airij projallesrij"><div class="ibody"><a href="#" class="ititel" data-aiopen="${p.id}" data-aitype="project">${pIcoon(p)} ${esc(p.titel)}</a> <small class="hint">in één keer</small></div>${projectAlleKnoppen(p)}</div>`).join("")}
-    ${lijst.map(aiKlaarKaart).join("")}</div>`;
+    ${aiSplits([...projecten.map(p => ({ alles: p })), ...lijst], x => x.alles
+      ? `<div class="airij projallesrij"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.alles.id}" data-aitype="project">${pIcoon(x.alles)} ${esc(x.alles.titel)}</a> <small class="hint">in één keer</small></div>${projectAlleKnoppen(x.alles)}</div>`
+      : aiKlaarKaart(x), x => !!vanGekoppeld(x.alles || x), x => x.alles || x)}</div>`;
 }
 /** Staat deze AI-taak ter beoordeling (de agent meldde hem klaar, nog niet goedgekeurd)? */
 const aiTerBeoordeling = (x) => !!x && x.status !== "klaar" && isAi(x) && aiStatus(x) === "beoordelen";
@@ -1286,7 +1301,7 @@ function aiStiltes() {
       if (lc?.van === "ik") sinds = Date.parse(lc.t) || 0;                                                     // jouw antwoord
       else if (aiStatus(x) === "open" && ai.opmerking && ll?.door === "jij") sinds = Date.parse(ll.t) || 0;    // teruggestuurd
       else if (aiStatus(x) === "open" && ai.aan && !log.some(l => l.door && l.door !== "jij") && !chat.some(m => m.van === "ai")) sinds = Date.parse(ai.sinds || x.gemaakt || 0) || 0;   // nieuw
-      if (sinds && (!oudste || sinds < oudste.sinds)) oudste = { sinds, titel: x.titel };
+      if (sinds && (!oudste || sinds < oudste.sinds)) oudste = { sinds, titel: x.titel, id: x.id };
     }
     if (!oudste || laatst > oudste.sinds) continue;
     const min = Math.round((nu - oudste.sinds) / 60000);
@@ -1294,23 +1309,30 @@ function aiStiltes() {
   }
   return uit;
 }
+/** v168: bij welke inlog hoort een wachtende agent? Bij een taak: de lijst van die taak; anders: is de agent van je gekoppelde account */
+const aiWachtItem = (id) => id && id !== "algemeen" ? taak(id) || project(id) || null : null;
+const aiWachtGekoppeld = (aid, it) => it ? !!vanGekoppeld(it) : !!alleAgenten().find(a => a.aid === aid)?.vanUid;
 /** Bovenaan Vandaag: agenten die niet verder kunnen (toestemming nodig in hun eigen omgeving, limiet bereikt) */
 function aiWachtBlok() {
   const w = Object.entries(d().aiWacht || {}).filter(([, x]) => !(x.soort === "limiet" && x.tot && Date.parse(x.tot) < Date.now()));
   const stil = aiStiltes().filter(s => !w.some(([aid]) => aid === s.aid));                // al een wacht-melding: die zegt meer
   const duur = (m) => m < 90 ? m + " min" : m < 48 * 60 ? Math.round(m / 60) + " uur" : Math.round(m / 1440) + " dagen";
-  const stilHtml = stil.map(s => `<div class="aiwachtrij"><div><div>⚠️ <b>${esc(s.naam)}</b> reageert niet: „${esc(s.titel)}” wacht al ${duur(s.minuten)} op een reactie</div>
+  const stilRij = (s) => `<div class="aiwachtrij"><div><div>⚠️ <b>${esc(s.naam)}</b> reageert niet: „${esc(s.titel)}” wacht al ${duur(s.minuten)} op een reactie</div>
       <div class="hint">Misschien is de agent vastgelopen of draait hij niet (bijv. Claude Code-venster gesloten). Even kijken waar hij draait?</div></div>
-      <button type="button" class="knop klein" data-aistilgezien="${esc(s.aid)}|${s.sinds}" title="Deze melding weghalen tot er weer iets nieuws op de agent wacht">Gezien</button></div>`).join("");
-  if (!w.length) return stilHtml ? `<div class="paneel aiwacht">${stilHtml}</div>` : "";
+      <button type="button" class="knop klein" data-aistilgezien="${esc(s.aid)}|${s.sinds}" title="Deze melding weghalen tot er weer iets nieuws op de agent wacht">Gezien</button></div>`;
+  // v168: eerst wat bij je actieve inlog hoort (taak in een lijst van jou, anders een agent van jou), dan van je gekoppelde account
+  const regels = [...w.map(([aid, x]) => ({ aid, x })), ...stil.map(s => ({ aid: s.aid, s }))];
+  const item = (r) => aiWachtItem(r.x?.taak || r.s?.id);
+  if (!regels.length) return "";
   const tijd = (iso) => { const x = new Date(iso), nu = new Date(), dag = x.toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam" }) === nu.toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam" });
     return (dag ? "" : x.toLocaleDateString("nl-NL", { timeZone: "Europe/Amsterdam", weekday: "short", day: "numeric", month: "short" }) + " ") + x.toLocaleTimeString("nl-NL", { timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit" }); };
-  return `<div class="paneel aiwacht">${w.map(([aid, x]) => {
+  const wachtRij = ({ aid, x }) => {
     const naam = esc(agentNaam(aid) !== "AI" ? agentNaam(aid) : x.naam || "AI"), waar = x.waar ? esc(x.waar) : naam;
     const lg = aiLogo(agentNaam(aid) !== "AI" ? agentNaam(aid) : x.naam, 15);
     const kop = x.soort === "toestemming" ? `🔐 ${lg} ${naam} wacht op jouw toestemming in <b>${waar}</b>` : x.soort === "limiet" ? `⏳ ${lg} ${naam} kan even niet verder: limiet bereikt${x.tot ? ` — weer verder om <b>${esc(tijd(x.tot))}</b>` : ""}` : `⏸ ${lg} ${naam} kan niet verder`;
     return `<div class="aiwachtrij"><div><div>${kop}</div>${x.tekst ? `<div class="hint">${esc(x.tekst)}</div>` : ""}<div class="hint">sinds ${esc(tijd(x.t))}${x.taak && x.taak !== "algemeen" && (taak(x.taak) || project(x.taak)) ? ` · bij „${esc((taak(x.taak) || project(x.taak)).titel)}”` : ""}</div></div>
-      <button type="button" class="knop klein" data-aiwachtweg="${esc(aid)}" title="Melding weghalen (bijv. als je het geregeld hebt)">Gezien</button></div>`; }).join("")}${stilHtml}</div>`;
+      <button type="button" class="knop klein" data-aiwachtweg="${esc(aid)}" title="Melding weghalen (bijv. als je het geregeld hebt)">Gezien</button></div>`; };
+  return `<div class="paneel aiwacht">${aiSplits(regels, r => r.s ? stilRij(r.s) : wachtRij(r), r => aiWachtGekoppeld(r.aid, item(r)), item)}</div>`;
 }
 // bron: alleen voor tests (tests/ai-terug.mjs) — meldingen lezen/wissen zonder Firestore
 export async function aiVerwerk(bron = null) {
@@ -1690,10 +1712,10 @@ function langKaart(p) {
 }
 
 /** Scheidingskop boven wat van je gekoppelde account(s) komt */
-function gekoppeldKop(items, inhoud) {
+function gekoppeldKop(items, inhoud, klasse = "") {
   if (!items.length || !inhoud) return "";
   const mails = [...new Set(items.map(x => gelinkteInfo(overzicht(x.overzicht))?.email).filter(Boolean))];
-  return `<h3 class="gekoppeldkop">🔗 Van je gekoppelde account${mails.length > 1 ? "s" : ""}${mails.length ? " " + mails.map(esc).join(", ") : ""}</h3>`;
+  return `<h3 class="gekoppeldkop${klasse ? " " + klasse : ""}">🔗 Van je gekoppelde account${mails.length > 1 ? "s" : ""}${mails.length ? " " + mails.map(esc).join(", ") : ""}</h3>`;
 }
 // ===== Afgerond: wat heb je in een week, maand, kwartaal of jaar afgerond? =====
 const PERIODES = { week: "Week", maand: "Maand", kwartaal: "Kwartaal", jaar: "Jaar" };
@@ -1774,13 +1796,15 @@ function takenInhoud() {
     .sort((a, b) => vanGekoppeld(a) - vanGekoppeld(b) || (f.status === "klaar" ? String(b.klaarOp || "").localeCompare(String(a.klaarOp || "")) : prioriteit(b) - prioriteit(a) || alfa(a, b)));   // eerst je eigen account, dan gekoppelde; afgerond: nieuwste eerst
   let inhoud = "";
   if (f.groep === "project") {
-    if (f.status !== "klaar") lijst.sort((a, b) => vanGekoppeld(a) - vanGekoppeld(b) || alfa(a, b));   // taken binnen een groep alfabetisch; afgerond: blijft nieuwste eerst
+    // v168: binnen een project eerst de taken uit lijsten van je actieve inlog, dan die van je gekoppelde account (elk alfabetisch);
+    // afgerond: blijft nieuwste eerst, wel eerst je eigen lijsten
+    lijst.sort((a, b) => lijstGekoppeld(a) - lijstGekoppeld(b) || (f.status !== "klaar" ? alfa(a, b) : 0));
     const losse = lijst.filter(t => !t.project);
     // ook open (deel)projecten zonder taken, zodat je er met ＋ Taak meteen de eerste in zet (niet bij zoeken of alleen afgerond)
     const leegOok = !f.zoek && f.status !== "klaar";
     const proj = d().projecten.filter(p => lijst.some(t => t.project === p.id) || (leegOok && p.status !== "klaar" && zichtbaar(p))).sort(projectVolgorde);   // eigen account eerst, dan alfabetisch; deelprojecten onder hun project
     const groep = (p) => `<div class="groep${ouderVan(p) ? " deelgroep" : ""}"><div class="groepkop" data-id="${p.id}" data-type="project"><span class="picoon" style="color:${ovKleur(p.overzicht)}">${pIcoon(p)}</span><h2>${ouderVan(p) ? `<small class="hint">${esc(ouderVan(p).titel)} › </small>` : ""}${esc(p.titel)}${isLang(p) ? ` <small class="hint">♾️</small>` : ""}</h2><span class="tel">${lijst.filter(t => t.project === p.id).length}</span>${p.status === "klaar" ? "" : `<button type="button" class="knop klein gtoevoeg" data-taakin="${p.id}" title="Nieuwe taak in „${esc(p.titel)}”">＋ Taak</button>${isLang(p) ? `<button type="button" class="knop klein gtoevoeg" data-deelin="${p.id}" title="Nieuw deelproject (tussendoel) in „${esc(p.titel)}”">＋ Deelproject</button>` : ""}`}</div>
-      <div class="lijst">${lijst.filter(t => t.project === p.id).map(t => itemRij(t, { toonProject: false })).join("") || (deelprojecten(p.id).length ? "" : `<div class="hint">Nog geen ${f.status === "open" ? "open " : ""}taken</div>`)}</div></div>`;
+      <div class="lijst" data-eigenlijst>${lijst.filter(t => t.project === p.id).map(t => itemRij(t, { toonProject: false })).join("") || (deelprojecten(p.id).length ? "" : `<div class="hint">Nog geen ${f.status === "open" ? "open " : ""}taken</div>`)}</div></div>`;
     const losGroep = (l) => l.length ? `<div class="groep"><div class="groepkop"><span>○</span><h2>Losse taken</h2><span class="tel">${l.length}</span></div><div class="lijst">${l.map(t => itemRij(t)).join("")}</div></div>` : "";
     const deel = (g) => proj.filter(p => vanGekoppeld(p) === g).map(groep).join("") + losGroep(losse.filter(t => vanGekoppeld(t) === g));
     inhoud = deel(0) + gekoppeldKop([...proj, ...losse].filter(x => vanGekoppeld(x)), deel(1)) + deel(1);

@@ -24,6 +24,9 @@ jobs:
       - name: Test terugsturen naar de agent (aandacht/seintje)
         working-directory: tests
         run: node ai-terug.mjs
+      - name: Test scheiding actieve inlog / gekoppeld account (AI-scherm, Vandaag, Taken per project)
+        working-directory: tests
+        run: node inlog-scheiding.mjs
       - name: Test geen internet (geen 'Failed to fetch'-melding, wel later opnieuw)
         working-directory: tests
         run: node netwerk.mjs
