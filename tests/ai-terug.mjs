@@ -390,5 +390,34 @@ if (T("toud").ai.status !== "beoordelen" || aandacht("toud").length) fout(`oude 
   sessie.ik = null; sessie.familie = []; C.cloud.familie = []; C.cloud.hoofdUid = null;
 }
 
+// ---- v161: een bestand dat de agent terugzet (melding met 'bestand', gezet door het doorgeefluik) komt bij de taak ----
+{
+  const { aiVerwerk } = await import(ROOT + "/js/app.js");
+  const SL = "x".repeat(40), P = `"'><xss-b data-xss="1">`;
+  opslag.d.taken.push({ id: "tbst", type: "taak", overzicht: "werk", titel: "Presentatie maken", status: "open", ai: ai({ status: "bezig" }) });
+  let id = 0;
+  const mld = (velden) => ({ id: "f" + (++id), taak: "tbst", door: "Claude", tijd: { toDate: () => new Date() }, ...velden });
+  const bron = (lijst) => ({ lees: async (k) => k === SL ? lijst.splice(0) : [], wis: async () => {} });
+  const B = JSON.stringify({ id: "bresultaat01", naam: "resultaat.pptx", grootte: 2048, type: "application/vnd.openxmlformats-officedocument.presentationml.presentation" });
+  await aiVerwerk(bron([mld({ bestand: B })]));
+  const x = T("tbst"), b = x.bestanden?.[0];
+  if (!b || b.id !== "bresultaat01" || b.van !== "ai" || b.door !== "Claude" || b.naam !== "resultaat.pptx") fout(`bestand van de agent niet bij de taak: ${JSON.stringify(x.bestanden)}`);
+  if (!/Bestand: resultaat\.pptx/.test(x.ai.log.at(-1)?.tekst || "")) fout("bestand van de agent niet in het logboek");
+  // dezelfde nog eens, een vijandige en een kapotte: niets dubbel, niets vreemds
+  await aiVerwerk(bron([mld({ bestand: B }), mld({ bestand: JSON.stringify({ id: P, naam: P }) }), mld({ bestand: "{kapot" }),
+    mld({ bestand: JSON.stringify({ id: "bandere0001", naam: "../../" + P + ".pdf", type: "text/html", grootte: "veel" }) })]));
+  if (x.bestanden.length !== 2) fout(`bestanden na dubbele/vijandige meldingen: ${JSON.stringify(x.bestanden)}`);
+  const v = x.bestanden[1] || {};
+  if (v.naam?.includes("/") || v.grootte !== 0 || v.van !== "ai") fout(`vijandig bestand niet ontsmet: ${JSON.stringify(v)}`);
+  // in het taakvenster: de bestanden met de naam van de agent; niet ingelogd → uitleg in plaats van de knop
+  location.hash = "#taken"; bewaar();
+  klik(main.querySelector('.item[data-id="tbst"]'), "taak met bestanden");
+  const rijen = [...dlg.querySelectorAll(".bestandrij")];
+  if (rijen.length !== 2 || !/van Claude/.test(rijen[0].textContent) || !rijen[0].querySelector('[data-bestandopen="bresultaat01"]')) fout("taakvenster: bestanden niet (goed) getekend");
+  if (dlg.querySelector("[data-bestandkies]") || !/Log in om bestanden/.test(dlg.textContent)) fout("taakvenster: zonder inlog toch een uploadknop of geen uitleg");
+  if (dlg.querySelector("xss-b")) fout("taakvenster: bestandsnaam niet ge-escaped");
+  dlg.close("");
+}
+
 console.log(fouten.length ? "FOUT:\n- " + [...new Set(fouten)].join("\n- ") : "✓ ai-terug-test geslaagd");
 process.exit(fouten.length ? 1 : 0);

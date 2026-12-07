@@ -91,7 +91,8 @@ const vijand = {
   projecten: [{ id: "p1", type: "project", overzicht: "goed", titel: "Project " + P, notitie: P, status: "open", deadline: P }],
   taken: [
     { id: "t1", type: "taak", overzicht: "goed", project: "p1", titel: "Taak " + P, notitie: P, status: "open", deadline: `2026-12-01"><xss-d>`, streef: P,
-      schatting: P, links: [{ url: "javascript:alert(1)", label: P }, { url: `https://ok.nl/"><xss-l>`, label: "ok" }], wie: [P, "~" + P, "anderUid"], wachtOp: [P] },
+      schatting: P, links: [{ url: "javascript:alert(1)", label: P }, { url: `https://ok.nl/"><xss-l>`, label: "ok" }], wie: [P, "~" + P, "anderUid"], wachtOp: [P],
+      bestanden: [{ id: "babcdefgh01", naam: P + ".pdf", grootte: P, type: P, van: "ai", door: P }, { id: P, naam: "x.pdf" }, { id: "babcdefgh02", naam: "../../" + P, type: "application/pdf", grootte: 12345 }] },
     { id: "t2", type: "taak", overzicht: "goed", titel: P, status: "klaar", klaarOp: "2026-11-10T10:00:00Z", werkelijk: 30, wie: [] },
     { id: `t3"><xss-i>`, type: "taak", overzicht: "goed", titel: "weg", status: "open" },
   ],
@@ -190,6 +191,7 @@ function allesTekenen(ronde) {
     const rij = main.querySelector(`.item[data-id="${id}"]`);
     try { rij?.dispatchEvent(new window.Event("click", { bubbles: true })); } catch (e) { fout(`${ronde}/editor ${id}: ${e.message}`); }
     controleer(`${ronde}/editor ${id}`);
+    if (id === "t1" && !document.querySelector("#dlg .bestandrij")) fout(`${ronde}/editor t1: bestanden niet getekend`);
     document.querySelector("#dlg").close?.("");
   }
   // zelf inplannen (voorstellen) en week aanpassen (afwijkingen)
@@ -327,8 +329,10 @@ allesTekenen("zonder filter");
     titel: getal(/d\.titel is string && d\.titel\.size\(\) <= (\d+)\)\)\s*&& \(!\('omschrijving'/), omschrijving: getal(/d\.omschrijving\.size\(\) <= (\d+)/),
     notitie: getal(/d\.notitie\.size\(\) <= (\d+)/), links: getal(/d\.links\.size\(\) <= (\d+)/),
     koersTitel: getal(/function koersOk\(\) \{[\s\S]*?d\.titel\.size\(\) <= (\d+)/), uitgenodigd: getal(/get\('uitgenodigd', \[\]\)\.size\(\) <= (\d+)/),
-    mensen: getal(/function inhoudOk[\s\S]*?get\('mensen', \[\]\)\.size\(\) <= (\d+)/),
+    mensen: getal(/function inhoudOk[\s\S]*?get\('mensen', \[\]\)\.size\(\) <= (\d+)/), bestanden: getal(/d\.bestanden\.size\(\) <= (\d+)/),
   };
+  // het doorgeefluik telt per taak ook hooguit zoveel bestanden
+  if (+(fs.readFileSync(ROOT + "/worker/agenda-doorgeef.js", "utf8").match(/BESTANDEN_PER_TAAK = (\d+)/)?.[1]) !== GRENS.bestanden) fout("doorgeefluik: BESTANDEN_PER_TAAK ≠ GRENS.bestanden");
   for (const [k, v] of Object.entries(GRENS)) if (inRegels[k] !== v) fout(`grens ${k}: regels ${inRegels[k]}, js/veilig.js ${v}`);
   if (!/allow create, update:[^\n]*itemGrootteOk\(\)/.test(r) || (r.match(/&& koersOk\(\)/g) || []).length !== 2) fout("firestore.rules: grenzen niet bij items of koers (lijst én map) gebruikt");
   // de app kort te lange teksten in vóór het schrijven

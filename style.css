@@ -205,6 +205,10 @@ dialog form{display:flex;flex-direction:column;max-height:calc(100vh - 40px)}
 .linkrij{display:flex;align-items:center;gap:8px;padding:6px 8px;background:var(--bg2);border-radius:8px;font-size:13px}
 .linkrij a{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:none}
 .linkrij input{flex:1;padding:4px 8px}
+.bestandrij .linkknop{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;background:none;border:0;padding:6px 0;min-height:32px;color:var(--accent,inherit);font:inherit;cursor:pointer;text-decoration:underline}
+.bestandrij .hint{white-space:nowrap}
+.bestandkies{flex-wrap:wrap;background:none;padding:6px 0}
+.bestandkies label.knop{cursor:pointer}
 .x{background:none;border:0;color:var(--zacht);cursor:pointer;font-size:16px;padding:0 4px}
 .x:hover{color:var(--rood)}
 .subtaken .item{padding:7px 10px}
