@@ -1,0 +1,125 @@
+// Tijdkompas — bekijk-tabblad (bekijk.html?taak=<id>, v166).
+// Toont de testomgeving van een AI-taak in een frame, met bovenin de knoppen "Afsluiten, goedkeuren en live zetten" en
+// "Terug naar <agent>". Deze pagina maakt zelf géén verbinding met de cloud en schrijft niets in de opslag: twee tabbladen
+// die allebei synchroniseren kunnen botsen. De knoppen gaan via een BroadcastChannel (alleen binnen deze site) naar één open
+// Tijdkompas-tabblad, dat ze uitvoert met precies dezelfde code als de knoppen in de app (zie "Bekijk-tabblad" in app.js).
+import "./kader.js";   // eerst: niet in een frame van een andere site (de knoppen keuren goed)
+import { testlinkVan, veiligeTestlink, insluitbaar } from "./testlink.js";
+
+const $ = (s) => document.querySelector(s);
+const id = new URLSearchParams(location.search).get("taak") || "";
+const kanaal = (() => { try { return new BroadcastChannel("tijdkompas-bekijk"); } catch { return null; } })();
+const nieuweVraag = () => Math.random().toString(36).slice(2, 12);
+let info = null, klaar = false;
+
+function meld(tekst, soort = "") {
+  const m = $("#melding"); m.hidden = !tekst; m.className = "bmelding" + (soort ? " " + soort : "");
+  m.replaceChildren(); if (!tekst) return;
+  m.append(tekst);
+  return m;
+}
+const knop = (label, f) => { const b = document.createElement("button"); b.type = "button"; b.className = "knop klein"; b.textContent = label; b.addEventListener("click", f); return b; };
+const link = (label, href) => { const a = document.createElement("a"); a.className = "knop klein"; a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = label; return a; };
+
+/** Welke Tijdkompas-tabbladen zijn er open, en wat weten ze van deze taak? → [{ tab, info, zichtbaar }] */
+function zoekTabs(wacht = 500) {
+  return new Promise((klaarMet) => {
+    if (!kanaal) return klaarMet([]);
+    const vraag = nieuweVraag(), uit = [];
+    const luister = (e) => { const m = e.data; if (m?.soort === "hier" && m.vraag === vraag && typeof m.tab === "string") uit.push(m); };
+    kanaal.addEventListener("message", luister);
+    kanaal.postMessage({ soort: "wie", id, vraag });
+    setTimeout(() => { kanaal.removeEventListener("message", luister); klaarMet(uit); }, wacht);
+  });
+}
+/** Eén tabblad (dat de taak kent) laten uitvoeren; antwoord { ok, tekst } of null (geen Tijdkompas open / geen antwoord) */
+async function doe(actie, tekst = "") {
+  const tabs = (await zoekTabs()).filter(t => t.info);
+  if (!tabs.length) return null;
+  const tab = (tabs.find(t => t.zichtbaar) || tabs[0]).tab, vraag = nieuweVraag();
+  return new Promise((klaarMet) => {
+    const luister = (e) => { const m = e.data; if (m?.soort === "gedaan" && m.vraag === vraag) { kanaal.removeEventListener("message", luister); clearTimeout(h); klaarMet({ ok: !!m.ok, tekst: String(m.tekst || "") }); } };
+    const h = setTimeout(() => { kanaal.removeEventListener("message", luister); klaarMet(null); }, 6000);
+    kanaal.addEventListener("message", luister);
+    kanaal.postMessage({ soort: "doe", aan: tab, id, vraag, actie, tekst });
+  });
+}
+function geenTijdkompas() {
+  const m = meld("Tijdkompas staat niet open in deze browser, dus deze knop kan niets doen. Open Tijdkompas (met dezelfde inlog) en probeer het opnieuw, of keur het daar goed. ", "fout");
+  m.append(link("Tijdkompas openen ↗", "./#ai"));
+}
+/** Zonder open Tijdkompas: de taak uit de lokale opslag lezen (alleen lezen) */
+function lokaleInfo() {
+  try {
+    const d = JSON.parse(localStorage.getItem("tijdkompas_v1") || "null");
+    const x = [...(d?.taken || []), ...(d?.projecten || [])].find(y => y?.id === id);
+    if (!x?.ai?.aan) return null;
+    const naam = (d.aiToegang || []).find(t => t.aid === x.ai.agent)?.naam || "AI";
+    return { titel: String(x.titel || "").slice(0, 300), agent: String(naam).slice(0, 60), testlink: testlinkVan(x), klaar: x.status === "klaar",
+             beoordelen: x.status !== "klaar" && x.ai.status === "beoordelen", live: true, open: 0, lokaal: true };
+  } catch { return null; }
+}
+function toon() {
+  $("#titel").textContent = info.titel || "Bekijken en testen";
+  document.title = `${info.titel} — bekijken en testen`;
+  $("#terugNaam").textContent = `Terug naar ${info.agent || "AI"}`;
+  $("#sub").textContent = info.klaar ? "✓ al goedgekeurd" : info.beoordelen ? `${info.agent} is klaar — bekijk en test het hieronder` : `${info.agent} is hier nog mee bezig (niet ter beoordeling)`;
+  if (!info.live) { $("#goed").querySelector(".lang").textContent = "Afsluiten en goedkeuren"; $("#goed").querySelector(".kort").textContent = "Goedkeuren"; }
+  $("#goed").disabled = klaar || info.klaar || !info.beoordelen;
+  $("#terug").disabled = klaar || info.klaar;
+  const url = veiligeTestlink(info.testlink);
+  if (!url) { meld("Bij deze taak staat (nog) geen testlink. Vraag de agent om in zijn melding 'Testlink: https://…' te zetten.", "fout"); return; }
+  const a = $("#apart"); a.href = url; a.hidden = false;
+  const f = $("#kader");
+  if (!f.src) {
+    if (insluitbaar(url)) { f.src = url; f.hidden = false; }
+    else { const m = meld("Deze site laat zich niet insluiten — open hem hier: "); m.append(link("↗ " + new URL(url).hostname, url)); }
+  }
+}
+async function start() {
+  if (!/^[A-Za-z0-9_-]{1,100}$/.test(id)) { $("#sub").textContent = ""; meld("Deze link klopt niet (geen taak).", "fout"); return; }
+  const tabs = await zoekTabs(700), metInfo = tabs.find(t => t.info);
+  info = metInfo?.info || lokaleInfo();
+  if (!info) {
+    $("#sub").textContent = "";
+    if (tabs.length) meld("Deze taak staat niet (meer) in je Tijdkompas.", "fout");
+    else geenTijdkompas();
+    return;
+  }
+  toon();
+  if (!metInfo) $("#sub").textContent += " · Tijdkompas staat niet open: open het om goed te keuren";
+}
+
+$("#goed").addEventListener("click", async () => {
+  if (!info || klaar) return;
+  if (info.open && !confirm(`Ook de ${info.open} open ${info.open === 1 ? "taak" : "taken"} in dit project ${info.open === 1 ? "wordt" : "worden"} afgevinkt. Doorgaan?`)) return;
+  $("#goed").disabled = $("#terug").disabled = true;
+  const r = await doe(info.live ? "goedlive" : "goed");
+  if (!r) { $("#goed").disabled = $("#terug").disabled = false; geenTijdkompas(); return; }
+  if (!r.ok) { $("#goed").disabled = $("#terug").disabled = false; meld(r.tekst || "Dat lukte niet.", "fout"); return; }
+  klaar = true; $("#terugvak").hidden = true;
+  meld("✓ " + r.tekst + " Dit tabblad gaat dicht…", "goed");
+  setTimeout(() => {
+    window.close();   // lukt alleen als de browser het toestaat (meestal wel: geopend vanuit Tijdkompas)
+    setTimeout(() => { const m = meld("✓ " + r.tekst + " Je kunt dit tabblad sluiten.", "goed"); m.append(" ", knop("Sluiten", () => window.close())); }, 400);
+  }, 1200);
+});
+$("#terug").addEventListener("click", () => {
+  if (!info || klaar) return;
+  const v = $("#terugvak"); v.hidden = !v.hidden;
+  if (!v.hidden) $("#terugtekst").focus();
+});
+$("#terugweg").addEventListener("click", () => { $("#terugvak").hidden = true; });
+$("#terugvak").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const tekst = $("#terugtekst").value.trim();
+  if (!tekst) { $("#terugtekst").focus(); return; }
+  const sb = e.submitter || $("#terugvak button[type=submit]"); sb.disabled = true;
+  const r = await doe("terug", tekst);
+  sb.disabled = false;
+  if (!r) { geenTijdkompas(); return; }
+  if (!r.ok) { meld(r.tekst || "Dat lukte niet.", "fout"); return; }
+  klaar = true; $("#terugvak").hidden = true; $("#goed").disabled = $("#terug").disabled = true;
+  const m = meld("↩ " + r.tekst + " ", "goed"); m.append(knop("Tabblad sluiten", () => window.close()));
+});
+start();

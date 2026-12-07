@@ -15,6 +15,7 @@ import { kiesEmoji, voorstellen } from "./emoji.js";
 import { boodschappenWeergave, initBoodschappen, focusInvoer, winkelVelden, winkelOpen, boodschappenVandaag } from "./boodschappen.js";
 import { veiligeUrl, veiligeFoto, veiligGebruik, GRENS, veiligeBestanden } from "./veilig.js";
 import { initAdresZoeker } from "./adres.js";
+import { testlinkVan } from "./testlink.js";
 import { bestandenKunnen, bestandUpload, bestandLink, bestandWeg, bestandAccept, grootteTekst, bestandIcoon } from "./bestanden.js";
 import { VERVOER, vervoer, bron as routeBron, routeStand, mapsSleutel, routesAan, opRoute, wisRoutes, isFysiek, routeUitleg, reistijdenLijst, reistijdWeg, reistijdZelf, isKamer, reistijd as routeReistijd } from "./route.js";
 import { familieSchrijfAgendas, verzoekenVoorMij, verzoekGedaan, idToken } from "./cloud.js";
@@ -855,7 +856,7 @@ function vandaag() {
 function aiTelling() {
   const alle = [...d().projecten, ...d().taken].filter(isAi);
   const vragen = alle.filter(x => (x.status !== "klaar" || x.ai?.aan) && aiVraagOpen(x)).length;
-  const berichten = alle.filter(x => aiBerichtNieuw(x)).length;
+  const berichten = alle.filter(aiBerichtLos).length;
   const klaar = alle.filter(x => x.status !== "klaar" && aiStatus(x) === "beoordelen").length;
   const wacht = Object.keys(d().aiWacht || {}).length + aiStiltes().length;
   return { vragen, berichten, klaar, wacht, totaal: vragen + berichten + klaar + wacht };
@@ -998,7 +999,7 @@ function aiWerkBlok() {
 /** Wat op jou wacht, in deze volgorde: ter beoordeling, vragen, (met wacht=true: agenten die niet verder kunnen of niet reageren), nieuwe berichten */
 function aiBeoordelenBlok(wacht = false) {
   const vragen = [...d().projecten, ...d().taken].filter(x => (x.status !== "klaar" || x.ai?.aan) && isAi(x) && aiVraagOpen(x));   // uit alle lijsten: een agent die wacht, wil je zien
-  const berichten = [...d().projecten, ...d().taken].filter(x => isAi(x) && aiBerichtNieuw(x)).sort((a, b) => String(b.ai.chat.at(-1).t).localeCompare(String(a.ai.chat.at(-1).t)));
+  const berichten = [...d().projecten, ...d().taken].filter(x => isAi(x) && aiBerichtLos(x)).sort((a, b) => String(b.ai.chat.at(-1).t).localeCompare(String(a.ai.chat.at(-1).t)));
   return aiKlaarBlok() + aiVragenBlok(vragen) + (wacht ? aiWachtBlok() : "") + aiBerichtenBlok(berichten);
 }
 function aiBerichtenBlok(lijst) {
@@ -1006,7 +1007,7 @@ function aiBerichtenBlok(lijst) {
   return `<div class="paneel aibeoordeel aiberichten"><h3 style="margin-top:0">💬 Nieuwe berichten van je agenten</h3>
     ${lijst.map(x => { const v = x.ai.chat.at(-1);
       return `<div class="airij"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">${aiLogo(v.naam || agentNaam(aiAgent(x)), 13)} ${esc(v.naam || agentNaam(aiAgent(x)))} · ${esc(v.t ? fmtTijd(v.t) : "")}${x.status === "klaar" ? " · al goedgekeurd" : ""}</small>
-        <div class="aitekst">${esc(v.tekst)}</div>
+        <div class="aitekst">${tekstMetLinks(v.tekst)}</div>
         <div class="aiinvoer"><textarea data-aiantwoord="${x.id}" rows="1" placeholder="Reageren (hoeft niet)…"></textarea><button type="button" class="knop klein" data-aiantwoordstuur="${x.id}" data-aitype="${x.type}">${aiStuurKnop(x, "Reageren", true)}</button>
         <button type="button" class="knop klein" data-aigelezen="${x.id}" data-aitype="${x.type}">✓ Gelezen</button></div></div></div>`; }).join("")}</div>`;
 }
@@ -1015,7 +1016,7 @@ function aiVragenBlok(lijst) {
   return `<div class="paneel aibeoordeel aivragen"><h3 style="margin-top:0">❓ Vragen van je agenten</h3>
     ${lijst.map(x => { const v = x.ai.chat.at(-1);
       return `<div class="airij"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">${aiLogo(v.naam || agentNaam(aiAgent(x)), 13)} ${esc(v.naam || agentNaam(aiAgent(x)))}</small>
-        <div class="aitekst">${esc(v.tekst)}</div>
+        <div class="aitekst">${tekstMetLinks(v.tekst)}</div>
         <div class="aiinvoer"><textarea data-aiantwoord="${x.id}" rows="2" placeholder="Je antwoord…"></textarea><button type="button" class="knop klein prim" data-aiantwoordstuur="${x.id}" data-aitype="${x.type}">${aiStuurKnop(x, "Antwoorden", true)}</button></div></div></div>`; }).join("")}</div>`;
 }
 function aiKlaarBlok() {
@@ -1026,11 +1027,49 @@ function aiKlaarBlok() {
   const projecten = [...new Set(lijst.map(hoofd).filter(Boolean))].filter(p => projectLive(p).length + projectGoed(p).length > 1);
   return `<div class="paneel aibeoordeel"><h3 style="margin-top:0">🤖 Ter beoordeling <small class="hint">${lijst.length === 1 ? "een agent is klaar met één taak" : `je agenten zijn klaar met ${lijst.length} taken`}</small></h3>
     ${projecten.map(p => `<div class="airij projallesrij"><div class="ibody"><a href="#" class="ititel" data-aiopen="${p.id}" data-aitype="project">${pIcoon(p)} ${esc(p.titel)}</a> <small class="hint">in één keer</small></div>${projectAlleKnoppen(p)}</div>`).join("")}
-    ${lijst.map(x => { const laatste = (x.ai?.log || []).at(-1);
-      return `<div class="airij" data-id="${x.id}" data-type="${x.type}"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">${aiLogo(agentNaam(aiAgent(x)), 13)} ${esc(agentNaam(aiAgent(x)))}</small>
-        ${laatste ? `<div class="hint aitekst">${esc(laatste.door || "AI")}: ${esc(laatste.tekst).slice(0, 400)}</div>` : ""}</div>
-        <div class="aiknoppen">${aiLiveKnop(x)}<button type="button" class="knop klein ${aiLiveOpen(x) ? "" : "prim"}" data-aigoed="${x.id}" data-aitype="${x.type}">✓ Goedkeuren</button>
-        <button type="button" class="knop klein" data-aiterug="${x.id}" data-aitype="${x.type}">↩ Terug naar ${esc(agentNaam(aiAgent(x)))}</button></div></div>`; }).join("")}</div>`;
+    ${lijst.map(aiKlaarKaart).join("")}</div>`;
+}
+/** Staat deze AI-taak ter beoordeling (de agent meldde hem klaar, nog niet goedgekeurd)? */
+const aiTerBeoordeling = (x) => !!x && x.status !== "klaar" && isAi(x) && aiStatus(x) === "beoordelen";
+/** Een nieuw bericht dat niet al in een kaart 'Ter beoordeling' staat (v166: die twee zijn samengevoegd tot één kaart) */
+const aiBerichtLos = (x) => aiBerichtNieuw(x) && !aiTerBeoordeling(x);
+/** Tekst veilig als HTML, met klikbare https-links (enters blijven staan via white-space:pre-wrap van .aitekst) */
+function tekstMetLinks(t) {
+  return String(t ?? "").split(/(https:\/\/[^\s<>"'`]+)/g).map((deel, i) => {
+    if (i % 2 === 0) return esc(deel);
+    const schoon = deel.replace(/[.,;:!?)\]]+$/, ""), u = veiligeUrl(schoon);
+    return (u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(schoon)}</a>` : esc(schoon)) + esc(deel.slice(schoon.length));
+  }).join("");
+}
+/** Wat de agent bij het klaarmelden schreef: zijn toelichting (logboek, zonder 'Status: …' e.d.) en zijn laatste bericht in het
+ *  gesprek sinds jouw laatste bericht. Oudste eerst; dubbel weggelaten. */
+function aiKlaarTekst(x) {
+  const chat = x.ai?.chat || [], ikT = String([...chat].reverse().find(m => m.van === "ik")?.t || "");
+  const ber = [...chat].reverse().find(m => m.van === "ai" && !m.vraag && String(m.t || "") > ikT);
+  const log = [...(x.ai?.log || [])].reverse().find(l => l.door && l.door !== "jij");
+  const toel = log ? String(log.tekst || "").split(" — ").filter(d => !/^(Status: .*|Bericht \(zie gesprek\)|Vraag gesteld \(zie gesprek\)|Deeltaken bijgewerkt \(.*|Bestand: .*)$/.test(d)).join(" — ").trim() : "";
+  const uit = [];
+  if (toel && !(ber && ber.tekst.includes(toel))) uit.push({ t: log.t, tekst: toel });
+  if (ber) uit.push({ t: ber.t, tekst: ber.tekst });
+  return uit.sort((a, b) => String(a.t || "").localeCompare(String(b.t || "")));
+}
+/** Knoppen bij iets dat ter beoordeling staat (v166). Met testomgeving (testlink of open deeltaak 'Live zetten'):
+ *  🔍 Bekijken en testen (nieuw tabblad, alleen met testlink) · 🚀 Goedkeuren en live zetten · ↩ Terug. Anders: ✓ Goedkeuren · ↩ Terug. */
+function aiKlaarKnoppen(x, goedTekst = "✓ Goedkeuren") {
+  const naam = esc(agentNaam(aiAgent(x))), test = testlinkVan(x), lk = aiLiveKnop(x);
+  const wachtLive = lk.includes("⏳");   // akkoord al gegeven (oude knop 🚀 of 'Alles live zetten'): de agent is ermee bezig
+  const bekijk = test ? `<a class="knop klein" href="bekijk.html?taak=${encodeURIComponent(x.id)}" target="_blank" rel="noopener" title="Opent in een nieuw tabblad: de testomgeving met bovenin de knoppen goedkeuren en terugsturen">🔍 Bekijken en testen</a>` : "";
+  const goed = (test || aiLiveOpen(x)) && !wachtLive
+    ? `<button type="button" class="knop klein prim" data-aigoedlive="${x.id}" data-aitype="${x.type}" title="Goedkeuren en ${naam} akkoord geven om het live te zetten; ${naam} meldt daarna waar het live staat">🚀 Goedkeuren en live zetten</button>`
+    : `${wachtLive ? lk : ""}<button type="button" class="knop klein prim" data-aigoed="${x.id}" data-aitype="${x.type}">${goedTekst}</button>`;
+  return `<div class="aiknoppen">${bekijk}${goed}<button type="button" class="knop klein" data-aiterug="${x.id}" data-aitype="${x.type}">↩ Terug naar ${naam}</button></div>`;
+}
+/** Eén kaart per taak ter beoordeling: titel, agent, wat hij schreef (volledig, met enters en links) en de knoppen */
+function aiKlaarKaart(x) {
+  const naam = agentNaam(aiAgent(x)), delen = aiKlaarTekst(x), test = testlinkVan(x);
+  return `<div class="airij aiklaar" data-id="${x.id}" data-type="${x.type}"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">${aiLogo(naam, 13)} ${esc(naam)}${delen.at(-1)?.t ? " · " + esc(fmtTijd(delen.at(-1).t)) : ""}${test ? " · 🔍 staat in een testomgeving" : ""}</small>
+    ${delen.map(v => `<div class="aitekst">${tekstMetLinks(v.tekst)}</div>`).join("")}
+    ${aiKlaarKnoppen(x)}</div></div>`;
 }
 const aiItem = (id, type) => type === "project" ? project(id) : taak(id);
 function aiLog(x, tekst, door = "jij") {
@@ -1045,12 +1084,60 @@ function aiGoedkeuren(x) {
   toast(`✓ „${x.titel}” goedgekeurd en afgevinkt`); render();
 }
 function aiGoedkeurenZelf(x, open = []) {
+  aiZetGelezen(x);   // v166: het bericht bij deze taak komt niet terug onder 'Nieuwe berichten'
   const voor = { ai: aiStatus(x), ...(x.ai?.opmerking ? { opmerking: x.ai.opmerking } : {}) };   // om bij heropenen terug te zetten (bijv. weer ter beoordeling)
   aiLog(x, "Goedgekeurd en afgevinkt");
   x.ai = { ...x.ai, status: "open", opmerking: "" };
   for (const t of open) rondAf(t, null);
   rondAf(x, null, new Date(), voor);
 }
+/** "🚀 Goedkeuren en live zetten" (v166): de agent krijgt in het gesprek het akkoord om live te zetten (dat geeft hem een
+ *  seintje, ook bij een goedgekeurde taak) en de taak is meteen goedgekeurd: één klik. De agent meldt daarna met een bericht
+ *  waar het live staat. bevestigd = al gevraagd (bekijk-tabblad): dan hier geen pop-up. */
+function aiGoedLive(x, bevestigd = false) {
+  if (!x || x.status === "klaar" || !isAi(x)) return false;
+  const open = x.type === "project" ? d().taken.filter(t => t.project === x.id && t.status !== "klaar") : [];
+  if (open.length && !bevestigd && !confirm(`„${x.titel}” goedkeuren en live laten zetten? Ook de ${open.length} open ${open.length === 1 ? "taak" : "taken"} in dit project ${open.length === 1 ? "wordt" : "worden"} afgevinkt.`)) return false;
+  aiStuur(x, "🚀 Zet het live — goedgekeurd. Meld met een bericht waar het live staat (lukt het niet, stel dan een vraag).");
+  aiGoedkeurenZelf(x, open);
+  return true;
+}
+function aiGoedLiveKlik(x) {
+  if (aiGoedLive(x)) { toast(`🚀 „${x.titel}” goedgekeurd; ${agentNaam(aiAgent(x))} zet het live`); render(); }
+}
+// ---------- Bekijk-tabblad (bekijk.html, v166) ----------
+// Het bekijk-tabblad toont de testomgeving met bovenin de knoppen, maar heeft zelf geen cloudverbinding (twee verbindingen die
+// allebei schrijven kunnen botsen). Het vraagt via een BroadcastChannel (alleen deze site, niet over het netwerk) welk open
+// Tijdkompas-tabblad de taak heeft, en laat precies dát tabblad de knop uitvoeren: dezelfde code, opslag en synchronisatie als
+// een klik in de app zelf. Geen open Tijdkompas: dan zegt het tabblad dat en kun je het hier openen.
+const bekijkTab = Math.random().toString(36).slice(2, 12);
+function bekijkInfo(x) {
+  const open = x.type === "project" ? d().taken.filter(t => t.project === x.id && t.status !== "klaar").length : 0;
+  return { titel: String(x.titel || "").slice(0, 300), agent: agentNaam(aiAgent(x)), testlink: testlinkVan(x), klaar: x.status === "klaar",
+           beoordelen: aiTerBeoordeling(x), live: !!testlinkVan(x) || aiLiveOpen(x), open };
+}
+try {
+  const kanaal = new BroadcastChannel("tijdkompas-bekijk");
+  kanaal.onmessage = (e) => {
+    const m = e.data; if (!m || typeof m !== "object" || typeof m.id !== "string" || typeof m.vraag !== "string") return;
+    const x = taak(m.id) || project(m.id), mag = x && isAi(x);
+    if (m.soort === "wie") { kanaal.postMessage({ soort: "hier", vraag: m.vraag, tab: bekijkTab, zichtbaar: document.visibilityState === "visible", info: mag ? bekijkInfo(x) : null }); return; }
+    if (m.soort !== "doe" || m.aan !== bekijkTab) return;
+    let ok = false, tekst = "";
+    if (!mag) tekst = "Deze taak staat niet (meer) in Tijdkompas.";
+    else if (x.status === "klaar") tekst = "Deze taak is al goedgekeurd.";
+    else if (m.actie === "goedlive" || m.actie === "goed") {
+      ok = m.actie === "goedlive" ? aiGoedLive(x, true) : (aiGoedkeurenZelf(x, x.type === "project" ? d().taken.filter(t => t.project === x.id && t.status !== "klaar") : []), true);
+      if (ok) { tekst = m.actie === "goedlive" ? `Goedgekeurd; ${agentNaam(aiAgent(x))} zet het live.` : "Goedgekeurd."; toast(`${m.actie === "goedlive" ? "🚀" : "✓"} „${x.titel}” goedgekeurd (vanuit het bekijk-tabblad)`); }
+    } else if (m.actie === "terug") {
+      const hoe = aiBericht(x, m.tekst); ok = !!hoe;
+      tekst = hoe === "terug" ? `Teruggestuurd naar ${agentNaam(aiAgent(x))}.` : hoe ? `Bericht verstuurd naar ${agentNaam(aiAgent(x))}.` : "Schrijf eerst wat er anders moet.";
+      if (ok) toast(`↩ „${x.titel}” ${hoe === "terug" ? "teruggestuurd" : "bericht gestuurd"} naar ${agentNaam(aiAgent(x))} (vanuit het bekijk-tabblad)`);
+    }
+    kanaal.postMessage({ soort: "gedaan", vraag: m.vraag, ok, tekst });
+    if (ok) render();
+  };
+} catch {}   // oude browser zonder BroadcastChannel: het bekijk-tabblad zegt dan dat het Tijdkompas niet vindt
 // ---------- In één keer, per project (v165): alles live zetten / alle taken ter beoordeling goedkeuren ----------
 /** Alles onder een project: zijn taken, deelprojecten en hun taken (open) */
 function projectInhoud(p) {
@@ -1367,9 +1454,8 @@ function aiActieBlok2(c, a) {
       <a href="#" class="hint" data-naargesprek>Hele gesprek bekijken ↓</a></div>`; }
   const laatste = (c.ai?.log || []).at(-1);
   return `<div class="paneel aiactie"><b>👀 ${naam} is klaar — ter beoordeling</b>
-    ${laatste ? `<div class="aitekst">${esc(laatste.tekst)}</div>` : ""}
-    <div class="aiknoppen">${aiLiveKnop(c)}<button type="button" class="knop klein ${aiLiveOpen(c) ? "" : "prim"}" data-aigoed="${c.id}" data-aitype="${c.type}">✓ Goedkeuren en afvinken</button>
-      <button type="button" class="knop klein" data-aiterug="${c.id}" data-aitype="${c.type}">↩ Terug naar ${naam}</button></div></div>`;
+    ${laatste ? `<div class="aitekst">${tekstMetLinks(laatste.tekst)}</div>` : ""}
+    ${aiKlaarKnoppen(c, "✓ Goedkeuren en afvinken")}</div>`;
 }
 function aiGesprek(c) {
   const chat = c.ai?.chat || [], naam = agentNaam(aiAgent(c)), terug = aiTerugBijBericht(c);
@@ -3495,6 +3581,7 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
       const l = $("[data-aichatlijst]", dlg); if (l) l.scrollTop = l.scrollHeight;
       toast(`Verstuurd naar ${agentNaam(aiAgent(x))}`); return;
     }
+    if (b.dataset.aigoedlive) { const x = aiItem(b.dataset.aigoedlive, b.dataset.aitype); dlg.close(); aiGoedLiveKlik(x); return; }
     if (b.dataset.aigoed || b.dataset.aiterug) {
       const x = aiItem(b.dataset.aigoed || b.dataset.aiterug, b.dataset.aitype);
       if (b.dataset.aiterug) { naarBerichtvak(dlg); return; }   // je zit al in de taak: naar het berichtvak
@@ -5586,6 +5673,8 @@ async function hoofdKlik(e) {
     if (aiStuur(x, "🚀 Zet het live — akkoord.")) { toast(`🚀 ${agentNaam(aiAgent(x))} zet „${x.titel}” live`); render(); }
     return;
   }
+  const agl = e.target.closest("[data-aigoedlive]");
+  if (agl) { aiGoedLiveKlik(aiItem(agl.dataset.aigoedlive, agl.dataset.aitype)); return; }
   const aig = e.target.closest("[data-aigelezen]");
   if (aig) { aiZetGelezen(aiItem(aig.dataset.aigelezen, aig.dataset.aitype)); render(); return; }
   const aia = e.target.closest("[data-aiantwoordstuur]");

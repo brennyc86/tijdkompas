@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!-- Bekijk-tabblad (v166): de testomgeving van een AI-taak in een frame, met bovenin de knoppen van Tijdkompas. Alleen eigen
+     scripts; geen netwerkverbindingen (connect-src 'self'): de knoppen gaan via het open Tijdkompas-tabblad (BroadcastChannel).
+     frame-src https: omdat een testomgeving overal kan staan; het frame krijgt geen referrer en draait in een sandbox. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-src https:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
+<title>Bekijken en testen — Tijdkompas</title>
+<meta name="theme-color" content="#0f2419">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="js/bekijk.js"></script>
+</head>
+<body class="bekijk">
+<header class="bkop">
+  <a class="merk" href="./#ai" target="_blank" rel="noopener" title="Tijdkompas openen"><span class="kompas" aria-hidden="true"></span><span class="merknaam">Tijdkompas</span></a>
+  <div class="btitel"><b id="titel">Bekijken en testen</b><small id="sub" class="hint">Even zoeken naar je Tijdkompas…</small></div>
+  <div class="bknoppen">
+    <a id="apart" class="knop klein" target="_blank" rel="noopener noreferrer" hidden title="De testomgeving in een eigen tabblad openen (als hij hieronder niet verschijnt)">↗ <span class="lang">Apart openen</span><span class="kort">Apart</span></a>
+    <button id="goed" type="button" class="knop klein prim" disabled>🚀 <span class="lang">Afsluiten, goedkeuren en live zetten</span><span class="kort">Goedkeuren + live</span></button>
+    <button id="terug" type="button" class="knop klein" disabled>↩ <span class="lang" id="terugNaam">Terug naar AI</span><span class="kort">Terug</span></button>
+  </div>
+</header>
+<form id="terugvak" class="bterug" hidden>
+  <textarea id="terugtekst" rows="3" maxlength="4000" placeholder="Wat moet er nog anders of beter?"></textarea>
+  <div class="bterugknoppen"><button type="submit" class="knop klein prim">↩ Terugsturen met dit bericht</button><button type="button" id="terugweg" class="knop klein">Annuleren</button></div>
+</form>
+<div id="melding" class="bmelding" role="status" aria-live="polite" hidden></div>
+<main class="bkader"><iframe id="kader" title="Testomgeving" hidden referrerpolicy="no-referrer"
+  sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
+  allow="clipboard-write; fullscreen"></iframe></main>
+</body>
+</html>

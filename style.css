@@ -1111,3 +1111,31 @@ td.ainaam{white-space:nowrap}
   /* schermtoetsenbord open (zie app.js): onderbalk en ＋ even weg; ze komen terug zodra het toetsenbord weg is */
   body.toetsenbord .nav,body.toetsenbord .fab{visibility:hidden}
 }
+
+/* ---------- bekijk-tabblad (bekijk.html, v166): smalle kopbalk + testomgeving in een frame ---------- */
+body.bekijk{display:flex;flex-direction:column;height:100vh;height:100dvh;min-height:0;overflow:hidden}
+.bkop{display:flex;align-items:center;gap:12px;padding:6px 12px;border-bottom:1px solid var(--rand);background:var(--bg2);flex:none}
+.bkop .kompas{width:24px;height:24px}
+.bkop .merknaam{font-family:Georgia,"Times New Roman",serif;color:var(--accent);font-weight:600}
+.btitel{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.btitel b,.btitel small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bknoppen{display:flex;gap:6px;flex:none;align-items:center}
+.bknoppen .knop{min-height:36px}
+.bekijk .kort{display:none}
+.bterug{display:flex;flex-direction:column;gap:6px;padding:8px 12px;background:var(--paneel);border-bottom:1px solid var(--rand);flex:none}
+.bterug textarea{width:100%;background:var(--kaart);border:1px solid var(--rand);border-radius:8px;padding:6px 8px;resize:vertical}
+.bterugknoppen{display:flex;gap:6px;flex-wrap:wrap}
+.bmelding{padding:6px 12px;font-size:14px;background:var(--paneel);border-bottom:1px solid var(--rand);flex:none;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.bmelding.fout{border-left:3px solid var(--oranje)}
+.bmelding.goed{border-left:3px solid var(--groen)}
+.bkader{flex:1;min-height:0;display:flex;background:#fff}
+.bkader iframe{flex:1;width:100%;height:100%;border:0}
+@media (max-width:700px){
+  .bkop{flex-wrap:wrap;gap:6px 8px;padding:6px 8px}
+  .bkop .merknaam,.bekijk .lang{display:none}
+  .bekijk .kort{display:inline}
+  .btitel{flex:1 1 0}
+  .bknoppen{flex:1 1 100%}
+  .bknoppen .knop{flex:1;justify-content:center;min-height:44px}
+  .bknoppen #apart{flex:0 0 auto}
+}

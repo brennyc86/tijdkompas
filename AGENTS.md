@@ -23,6 +23,8 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
 | `js/schijf.js` | lijsten in eigen Drive/OneDrive |
 | `js/kader.js` | eerste import van `app.js`: start niet in een frame van een andere site (clickjacking) |
 | `js/bestanden.js` | bestanden bij taken (uploaden, downloadlink, verwijderen) via het doorgeefluik; het bestand staat in Workers KV, de gegevens in `bestanden` van de taak |
+| `bekijk.html`, `js/bekijk.js` | bekijk-tabblad (`bekijk.html?taak=<id>`): testomgeving van een AI-taak in een frame met bovenin goedkeuren/terugsturen; geen eigen cloudverbinding, de knoppen gaan via een BroadcastChannel naar het open Tijdkompas-tabblad |
+| `js/testlink.js` | testlink van een AI-taak: de regel `Testlink: https://…` uit de melding van de agent (logboek/gesprek) |
 | `js/veilig.js` | ontsmetten van alles wat van buiten komt |
 | `style.css` | alle opmaak |
 | `sw.js` | service worker; `CACHE`-naam `tijdkompas-vNNN` = het versienummer dat de gebruiker ziet |
@@ -72,7 +74,8 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
 ## Werkwijze met de eigenaar
 - Taken komen via Tijdkompas zelf (zie `ai.md`): knip grotere opdrachten eerst op in taken, communiceer
   per taak, zet af werk op "beoordelen" en rond nooit zelf een project af.
-- Staat iets in een test-/schaduwomgeving: deeltaak "Live zetten …" toevoegen; pas live na de knop 🚀.
+- Staat iets in een test-/schaduwomgeving met een openbare link: regel `Testlink: https://…` in je melding en deeltaak "Live zetten …"
+  toevoegen; pas live na 🚀 (zie `ai.md` §6). Zonder testomgeving: geen testlink en geen deeltaak "Live zetten".
   Bij Tijdkompas zelf is "live zetten" het mergen van je pull request: dat doet de eigenaar. Zet de link naar de pull request
   in je melding en laat de taak op 'beoordelen' staan.
 - Twijfel je of een andere AI iets beter kan: stel voor om er een aparte taak voor die AI van te maken,
