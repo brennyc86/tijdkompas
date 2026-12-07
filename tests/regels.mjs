@@ -5,6 +5,7 @@
 //   T2     toewijzing aan een AI-agent: niet op andermans naam; status/logboek/gesprek bijwerken mag; lege 'door' mag
 //   T4     gelinkte accounts alleen wederzijds; jezelf bij een ander weghalen (mezelfEraf); koppelen met een koppelcode
 //   T7     grenzen (titel, omschrijving, notitie, links, mensen, uitnodigingen, koerstitel) — en grote maar geldige data mag wél
+//   v161   bestanden bij taken: hooguit 30 per taak; melding van een agent met 'bestand' (zet het doorgeefluik)
 //
 // Draaien (Java + emulator nodig):
 //   lokaal:   java -jar cloud-firestore-emulator-v1.22.0.jar --host 127.0.0.1 --port 8181 &
@@ -212,6 +213,10 @@ await zaai(FAMILIE);
   await mag("T1: melding met alle velden op de grens", () => setDoc(M("m2"), meld({ status: "beoordelen", tekst: tekst(4000), deeltaken: JSON.stringify([{ titel: tekst(19000) }]).slice(0, 20000),
     bericht: tekst(4000), vraag: true, nieuw: tekst(20000), wacht: tekst(1000), gebruik: JSON.stringify({ dienst: "claude", five_hour: { pct: 42 } }) })));
   await magNiet("T1: melding met onbekend veld", () => setDoc(M("m3"), meld({ klaar: true })));
+  await mag("bestanden: melding met een bestand van de agent", () => setDoc(M("mb1"), { taak: "t1", door: "Claude", tijd: Timestamp.now(),
+    bestand: JSON.stringify({ id: "bresultaat01", naam: "resultaat.pptx", grootte: 2048, type: "application/vnd.openxmlformats-officedocument.presentationml.presentation" }) }));
+  await magNiet("bestanden: melding met te lang 'bestand' (1001)", () => setDoc(M("mb2"), { taak: "t1", tijd: Timestamp.now(), bestand: tekst(1001) }));
+  await magNiet("bestanden: 'bestand' als object", () => setDoc(M("mb3"), { taak: "t1", tijd: Timestamp.now(), bestand: { id: "b1" } }));
   await magNiet("T1: melding die afvinkt (status klaar)", () => setDoc(M("m4"), meld({ status: "klaar" })));
   await magNiet("T1: melding met te lange tekst (4001)", () => setDoc(M("m5"), meld({ tekst: tekst(4001) })));
   await magNiet("T1: melding zonder tijd", () => setDoc(M("m6"), { taak: "t1", tekst: "x" }));
@@ -349,7 +354,12 @@ await zaai(FAMILIE);
   await magNiet("T7: 51 links", () => setDoc(I("g8"), taak({ links: links(51) })));
   await magNiet("T7: te lange titel via update", () => updateDoc(doc(H, "lijsten/L1/items/t1"), { titel: tekst(501) }));
   await magNiet("T7: titel als getal", () => setDoc(I("g9"), taak({ titel: 12 })));
-  await mag("T7: lege velden (null) mogen", () => setDoc(I("g10"), taak({ omschrijving: null, notitie: null, links: null })));
+  await mag("T7: lege velden (null) mogen", () => setDoc(I("g10"), taak({ omschrijving: null, notitie: null, links: null, bestanden: null })));
+  const bestanden = (n) => Array.from({ length: n }, (_, i) => ({ id: "b" + String(i).padStart(10, "0"), naam: `bijlage ${i} — schets café.pdf`, grootte: 1234567, type: "application/pdf", van: i % 2 ? "ai" : "ik", door: i % 2 ? "Claude" : "", tijd: "2026-12-07T10:00:00.000Z" }));
+  await mag("bestanden: 30 bij een taak", () => setDoc(I("f1"), taak({ bestanden: bestanden(30) })));
+  await magNiet("bestanden: 31 bij een taak", () => setDoc(I("f2"), taak({ bestanden: bestanden(31) })));
+  await magNiet("bestanden: geen lijst", () => setDoc(I("f3"), taak({ bestanden: "x" })));
+  await mag("bestanden: medelid zet bestand bij taak in gedeelde lijst", () => updateDoc(doc(H, "lijsten/G/items/g1"), { bestanden: bestanden(1) }));
   // Zoals de app inkort (JS: UTF-16-eenheden) — emoji en accenten tot precies op de grens
   const emoji = (lengte) => "Plan 🚐🏕️ café ".repeat(lengte).slice(0, lengte);
   await mag("T7: titel 500 JS-tekens met emoji (zoals binnenGrenzen inkort)", () => setDoc(I("e1"), taak({ titel: emoji(500) })));
@@ -358,7 +368,7 @@ await zaai(FAMILIE);
   // Een echte, volle AI-taak: alles op de grens tegelijk
   const vol = taak({
     titel: tekst(500), omschrijving: tekst(20000, "Opdracht: lees AGENTS.md, bouw de test, controleer met de emulator. 🧪\n"), notitie: tekst(100000, "Notitie met afspraken, mails en context — ✔️ "),
-    links: links(50), kort: "Emulator", icoon: "🧪", looptijd: "lang", doel: "Veilige regels", ouder: "p1", project: "p1", wachtOp: ["t1"], ookIn: ["G"],
+    links: links(50), bestanden: bestanden(30), kort: "Emulator", icoon: "🧪", looptijd: "lang", doel: "Veilige regels", ouder: "p1", project: "p1", wachtOp: ["t1"], ookIn: ["G"],
     impact: true, inspanning: false, wie: ["ik", "werk", "~Jan"], schatting: 120, werkelijk: 95, streef: "2026-12-09",
     voorAf: { ai: "bezig", opmerking: tekst(2000) },
     ai: { ...AITAAK, status: "beoordelen", opmerking: tekst(2000),
