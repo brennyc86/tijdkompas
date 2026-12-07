@@ -51,6 +51,9 @@ jobs:
       - name: Test verplaatsen tussen lijsten (geweigerd nieuw document, oud apparaat)
         working-directory: tests
         run: node verplaatsen.mjs
+      - name: Test inspreken en voorlezen (Web Speech nagebootst)
+        working-directory: tests
+        run: node spraak.mjs
   regels:
     # firestore.rules echt uitvoeren in de Firestore-emulator (Java) en controleren wie wat mag (tests/regels.mjs)
     runs-on: ubuntu-latest

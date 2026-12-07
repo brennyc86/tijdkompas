@@ -25,6 +25,7 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
 | `js/bestanden.js` | bestanden bij taken (uploaden, downloadlink, verwijderen) via het doorgeefluik; het bestand staat in Workers KV, de gegevens in `bestanden` van de taak |
 | `bekijk.html`, `js/bekijk.js` | bekijk-tabblad (`bekijk.html?taak=<id>`): testomgeving van een AI-taak in een frame met bovenin goedkeuren/terugsturen; geen eigen cloudverbinding, de knoppen gaan via een BroadcastChannel naar het open Tijdkompas-tabblad |
 | `js/testlink.js` | testlink van een AI-taak: de regel `Testlink: https://…` uit de melding van de agent (logboek/gesprek) |
+| `js/spraak.js` | 🎤 inspreken bij tekstvakken (`spraakVak()`, alleen als de browser `SpeechRecognition` kent) en 🔊 voorlezen van vragen/berichten van agenten (`voorleesKnop()`, `speechSynthesis` met Nederlandse stem); alles via de browser, geen externe dienst vanuit Tijdkompas |
 | `js/veilig.js` | ontsmetten van alles wat van buiten komt |
 | `style.css` | alle opmaak |
 | `sw.js` | service worker; `CACHE`-naam `tijdkompas-vNNN` = het versienummer dat de gebruiker ziet |
@@ -42,6 +43,7 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
 | `tests/worker-bestanden.mjs` | bestanden in het doorgeefluik (Workers KV nagebootst, ook de daglimiet): alleen met inlog en toegang tot de taak, soorten/grootte/aantal begrensd, ondertekende downloadlinks, uploaden door een agent (ook in Actions) |
 | `tests/verplaatsen.mjs` | een taak naar een andere lijst verplaatsen: de oude kopie gaat pas weg als de nieuwe bevestigd is opgeslagen; weigert Firebase de nieuwe, dan blijft de taak in de oude lijst met een melding; plus oud apparaat en velden-diff (ook in Actions) |
 | `tests/regels.mjs` | voert `firestore.rules` echt uit in de Firestore-emulator (Java 21) met `@firebase/rules-unit-testing`: wie mag wat (eigen/gedeelde/vreemde lijst, uitnodiging, mappen, koers, koppelcodes, gebruikersdocument, AI-link en meldingen, AI-toewijzing, gelinkte accounts, grenzen, bestanden) en dat grote maar geldige data níet geweigerd wordt. In Actions via `firebase emulators:exec`; lokaal: start de emulator-jar en zet `FIRESTORE_EMULATOR_HOST` (zie de kop van het bestand). Wijzig je `firestore.rules`: deze test bijwerken |
+| `tests/spraak.mjs` | test van 🎤 inspreken en 🔊 voorlezen met nagebootste Web Speech API: knoppen alleen met ondersteuning, tekst komt achteraan, stoppen, foutmeldingen, Nederlandse stem, 'Lees alle vragen voor' (ook in Actions) |
 | `tests/bekijk.mjs` | browsertest (Playwright, lokaal; niet in Actions): AI-scherm 'Ter beoordeling' (één kaart per taak, knoppen met/zonder testomgeving) en het bekijk-tabblad (frame, goedkeuren en live zetten, terugsturen, niet-insluitbare site, geen Tijdkompas open) op desktop en 390 px |
 | `tests/mobiel-nav.mjs` | browsertest (Playwright, lokaal; niet in Actions): op telefoonformaat elk menu-item onderin aantikken met rijke data, controleren dat niets over de onderbalk ligt (ook geen weggegane melding), tikvlakken ≥ 44 px en dat de juiste pagina opent |
 

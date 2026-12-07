@@ -172,6 +172,9 @@ function controleer(waar) {
   }
 }
 
+// 🎤/🔊 (v167): Web Speech nabootsen, zodat ook de spraakknoppen met de vijandige gegevens getekend en gecontroleerd worden
+window.webkitSpeechRecognition = function () {}; window.SpeechSynthesisUtterance = function () {};
+window.speechSynthesis = { getVoices: () => [], speak() {}, cancel() {}, resume() {}, addEventListener() {} };
 await import(ROOT + "/js/app.js");
 const { opslag, bewaar } = await import(ROOT + "/js/data.js");
 const main = document.querySelector("#main");
@@ -201,6 +204,7 @@ function allesTekenen(ronde) {
     try { rij?.dispatchEvent(new window.Event("click", { bubbles: true })); } catch (e) { fout(`${ronde}/editor ${id}: ${e.message}`); }
     controleer(`${ronde}/editor ${id}`);
     if (id === "t1" && !document.querySelector("#dlg .bestandrij")) fout(`${ronde}/editor t1: bestanden niet getekend`);
+    if (id === "t1" && !document.querySelector('#dlg .spraakvak textarea[name="notitie"] ~ [data-inspreek]')) fout(`${ronde}/editor t1: 🎤 inspreken bij de notitie ontbreekt`);
     document.querySelector("#dlg").close?.("");
   }
   // zelf inplannen (voorstellen) en week aanpassen (afwijkingen)

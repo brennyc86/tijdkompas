@@ -78,7 +78,7 @@ function schrijf(tussen) {
   const max = Number(vak.getAttribute("maxlength")) || 0;
   if (max && w.length > max) w = w.slice(0, max);
   vak.value = w;
-  vak.dispatchEvent(new Event("input", { bubbles: true }));
+  vak.dispatchEvent(new window.Event("input", { bubbles: true }));
 }
 export function startInspreken(vak) {
   const R = Herkenner();
@@ -103,7 +103,7 @@ export function startInspreken(vak) {
     if (f === "aborted") return;
     melder(f === "no-speech" ? "Niets gehoord. Tik op 🎤 en spreek dan." : FOUTEN[f] || "Inspreken lukte niet" + (f ? ` (${f})` : "") + ".");
   };
-  rec.onend = () => { if (actief !== a) return; schrijf(""); const vak = huidigVak(); if (vak) vak.dispatchEvent(new Event("change", { bubbles: true })); actief = null; zetStatus(false); };
+  rec.onend = () => { if (actief !== a) return; schrijf(""); const vak = huidigVak(); if (vak) vak.dispatchEvent(new window.Event("change", { bubbles: true })); actief = null; zetStatus(false); };
   zetStatus(true);
   try { rec.start(); }
   catch (e) { actief = null; zetStatus(false); melder(FOUTEN[e?.name === "NotAllowedError" ? "not-allowed" : "service-not-allowed"]); return false; }
