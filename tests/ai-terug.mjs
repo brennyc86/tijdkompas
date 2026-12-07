@@ -425,5 +425,44 @@ if (T("toud").ai.status !== "beoordelen" || aandacht("toud").length) fout(`oude 
   dlg.close("");
 }
 
+// ---- v165: per project in één keer alles live zetten / alles goedkeuren ----
+{
+  const live = [{ id: "dl", titel: "Live zetten: website", klaar: false }];
+  opslag.d.projecten.push({ id: "pAl", type: "project", overzicht: "werk", titel: "Project alles", status: "open", ai: ai({ status: "bezig" }) },
+    { id: "dpAl", type: "project", overzicht: "werk", titel: "Deelproject", status: "open", ouder: "pAl", looptijd: "kort" });
+  opslag.d.taken.push(
+    { id: "pa1", type: "taak", overzicht: "werk", project: "pAl", titel: "Klaar A", status: "open", ai: ai({ status: "beoordelen" }) },
+    { id: "pa2", type: "taak", overzicht: "werk", project: "pAl", titel: "Klaar B met live", status: "open", ai: ai({ status: "beoordelen", deeltaken: live }) },
+    { id: "pa3", type: "taak", overzicht: "werk", project: "dpAl", titel: "Klaar C in deelproject", status: "open", ai: ai({ status: "beoordelen" }) },
+    { id: "pa4", type: "taak", overzicht: "werk", project: "pAl", titel: "Nog bezig", status: "open", ai: ai({ status: "bezig" }) });
+  location.hash = "#ai"; bewaar();
+  const kl = main.querySelector('[data-projlive="pAl"]'), kg = main.querySelector('[data-projgoed="pAl"]');
+  if (!/Alles live zetten \(1\)/.test(kl?.textContent || "")) fout(`project: knop 'Alles live zetten (1)' ontbreekt: ${kl?.textContent}`);
+  if (!/Alles goedkeuren \(3\)/.test(kg?.textContent || "")) fout(`project: knop 'Alles goedkeuren (3)' ontbreekt: ${kg?.textContent}`);
+  // nee zeggen: er gebeurt niets
+  let vraag = ""; globalThis.confirm = (t) => { vraag = t; return false; };
+  klik(kg, "alles goedkeuren");
+  if (T("pa1").status === "klaar") fout("project: goedgekeurd terwijl je 'annuleren' koos");
+  if (!/Klaar A/.test(vraag) || !/Klaar C in deelproject/.test(vraag) || /Nog bezig/.test(vraag)) fout("project: bevestiging noemt niet de juiste titels: " + vraag);
+  globalThis.confirm = () => true;
+  klik(main.querySelector('[data-projlive="pAl"]'), "alles live zetten");
+  if (!/^🚀 Zet het live/.test(T("pa2").ai.chat.at(-1)?.tekst || "")) fout("project: live zetten niet doorgegeven aan de agent");
+  if (main.querySelector('[data-projlive="pAl"]')) fout("project: knop live zetten blijft staan na akkoord");
+  klik(main.querySelector('[data-projgoed="pAl"]'), "alles goedkeuren");
+  for (const id of ["pa1", "pa2", "pa3"]) { const x = T(id); if (x.status !== "klaar" || x.voorAf?.ai !== "beoordelen") fout(`project: ${id} niet goedgekeurd met voorAf: ${x.status} ${JSON.stringify(x.voorAf)}`); }
+  if (T("pa4").status === "klaar" || opslag.d.projecten.find(p => p.id === "pAl").status === "klaar") fout("project: ook iets afgevinkt dat niet ter beoordeling stond");
+  if (main.querySelector('[data-projgoed="pAl"]')) fout("project: knop goedkeuren blijft staan");
+  // in het projectvenster (opnieuw iets ter beoordeling)
+  T("pa4").ai.status = "beoordelen"; T("pa4").ai = { ...T("pa4").ai };
+  location.hash = "#projecten"; bewaar();
+  const rij = main.querySelector('[data-id="pAl"]');
+  klik(rij?.querySelector(".ititel") || rij, "project openen");
+  if (dlg.open && !/Alles goedkeuren \(1\)/.test(dlg.querySelector('[data-projgoed="pAl"]')?.textContent || "")) fout("projectvenster: knop 'Alles goedkeuren (1)' ontbreekt");
+  if (!dlg.open) fout("projectvenster ging niet open (test)");
+  dlg.close("");
+  // heropenen gaat terug naar 'ter beoordeling'
+  heropenTest: { const { heropen } = await import(ROOT + "/js/data.js"); if (typeof heropen !== "function") break heropenTest; heropen(T("pa1")); if (T("pa1").status === "klaar" || T("pa1").ai.status !== "beoordelen") fout("project: heropenen na alles goedkeuren gaat niet terug naar beoordelen"); }
+}
+
 console.log(fouten.length ? "FOUT:\n- " + [...new Set(fouten)].join("\n- ") : "✓ ai-terug-test geslaagd");
 process.exit(fouten.length ? 1 : 0);

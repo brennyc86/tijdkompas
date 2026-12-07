@@ -1021,7 +1021,11 @@ function aiVragenBlok(lijst) {
 function aiKlaarBlok() {
   const lijst = [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && isAi(x) && aiStatus(x) === "beoordelen");
   if (!lijst.length) return "";
+  // per (hoofd)project met meer dan één ding te doen: in één keer
+  const hoofd = (x) => { let p = x.type === "project" ? x : x.project ? project(x.project) : null; for (let i = 0; p?.ouder && project(p.ouder) && i < 10; i++) p = project(p.ouder); return p; };
+  const projecten = [...new Set(lijst.map(hoofd).filter(Boolean))].filter(p => projectLive(p).length + projectGoed(p).length > 1);
   return `<div class="paneel aibeoordeel"><h3 style="margin-top:0">🤖 Ter beoordeling <small class="hint">${lijst.length === 1 ? "een agent is klaar met één taak" : `je agenten zijn klaar met ${lijst.length} taken`}</small></h3>
+    ${projecten.map(p => `<div class="airij projallesrij"><div class="ibody"><a href="#" class="ititel" data-aiopen="${p.id}" data-aitype="project">${pIcoon(p)} ${esc(p.titel)}</a> <small class="hint">in één keer</small></div>${projectAlleKnoppen(p)}</div>`).join("")}
     ${lijst.map(x => { const laatste = (x.ai?.log || []).at(-1);
       return `<div class="airij" data-id="${x.id}" data-type="${x.type}"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">${aiLogo(agentNaam(aiAgent(x)), 13)} ${esc(agentNaam(aiAgent(x)))}</small>
         ${laatste ? `<div class="hint aitekst">${esc(laatste.door || "AI")}: ${esc(laatste.tekst).slice(0, 400)}</div>` : ""}</div>
@@ -1037,12 +1041,47 @@ function aiGoedkeuren(x) {
   if (!x) return;
   const open = x.type === "project" ? d().taken.filter(t => t.project === x.id && t.status !== "klaar") : [];
   if (open.length && !confirm(`„${x.titel}” goedkeuren en afvinken? Ook de ${open.length} open ${open.length === 1 ? "taak" : "taken"} in dit project ${open.length === 1 ? "wordt" : "worden"} afgevinkt.`)) return;
+  aiGoedkeurenZelf(x, open);
+  toast(`✓ „${x.titel}” goedgekeurd en afgevinkt`); render();
+}
+function aiGoedkeurenZelf(x, open = []) {
   const voor = { ai: aiStatus(x), ...(x.ai?.opmerking ? { opmerking: x.ai.opmerking } : {}) };   // om bij heropenen terug te zetten (bijv. weer ter beoordeling)
   aiLog(x, "Goedgekeurd en afgevinkt");
   x.ai = { ...x.ai, status: "open", opmerking: "" };
   for (const t of open) rondAf(t, null);
   rondAf(x, null, new Date(), voor);
-  toast(`✓ „${x.titel}” goedgekeurd en afgevinkt`); render();
+}
+// ---------- In één keer, per project (v165): alles live zetten / alle taken ter beoordeling goedkeuren ----------
+/** Alles onder een project: zijn taken, deelprojecten en hun taken (open) */
+function projectInhoud(p) {
+  const uit = [], gezien = new Set([p.id]);
+  const ga = (q) => { for (const t of takenVan(q.id)) uit.push(t); for (const dp of deelprojecten(q.id)) if (!gezien.has(dp.id)) { gezien.add(dp.id); uit.push(dp); ga(dp); } };
+  ga(p); return uit.filter(x => x.status !== "klaar");
+}
+/** Waar nu een knop "🚀 Live zetten" zou staan (ook het project zelf) */
+const projectLive = (p) => [p, ...projectInhoud(p)].filter(x => x.status !== "klaar" && isAi(x) && aiLiveKnop(x).includes("data-ailive"));
+/** Taken (geen deelprojecten: die vinken hun open taken mee af) die ter beoordeling staan */
+const projectGoed = (p) => projectInhoud(p).filter(x => x.type === "taak" && isAi(x) && aiStatus(x) === "beoordelen");
+function projectAlleKnoppen(p) {
+  if (!p || p.type !== "project") return "";
+  const live = projectLive(p), goed = projectGoed(p);
+  if (!live.length && !goed.length) return "";
+  return `<div class="aiknoppen projalles">${live.length ? `<button type="button" class="knop klein prim" data-projlive="${esc(p.id)}" title="Voor elke taak met een open deeltaak 'Live zetten': akkoord geven, zoals de knop 🚀 per taak">🚀 Alles live zetten (${live.length})</button> ` : ""}${goed.length ? `<button type="button" class="knop klein${live.length ? "" : " prim"}" data-projgoed="${esc(p.id)}" title="Alle taken in dit project die ter beoordeling staan goedkeuren en afvinken">✓ Alles goedkeuren (${goed.length})</button>` : ""}</div>`;
+}
+const titelsLijst = (l) => l.slice(0, 12).map(x => "• " + x.titel).join("\n") + (l.length > 12 ? `\n… en nog ${l.length - 12}` : "");
+/** Uitvoeren na één bevestiging → true als er iets gebeurde */
+function projectAlles(soort, p) {
+  if (!p) return false;
+  if (soort === "live") {
+    const l = projectLive(p); if (!l.length) return false;
+    if (!confirm(`${l.length === 1 ? "Deze taak" : `Deze ${l.length} taken`} uit „${p.titel}” live zetten? De agent krijgt een seintje, zet het live en meldt waar het staat. Daarna keur je goed.\n\n${titelsLijst(l)}`)) return false;
+    for (const x of l) aiStuur(x, "🚀 Zet het live — akkoord.");   // één ronde bijwerken van de AI-link → één seintje per agent
+    toast(`🚀 ${l.length} ${l.length === 1 ? "taak gaat" : "taken gaan"} live`); render(); return true;
+  }
+  const l = projectGoed(p); if (!l.length) return false;
+  if (!confirm(`${l.length === 1 ? "Deze taak" : `Deze ${l.length} taken`} uit „${p.titel}” goedkeuren en afvinken?\n\n${titelsLijst(l)}`)) return false;
+  for (const x of l) aiGoedkeurenZelf(x);
+  toast(`✓ ${l.length} ${l.length === 1 ? "taak" : "taken"} goedgekeurd en afgevinkt`); render(); return true;
 }
 /** Heropenen met een melding waar hij terechtkwam (een AI-taak gaat terug naar waar hij stond: bijv. weer ter beoordeling) */
 function heropenMeld(x) {
@@ -3257,6 +3296,7 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
       ${isProj ? `<div class="titelrij"><button type="button" class="emojiknop" data-emoji="project" data-pemoji title="Icoon van het project (komt ook in je agenda)" aria-label="Icoon kiezen">${pIcoon(c)}</button>` : ""}
       <input class="grootTitel" type="text" name="titel" maxlength="${GRENS.titel}" value="${esc(c.titel)}" placeholder="${isProj ? "Naam van het project" : "Wat moet er gebeuren?"}" required ${!nieuw && aiActie(c) ? "" : "autofocus"}>
       ${nieuw ? "" : aiActieBlok(c)}
+      ${isProj && !nieuw ? projectAlleKnoppen(item) : ""}
       ${isProj ? `${c.icoon ? `<button type="button" class="x" data-pemojiweg title="Terug naar de ruit">✕</button>` : ""}</div>
       <label class="veld">Korte naam voor in de agenda <small class="hint">(mag leeg; dan de hele naam)</small><input type="text" name="kort" value="${esc(c.kort || "")}" maxlength="40" placeholder="bv. Camper"></label>
       ${looptijdBlok(c, item)}` : ""}
@@ -3462,6 +3502,7 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
     }
     const iq = b.dataset.iq;
     if (iq) { lees(); Object.assign(c, iq === "nog" ? { impact: null, inspanning: null } : { impact: IMPACTVAKKEN[iq].impact, inspanning: IMPACTVAKKEN[iq].inspanning }); teken(); return; }
+    if (b.dataset.projlive || b.dataset.projgoed) { lees(); if (projectAlles(b.dataset.projlive ? "live" : "goed", item)) teken(); return; }
     if (b.dataset.bestandopen) { bestandOpenen(item, b.dataset.bestandopen); return; }
     if (b.dataset.bestandweg) { lees(); bestandVerwijderen(item, b.dataset.bestandweg, () => { c.bestanden = structuredClone(item.bestanden || []); teken(); }); return; }
     const a = b.dataset.actie;
@@ -5536,6 +5577,8 @@ async function hoofdKlik(e) {
     else { a.taken = a.taken.filter(x => x !== tid); bewaar(); }
     return;
   }
+  const pa = e.target.closest("[data-projlive],[data-projgoed]");
+  if (pa) { projectAlles(pa.dataset.projlive ? "live" : "goed", project(pa.dataset.projlive || pa.dataset.projgoed)); return; }
   const ail = e.target.closest("[data-ailive]");
   if (ail) {
     const x = aiItem(ail.dataset.ailive, ail.dataset.aitype); if (!x) return;
