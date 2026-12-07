@@ -10,6 +10,8 @@ const SLEUTEL = "tijdkompas_v1";
 // ik = het Tijdkompas (hoofdaccount) waarvan je de gegevens ziet; familie = alle inlogs die daarbij horen
 // (bijv. je privé-, werk- en hobby-account), zodat taken van elk van die inlogs als "van mij" tellen.
 export const sessie = { ik: null, familie: [], email: "" };   // email: waarmee je nu bent ingelogd
+/** Herstelpunten (kopieën van al je gegevens) op dit apparaat: IndexedDB-database. Eén naam voor app.js en cloud.js. */
+export const HP_DB = "tijdkompas_herstel";
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 

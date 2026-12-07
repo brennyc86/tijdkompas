@@ -21,6 +21,7 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
 | `js/takensync.js` | synchronisatie met Google Taken / Microsoft To Do |
 | `js/koppeling.js`, `js/sync.js` | Google Agenda / Outlook-koppeling |
 | `js/schijf.js` | lijsten in eigen Drive/OneDrive |
+| `js/kader.js` | eerste import van `app.js`: start niet in een frame van een andere site (clickjacking) |
 | `js/veilig.js` | ontsmetten van alles wat van buiten komt |
 | `style.css` | alle opmaak |
 | `sw.js` | service worker; `CACHE`-naam `tijdkompas-vNNN` = het versienummer dat de gebruiker ziet |

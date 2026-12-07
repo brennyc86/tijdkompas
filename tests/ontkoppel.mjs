@@ -49,7 +49,7 @@ const F = {
   getDocs: async () => ({ docs: [], forEach() {} }),
   setDoc: async (r, d, o) => { log.push(["set", r.pad, d]); if (weiger("set", r.pad)) throw geweigerd(); toepassen(r.pad, d, !!o?.merge); },
   updateDoc: async (r, d) => { log.push(["update", r.pad, d]); if (weiger("update", r.pad)) throw geweigerd(); if (!docs.has(r.pad)) throw new Error("not-found"); toepassen(r.pad, d, true); },
-  deleteDoc: async () => {},
+  deleteDoc: async () => {}, terminate: async () => {}, clearIndexedDbPersistence: async () => {},
   // alleen het eigen gebruikersdocument één keer doorgeven (zoals Firestore bij het abonneren doet)
   onSnapshot: (r, f) => { if (/^gebruikers\/[^/]+$/.test(r?.pad || "") && r.pad === "gebruikers/" + ikNu) setTimeout(() => f(snap(r.pad)), 0); return () => {}; }, writeBatch: () => ({ set() {}, update() {}, delete() {}, commit: async () => {} }),
   arrayUnion: (...x) => ({ __bij: x }), arrayRemove: (...x) => ({ __weg: x }), deleteField: () => ({ __del: true }),
@@ -117,6 +117,23 @@ if (Object.keys(upB).some(k => !["aliassen", "hoofd"].includes(k))) fout(`verwij
 docs.set("gebruikers/A", { aliassen: ["B"] }); docs.set("gebruikers/B", { hoofd: "A", aliassen: ["A"] });
 weiger = (soort, pad) => soort === "update" && pad === "gebruikers/B";
 await C.verwijderInlog("B").catch(e => fout("verwijderInlog met oude regels gooide: " + e.message));
+
+// ---------- 6. uitloggen (T6): geen herstelpunten en koppelcodes achterlaten op het apparaat ----------
+const gewist = [];
+zet("indexedDB", { deleteDatabase: (naam) => { gewist.push(naam); const r = {}; setTimeout(() => r.onsuccess?.(), 0); return r; } });
+mem["tk_koppel_A"] = "{}"; mem["tk_koppel_B"] = "{}"; mem["tijdkompas_v1"] = "{}";
+localStorage.key = (i) => Object.keys(mem)[i] ?? null;
+Object.defineProperty(localStorage, "length", { get: () => Object.keys(mem).length, configurable: true });
+const { HP_DB } = await import(ROOT + "/js/data.js");
+await C.uitloggen().catch(e => fout("uitloggen: " + e.message));
+if (!gewist.includes(HP_DB) || HP_DB !== "tijdkompas_herstel") fout(`uitloggen: herstelpunten (${HP_DB}) niet gewist: ${gewist}`);
+if (Object.keys(mem).some(k => k.startsWith("tk_koppel_"))) fout("uitloggen: koppelcode-gegevens bleven staan");
+const app = fs.readFileSync(ROOT + "/js/app.js", "utf8");
+if (/const HP_DB = /.test(app) || !/HP_DB/.test(app)) fout("HP_DB staat niet op één plek (data.js)");
+// blokkeert een ander tabblad het wissen, dan hangt uitloggen niet
+zet("indexedDB", { deleteDatabase: () => ({}) });
+const t0 = Date.now(); await C.uitloggen().catch(() => {});
+if (Date.now() - t0 > 4000) fout("uitloggen wacht te lang op het wissen van de herstelpunten");
 
 // ---------- 5. regels ----------
 const regels = fs.readFileSync(ROOT + "/firestore.rules", "utf8");

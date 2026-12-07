@@ -1,8 +1,9 @@
 // Tijdkompas — gebruikersinterface
+import "./kader.js";   // eerst: niet starten in een frame van een andere site (clickjacking)
 import { opslag, bewaar, KWADRANTEN, kwadrant, IMPACTVAKKEN, impactVak, isAi, aiStatus, AISTATUS, aiProject, aiAgent, agentNaam, overzicht, project, taak, takenVan, projectVoortgang, isLang, deelprojecten, ouderVan, projectIcoon, zelfInTePlannen, allesVan,
          nieuweTaak, nieuwProject, werkBij, verwijder, koppel, rondAf, heropen, voorAfVan, linkInfo, kalibratie, uid, locatie, effectieveLocatie, sessie,
          map, submappen, lijstenIn, lijstenOnder, mappenOnder, mapPad, boom, lijstVolgorde, idsVan,
-         afspraak, koersVan, binnenDoel, koersScore, koersSuggesties, koppelKoers, mijnId, isIk, personen, naamVanPersoon, isMijn, isTeam, wie, wachtNogOp, wachtenOp, maaktKring, anderen as andereLeden, agentHaak, actueel } from "./data.js";
+         HP_DB, afspraak, koersVan, binnenDoel, koersScore, koersSuggesties, koppelKoers, mijnId, isIk, personen, naamVanPersoon, isMijn, isTeam, wie, wachtNogOp, wachtenOp, maaktKring, anderen as andereLeden, agentHaak, actueel } from "./data.js";
 import { aiLogo, aiSoort } from "./ailogo.js";
 import { familieHaak, planAutomatisch, werkGeplandBij, doelDatum, harde, prioriteit, googleLink, outlookLink, maakIcs, leesIcs, dagStr, dagIndeling, eventSoort, SOORTEN,
   AFWIJKING, aftrekken, maakRuimte, magWijkenVoor, wijkbaar, plekGebonden, plaatsMetWijken, telt, isHerinnering, buitenBeschikbaarheid, regelVoor, rolKeuze, afspraakSleutel, standaardTijden, afwijkingOp, afwijkingDatums, zetAfwijking, dagTijden, tijdenZonder, tijdenMet, effLijst, rolBotsingen, planStatus, grootsteGat, voorstellen as planVoorstellen, botsingen, raster, metVoorrang, plaatsVanaf, vrijkomend, vrijeTijd, trekAllesNaarVoren, nogNodig, plaatsBlok, haalBlokWeg, plekVan, doorGelinktIngepland, reisRond, plaatsVan, herkenLocatie } from "./plan.js";
@@ -33,8 +34,6 @@ familieHaak.voorMij = () => ingelogd() ? familieVoorMij() : { blokken: [], klaar
 agentHaak.alle = () => alleAgenten();                   // ook agenten van je gekoppelde accounts kiezen bij een taak
 familieHaak.eigenaar = (o) => { const gl = o && gelinkteInfo(o); return gl ? { email: gl.email, agenda: gl.inst?.doelAgenda || "" } : null; };
 
-// Niet in een frame van een andere site laten draaien (tegen "clickjacking": je onzichtbaar laten klikken op bijv. Koppelen)
-if (window.top !== window.self) { document.body.textContent = "Tijdkompas opent alleen in een eigen venster."; throw new Error("Tijdkompas in een frame geweigerd"); }
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -5368,9 +5367,9 @@ async function dubbelOpruimenDaar() {
   finally { doeTakenSync.bezig = false; }
 }
 // ---------- herstelpunten: elke paar uur een kopie van je gegevens op dit apparaat (IndexedDB, laatste 12) ----------
-const HP_DB = "tijdkompas_herstel";
 function hpOpen() {
-  return new Promise((ok, nee) => { const r = indexedDB.open(HP_DB, 1); r.onupgradeneeded = () => r.result.createObjectStore("punten", { keyPath: "t" }); r.onsuccess = () => ok(r.result); r.onerror = () => nee(r.error); });
+  // onversionchange: wil iets de database wissen (uitloggen), dan deze verbinding meteen sluiten in plaats van het tegen te houden
+  return new Promise((ok, nee) => { const r = indexedDB.open(HP_DB, 1); r.onupgradeneeded = () => r.result.createObjectStore("punten", { keyPath: "t" }); r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); ok(r.result); }; r.onerror = () => nee(r.error); });
 }
 async function herstelpunten() {
   try { const db = await hpOpen(); return await new Promise(ok => { const q = db.transaction("punten").objectStore("punten").getAll(); q.onsuccess = () => ok((q.result || []).sort((a, b) => b.t - a.t)); q.onerror = () => ok([]); }); }

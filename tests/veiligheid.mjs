@@ -23,6 +23,13 @@ const scriptSrc = csp.match(/script-src([^;]*)/)?.[1] || "";
 if (!scriptSrc) fout("CSP: geen script-src");
 if (/unsafe-inline|unsafe-eval|\*|data:|http:/.test(scriptSrc)) fout("CSP: script-src is te ruim: " + scriptSrc);
 if (!/object-src 'none'/.test(csp)) fout("CSP: object-src 'none' ontbreekt");
+// T6: Google Identity Services alleen als exact script (geen hele accounts.google.com)
+if (/https:\/\/accounts\.google\.com(?!\/gsi\/client)(\s|;|$)/.test(scriptSrc)) fout("CSP: script-src staat heel accounts.google.com toe (alleen /gsi/client nodig)");
+// T6: niet starten in een frame van een andere site; kader.js als allereerste import
+{ const app = fs.readFileSync(ROOT + "/js/app.js", "utf8"), kader = fs.readFileSync(ROOT + "/js/kader.js", "utf8");
+  if (app.match(/^import [^;]*;/m)?.[0] !== 'import "./kader.js";') fout("app.js: kader.js (framecontrole) is niet de eerste import");
+  if (!/window\.top !== window\.self/.test(kader) || !/throw new Error/.test(kader) || !/target = "_top"/.test(kader)) fout("kader.js: framecontrole of link naar een eigen venster ontbreekt");
+  if (!fs.readFileSync(ROOT + "/sw.js", "utf8").includes('"js/kader.js"')) fout("sw.js: kader.js niet in de schil (offline)"); }
 if (/<script(?![^>]*\bsrc=)[^>]*>/i.test(html)) fout("index.html: inline <script>");
 for (const f of fs.readdirSync(ROOT + "/js").filter(f => f.endsWith(".js"))) {
   const s = fs.readFileSync(ROOT + "/js/" + f, "utf8");

@@ -171,7 +171,7 @@ Een boodschappenlijstje waar je alles op kunt zetten, van heel algemeen (`drinke
 ## Techniek
 
 **Veiligheid**: alles van buiten (gedeelde lijsten, agenda's, bestanden) gaat door `js/veilig.js`, en alles wordt bij het tonen ontsmet.
-Een Content-Security-Policy in `index.html` laat alleen scripts van de app zelf en van Google/Firebase toe. MSAL staat vast in `js/vendor/`, met een SRI-hash.
+Een Content-Security-Policy in `index.html` laat alleen scripts van de app zelf en van Google/Firebase toe (van `accounts.google.com` alleen `/gsi/client`). In een frame van een andere site start de app niet (`js/kader.js`, tegen clickjacking); je krijgt dan alleen een link om Tijdkompas in een eigen venster te openen. Bij uitloggen worden ook de herstelpunten en een lopende koppelcode op dat apparaat gewist. MSAL staat vast in `js/vendor/`, met een SRI-hash.
 `tests/veiligheid.mjs` controleert dit (`cd tests && npm install && node veiligheid.mjs`); dat gebeurt ook bij elke push en pull request (GitHub Actions).
 
 **Wijzigingen** (ook door AI-agenten) komen via een pull request naar `main`; de eigenaar bekijkt en merget, want `main` staat meteen live.

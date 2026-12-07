@@ -24,7 +24,7 @@
 // De app blijft werken met één object in het geheugen (opslag.d). Deze module vertaalt dat heen en weer:
 // wijzigingen worden als verschil naar Firestore geschreven, en wijzigingen van anderen komen live binnen.
 import { CONFIG } from "./config.js";
-import { opslag, sessie, uid as nieuwId, startData, isIk, bewaar, wachtNogOp } from "./data.js";
+import { opslag, sessie, uid as nieuwId, startData, isIk, bewaar, wachtNogOp, HP_DB } from "./data.js";
 import { aanvullen, haak, laadOntbrekende, vergeet } from "./schijf.js";
 import { herkenLocatie, maakFeedIcs, telt } from "./plan.js";
 import { vingerafdruk } from "./sync.js";
@@ -173,10 +173,16 @@ let gesloten = false;
 const binnen = (p, ms) => Promise.race([Promise.resolve(p).catch(() => {}), new Promise(r => setTimeout(r, ms))]);
 export const isGesloten = () => gesloten;
 export function herstelPagina() { if (!herstelPagina.bezig) { herstelPagina.bezig = true; setTimeout(() => location.reload(), 300); } }
+/** Wist een IndexedDB-database; wacht niet eeuwig (een ander tabblad kan hem openhouden) */
+const wisDb = (naam) => new Promise(ok => { try { const r = indexedDB.deleteDatabase(naam); r.onsuccess = r.onerror = () => ok(); } catch { ok(); } });
 export async function uitloggen() {
   stop();
   try { await A.signOut(auth); } finally {
     vergeetSleutels();   // geen toegang tot je agenda's meer vanaf dit apparaat
+    // Niets van dit account achterlaten op een (gedeeld) apparaat: herstelpunten zijn kopieën van al je gegevens (die staan
+    // veilig in de cloud), en een lopende koppelcode hoort bij dit account.
+    try { for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (k && k.startsWith(KOPPEL + "_")) localStorage.removeItem(k); } } catch {}
+    if (typeof indexedDB !== "undefined") await binnen(wisDb(HP_DB), 1500);
     // De lokale kopie wissen. Let op: dat blijft eeuwig hangen zolang Tijdkompas in een ander tabblad of als app open staat
     // (IndexedDB wacht dan), dus nooit langer dan even wachten; de pagina wordt daarna hoe dan ook herladen.
     gesloten = true;
