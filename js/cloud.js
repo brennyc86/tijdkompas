@@ -210,6 +210,9 @@ let gebouwd = false;
 // Paden die ook in het geheugen (opslag.d) zitten. Alleen die mogen bij opruimen weg: iets wat net binnenkwam
 // en nog niet in het geheugen staat, is niet "door jou verwijderd" maar gewoon nieuw.
 let inGeheugen = new Set();
+// Verplaatsen tussen lijsten (v163): oude kopie (pad) → nieuwe kopie. De oude wordt pas weggehaald als de nieuwe bevestigd is
+// opgeslagen; tot dan telt de oude bij het opbouwen niet mee (geen dubbele taak in beeld).
+const verhuizend = new Map();
 let geladen = { gebruiker: false, lijsten: false, mappen: false };
 
 function stop() {
@@ -217,7 +220,7 @@ function stop() {
   itemSubs.forEach(f => f()); itemSubs.clear();
   koersSubs.forEach(f => f()); koersSubs.clear(); koersDocs.clear();
   koppelStop();
-  lijstDocs.clear(); itemDocs.clear(); mapDocs.clear(); wachtend = new Map(); bekend.clear(); basis.clear(); gebouwd = false; gebruikerDoc = null; inGeheugen = new Set();
+  lijstDocs.clear(); itemDocs.clear(); mapDocs.clear(); wachtend = new Map(); bekend.clear(); basis.clear(); gebouwd = false; gebruikerDoc = null; inGeheugen = new Set(); verhuizend.clear();
   geladen = { gebruiker: false, lijsten: false, mappen: false };
   clearTimeout(schrijfTimer); schrijfTimer = null;
   familieSubs.forEach(f => f()); familieSubs.clear(); familieDocs.clear(); cloud.familieFout.clear();
@@ -615,7 +618,7 @@ function bouw() {
     const x = volgorde.indexOf(a), y = volgorde.indexOf(b);
     return (x < 0 ? 1e9 : x) - (y < 0 ? 1e9 : y) || String(kop(a).naam).localeCompare(kop(b).naam);
   });
-  const items = ids.flatMap(id => (itemDocs.get(id) || []).map(x => ({ ...x, overzicht: id })));
+  const items = ids.flatMap(id => (itemDocs.get(id) || []).filter(x => !verhuizend.has(`lijsten/${id}/items/${x.id}`)).map(x => ({ ...x, overzicht: id })));
   const titels = leesTitels();
   const d = aanvullen({
     locaties: u.locaties, beschikbaar: u.beschikbaar, afwezig: u.afwezig || {}, afspraakRegels: u.afspraakRegels || [], verborgen: u.verborgen || {}, rolKeuzes: u.rolKeuzes || {}, herinneringen: u.herinneringen || {}, buitenOk: u.buitenOk || {}, feeds: u.feeds || [], aiToegang: u.aiToegang || [], aiWacht: u.aiWacht || {}, aiGebruik: u.aiGebruik || {}, aiGedeeldOk: u.aiGedeeldOk || {}, aiStilGezien: u.aiStilGezien || {}, aiGelezen: u.aiGelezen || {}, meldingen: u.meldingen || [], meldingNegeer: u.meldingNegeer || [], takenSyncSlot: u.takenSyncSlot || null, boodschappen: u.boodschappen || null, afspraakVerzoeken: u.afspraakVerzoeken || [], afspraakGedaan: u.afspraakGedaan || {}, afspraakPlaats: u.afspraakPlaats || {}, tochTonen: u.tochTonen || {}, medisch: u.medisch || {}, instellingen: u.instellingen, agendas: u.agendas || {}, extern: u.extern || {}, reisExtern: u.reisExtern || {}, reistijden: u.reistijden || {},
@@ -1183,8 +1186,10 @@ function schrijf(gewenst, oud, opruimen = false) {
     }
     inGeheugen.add(pad);
   }
+  const oudeStand = new Map();   // pad → [bekend, basis] van wat hieronder wordt weggehaald (om terug te zetten als verplaatsen mislukt)
   if (opruimen) for (const pad of [...bekend.keys()]) {
     if (gewenst.has(pad) || !inGeheugen.has(pad)) continue;
+    oudeStand.set(pad, [bekend.get(pad), basis.get(pad)]);
     inGeheugen.delete(pad);
     const delen = pad.split("/");
     if ((delen[0] === "lijsten" || delen[0] === "mappen") && delen.length === 2) {
@@ -1203,6 +1208,23 @@ function schrijf(gewenst, oud, opruimen = false) {
       }
     }
     bekend.delete(pad); basis.delete(pad);
+  }
+  // Verplaatst = een taak/project dat hier weg gaat en in dezelfde ronde als nieuw document in een andere lijst komt. Firestore
+  // weigert soms dat nieuwe document (regels, grenzen) terwijl weggooien wel mag: dan was de taak weg. Daarom het weggooien van de
+  // oude kopie apart en pas ná een bevestigd opgeslagen nieuwe kopie; lukt die niet, dan blijft (en komt) de taak terug in de oude lijst.
+  const verhuis = [];
+  if (opruimen && normaal) {
+    const nieuwOp = new Map();
+    for (const o of ops) if ((o[0] === "set" || o[0] === "velden") && ITEMPAD.test(o[1])) nieuwOp.set(o[1].split("/")[3], o[1]);
+    for (let i = ops.length - 1; i >= 0; i--) {
+      const [soort, pad] = ops[i];
+      if (soort !== "del" || !ITEMPAD.test(pad)) continue;
+      const naar = nieuwOp.get(pad.split("/")[3]);
+      if (!naar || naar === pad) continue;
+      verhuis.push({ van: pad, naar, stand: oudeStand.get(pad) });
+      verhuizend.set(pad, naar);
+      ops.splice(i, 1);
+    }
   }
   if (!ops.length && !metInhoud.length) return oud !== bekend ? Promise.resolve(0) : 0;
   cloud.bezig = true; meld();
@@ -1238,15 +1260,20 @@ function schrijf(gewenst, oud, opruimen = false) {
   // Verwijderde lijsten en mappen pas ná de rest, en dan met alles erin (taken, gedeelde koers): Firestore haalt
   // sub-verzamelingen niet vanzelf weg, en de regels willen dat de lijst nog bestaat zolang je de inhoud weghaalt.
   // Bestanden van weggegooide taken ook weg, vóórdat een hele lijst verdwijnt (het doorgeefluik controleert dat je lid bent)
-  Promise.all(klaar).then(() => Promise.all(bestandenWeg.filter(([pad]) => !geweigerd.some(([[, p]]) => p === pad)).map(([, l, t, ids]) => bestandenOpruimen(l, t, ids).catch(() => {}))))
+  let verhuisd = { melding: "", paden: new Set() };
+  Promise.all(klaar).then(async () => { verhuisd = await verhuizingenAfronden(verhuis, geweigerd); })
+    .then(() => Promise.all(bestandenWeg.filter(([pad]) => !geweigerd.some(([[, p]]) => p === pad)).map(([, l, t, ids]) => bestandenOpruimen(l, t, ids).catch(() => {}))))
     .then(() => Promise.all(metInhoud.map(verwijderMetInhoud))).then(() => {
     // wat niet opgeslagen is, niet als "opgeslagen" onthouden: bij de volgende wijziging wordt het opnieuw geprobeerd
     for (const [[, pad]] of geweigerd) { bekend.delete(pad); basis.delete(pad); }
+    // een geweigerde verplaatsing is al afgehandeld (taak terug in de oude lijst) en heeft een eigen, duidelijkere melding
+    geweigerd.splice(0, geweigerd.length, ...geweigerd.filter(([[, p]]) => !verhuisd.paden.has(p)));
+    if (verhuisd.melding && !geweigerd.length) { cloud.fout = verhuisd.melding; cloud.geweigerd = []; return; }
     if (geweigerd.length) {
       console.warn("Tijdkompas: niet opgeslagen", geweigerd.map(([[soort, pad, obj], e]) => ({ soort, pad, fout: e?.code || e?.message, obj })));
       const [[, pad], e] = geweigerd[0];
       const meer = geweigerd.length > 1 ? ` (en ${geweigerd.length - 1} ander${geweigerd.length > 2 ? "e" : ""})` : "";
-      cloud.fout = `Opslaan mislukt voor ${padNaam(pad)}${meer}: ${String(e?.message || e).replace(/\.$/, "")}. De rest is wel opgeslagen.`;
+      cloud.fout = `${verhuisd.melding ? verhuisd.melding + " " : ""}Opslaan mislukt voor ${padNaam(pad)}${meer}: ${String(e?.message || e).replace(/\.$/, "")}. De rest is wel opgeslagen.`;
       cloud.geweigerd = geweigerd.map(([[soort, pad], e]) => ({ soort, pad, naam: padNaam(pad), fout: e?.message || String(e) }));
       return;
     }
@@ -1256,6 +1283,42 @@ function schrijf(gewenst, oud, opruimen = false) {
   if (oud !== bekend) return Promise.all(klaar).then(() => ops.length + metInhoud.length);
   return ops.length + metInhoud.length;
 }
+/**
+ * Verplaatsingen afmaken (zie schrijf): is de nieuwe kopie opgeslagen, dan pas de oude weghalen. Is hij geweigerd, dan de oude
+ * laten staan, de taak hier terug in de oude lijst zetten en het zeggen. Mislukt alleen het weghalen van de oude kopie, dan staat
+ * de taak even dubbel; dat is te herstellen, een verloren taak niet.
+ */
+async function verhuizingenAfronden(verhuis, geweigerd) {
+  const terug = [], paden = new Set();
+  for (const v of verhuis) {
+    const fout = geweigerd.find(([[, p]]) => p === v.naar);
+    if (!fout) {
+      try { const b = F.writeBatch(db); b.delete(F.doc(db, v.van)); await b.commit(); }
+      catch (e) { console.warn("Tijdkompas: oude kopie niet weggehaald (staat nu dubbel)", v.van, e); }
+      verhuizend.delete(v.van);
+      continue;
+    }
+    // geweigerd: oude kopie blijft; hier weer zoals het op de server staat
+    verhuizend.delete(v.van); paden.add(v.naar);
+    if (v.stand?.[0] !== undefined) { bekend.set(v.van, v.stand[0]); inGeheugen.add(v.van); }
+    if (v.stand?.[1] !== undefined) basis.set(v.van, v.stand[1]);
+    const [, lijst, , id] = v.van.split("/");
+    const x = [...opslag.d.taken, ...opslag.d.projecten].find(y => y.id === id);
+    if (x && d_lijst(lijst)) { const naar = x.overzicht; x.overzicht = lijst; terug.push([x, naar, fout[1]]); }
+  }
+  if (!paden.size) return { melding: "", paden };
+  // opnieuw opbouwen: een tussentijdse opbouw (Firestore toont een schrijfactie al vóór de bevestiging) kan de taak even hebben
+  // laten verdwijnen; nu telt de oude kopie weer mee
+  bouwStraks();
+  if (terug.length) bewaar();   // terugzetten opslaan (de oude kopie is ongewijzigd, dus er gaat niets heen)
+  const naam = (id) => opslag.d.overzichten.find(o => o.id === id)?.naam || id;
+  const [x, naar, e] = terug[0] || [null, "", geweigerd.find(([[, p]]) => paden.has(p))?.[1]];
+  const n = paden.size, meer = n > 1 ? ` (en ${n - 1} ander${n > 2 ? "e" : ""})` : "";
+  const melding = `Verplaatsen van ${x ? `„${x.titel}” naar „${naam(naar)}”` : "een taak"} is niet gelukt${meer}: ${String(e?.message || e).replace(/\.$/, "")}. `
+    + `${n > 1 ? "Ze staan" : "Hij staat"} weer in ${x ? `„${naam(x.overzicht)}”` : "de oude lijst"}; er is niets verloren.`;
+  return { melding, paden };
+}
+const d_lijst = (id) => opslag.d.overzichten.some(o => o.id === id);
 // Staat dit item (id) nog in een andere lijst? Dan is het verhuisd, niet weggegooid
 const verhuisd = (gewenst, id) => { for (const p of gewenst.keys()) if (p.endsWith("/items/" + id) && ITEMPAD.test(p)) return true; return false; };
 /** Bestanden van een weggegooide taak uit de bucket halen (via het doorgeefluik; mag mislukken, er gaat niets anders mee mis) */
