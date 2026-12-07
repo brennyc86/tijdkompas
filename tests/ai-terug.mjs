@@ -464,5 +464,99 @@ if (T("toud").ai.status !== "beoordelen" || aandacht("toud").length) fout(`oude 
   heropenTest: { const { heropen } = await import(ROOT + "/js/data.js"); if (typeof heropen !== "function") break heropenTest; heropen(T("pa1")); if (T("pa1").status === "klaar" || T("pa1").ai.status !== "beoordelen") fout("project: heropenen na alles goedkeuren gaat niet terug naar beoordelen"); }
 }
 
+// ---- v166: één kaart per taak ter beoordeling, 🚀 Goedkeuren en live zetten, testlink en het bekijk-tabblad ----
+{
+  const { aiVerwerk } = await import(ROOT + "/js/app.js");
+  const { testlinkVan, veiligeTestlink, insluitbaar } = await import(ROOT + "/js/testlink.js");
+  const SL = "x".repeat(40);
+  const bron = (lijst) => ({ lees: async (k) => k === SL ? lijst.splice(0) : [], wis: async () => {} });
+  const live = () => [{ id: "d0", titel: "Live zetten: site", klaar: false }];
+  opslag.d.taken.push(
+    { id: "k1", type: "taak", overzicht: "werk", titel: "Kaart zonder testomgeving", status: "open",
+      ai: ai({ status: "beoordelen", log: [{ id: "lk1", t: iso(20), door: "Claude", tekst: "Status: Ter beoordeling — Bericht (zie gesprek) — Toelichting-k1" }],
+               chat: [{ id: "ck1", t: iso(20), van: "ai", naam: "Claude", tekst: "Regel 1\nRegel 2 zie https://example.org/x. <b>vet</b>" }] }) },
+    { id: "k2", type: "taak", overzicht: "werk", titel: "Kaart met testlink", status: "open", ai: ai({ status: "bezig" }) },
+    { id: "k3", type: "taak", overzicht: "werk", titel: "Alleen deeltaak live", status: "open",
+      ai: ai({ status: "beoordelen", deeltaken: live(), log: [{ id: "lk3", t: iso(20), door: "Claude", tekst: "Klaar in staging" }] }) },
+    { id: "k4", type: "taak", overzicht: "werk", titel: "Terugsturen via bekijk", status: "open",
+      ai: ai({ status: "beoordelen", log: [{ id: "lk4", t: iso(20), door: "Claude", tekst: "Klaar. Testlink: https://test.example.net/k4" }] }) },
+    { id: "k5", type: "taak", overzicht: "werk", titel: "Goedkeuren via bekijk", status: "open",
+      ai: ai({ status: "beoordelen", deeltaken: live(), log: [{ id: "lk5", t: iso(20), door: "Claude", tekst: "Testomgeving: https://test.example.net/k5" }] }) });
+  // de agent meldt klaar met een testlink in zijn bericht (zoals via de AI-link)
+  await aiVerwerk(bron([{ id: "mk2", taak: "k2", door: "Claude", tijd: { toDate: () => new Date() }, status: "beoordelen", tekst: "Klaar met de nieuwe kop",
+    bericht: "Bekijk hem hier.\nTestlink: https://brennyc86.github.io/site-test/?v=2.", deeltaken: JSON.stringify(live()) }]));
+  if (testlinkVan(T("k2")) !== "https://brennyc86.github.io/site-test/?v=2") fout(`testlink niet uit de melding gehaald: ${testlinkVan(T("k2"))}`);
+  // testlink: alleen https, de nieuwste, alleen van de agent
+  if (veiligeTestlink("javascript:alert(1)") || veiligeTestlink("http://a.nl") || veiligeTestlink("https://u:p@a.nl/")) fout("veiligeTestlink laat een onveilige link door");
+  if (testlinkVan({ ai: { log: [{ t: iso(5), door: "jij", tekst: "Testlink: https://jij.nl/" }], chat: [{ t: iso(9), van: "ik", tekst: "Testlink: https://ik.nl/" }] } })) fout("testlink van de eigenaar telt mee");
+  if (testlinkVan({ ai: { log: [{ t: iso(9), door: "C", tekst: "testlink: https://oud.nl/" }], chat: [{ t: iso(2), van: "ai", tekst: "Testlink: https://nieuw.nl/" }] } }) !== "https://nieuw.nl/") fout("niet de nieuwste testlink");
+  if (insluitbaar("https://github.com/a/b/pull/1") || !insluitbaar("https://brennyc86.github.io/x/")) fout("insluitbaar() klopt niet");
+
+  scherm("#ai");
+  const kaart = (id) => main.querySelector(`.aiklaar[data-id="${id}"]`);
+  // 1. één kaart: geen losse 'Nieuwe berichten' voor dezelfde taak; volledige tekst met enters en klikbare link, veilig
+  if (!kaart("k1")) fout("k1: geen kaart ter beoordeling");
+  if ([...main.querySelectorAll(".aiberichten [data-aiopen]")].some(a => ["k1", "k2"].includes(a.dataset.aiopen))) fout("taak ter beoordeling staat ook nog los onder 'Nieuwe berichten'");
+  const kt = kaart("k1")?.textContent || "";
+  if (!/Regel 1\nRegel 2/.test(kt) || !/Toelichting-k1/.test(kt) || /Status: Ter beoordeling/.test(kt)) fout(`k1: tekst niet volledig of met 'Status:': ${kt}`);
+  const a1 = kaart("k1")?.querySelector('a[href="https://example.org/x"]');
+  if (!a1 || a1.target !== "_blank" || !/noopener/.test(a1.rel)) fout("k1: link in het bericht is niet klikbaar (nieuw tabblad)");
+  if (kaart("k1")?.querySelector("b")) fout("k1: HTML uit het bericht niet ge-escaped");
+  // knoppen: zonder testomgeving ✓ Goedkeuren + ↩ Terug; met testlink 🔍 + 🚀 + ↩; met alleen deeltaak 🚀 + ↩
+  const knop = (id, sel) => kaart(id)?.querySelector(sel);
+  if (!knop("k1", '[data-aigoed="k1"]') || knop("k1", "[data-aigoedlive]") || knop("k1", 'a[href^="bekijk.html"]') || !knop("k1", '[data-aiterug="k1"]')) fout("k1: verkeerde knoppen zonder testomgeving");
+  const bk = knop("k2", 'a[href="bekijk.html?taak=k2"]');
+  if (!bk || bk.target !== "_blank" || !knop("k2", '[data-aigoedlive="k2"]') || knop("k2", "[data-aigoed]") || !knop("k2", '[data-aiterug="k2"]')) fout("k2: verkeerde knoppen met testlink");
+  if (knop("k3", 'a[href^="bekijk.html"]') || !knop("k3", '[data-aigoedlive="k3"]') || knop("k3", "[data-ailive]")) fout("k3: verkeerde knoppen met alleen een deeltaak Live zetten");
+  // 2. ✓ Goedkeuren: weg, en het bericht komt niet terug onder 'Nieuwe berichten'
+  klik(knop("k1", '[data-aigoed="k1"]'), "k1 goedkeuren");
+  if (T("k1").status !== "klaar") fout("k1: niet goedgekeurd");
+  if (kaart("k1") || main.querySelector('.aiberichten [data-aiopen="k1"]')) fout("k1: na goedkeuren staat hij er nog (of het bericht komt terug)");
+  // 3. 🚀 Goedkeuren en live zetten: één klik, geen pop-up; goedgekeurd en de agent krijgt het akkoord (aandacht → seintje)
+  let vragen = 0; globalThis.confirm = () => { vragen++; return true; };
+  voor = sleutels();
+  klik(knop("k2", '[data-aigoedlive="k2"]'), "k2 goedkeuren en live zetten");
+  if (vragen) fout("goedkeuren en live zetten vroeg nog om bevestiging");
+  x = T("k2");
+  if (x.status !== "klaar" || x.voorAf?.ai !== "beoordelen") fout(`k2: niet goedgekeurd (met voorAf): ${x.status} ${JSON.stringify(x.voorAf)}`);
+  if (!/^🚀 Zet het live/.test(x.ai.chat.at(-1)?.tekst || "") || x.ai.chat.at(-1).van !== "ik") fout("k2: agent kreeg geen '🚀 Zet het live'");
+  a = aandacht("k2");
+  if (a.length !== 1 || a[0].reden !== "antwoord" || voor.has(a[0].k)) fout(`k2: aandacht na goedkeuren en live zetten: ${JSON.stringify(a)} (verwacht nieuw 'antwoord' → seintje)`);
+  if (kaart("k2") || main.querySelector('.aiberichten [data-aiopen="k2"]')) fout("k2: staat er nog na goedkeuren en live zetten");
+  // de agent meldt daarna dat het live staat: komt als bericht bij de goedgekeurde taak, status blijft
+  await aiVerwerk(bron([{ id: "mk2b", taak: "k2", door: "Claude", tijd: { toDate: () => new Date() }, status: "beoordelen", bericht: "Staat live op https://brennyc86.github.io/site/" }]));
+  if (T("k2").status !== "klaar" || !/Staat live/.test(T("k2").ai.chat.at(-1)?.tekst || "")) fout("k2: melding 'staat live' na goedkeuren niet als bericht bij de taak");
+  if (aandacht("k2").length) fout("k2: na de melding van de agent nog aandacht");
+  // 4. taakvenster: zelfde knoppen
+  location.hash = "#taken"; bewaar();
+  klik(main.querySelector('.item[data-id="k3"]'), "k3 openen");
+  if (!dlg.querySelector('.aiactie [data-aigoedlive="k3"]')) fout("taakvenster: geen 🚀 Goedkeuren en live zetten");
+  klik(dlg.querySelector('.aiactie [data-aigoedlive="k3"]'), "k3 goedkeuren en live (taakvenster)");
+  if (T("k3").status !== "klaar" || dlg.open) fout("taakvenster: k3 niet goedgekeurd of venster niet dicht");
+  if (dlg.open) dlg.close("");
+  // 5. bekijk-tabblad: via het BroadcastChannel voert precies één Tijdkompas-tabblad de knop uit
+  const kn = new BroadcastChannel("tijdkompas-bekijk");
+  const vraag = (bericht, soort) => new Promise((ok) => { const h = setTimeout(() => ok(null), 1500);
+    kn.onmessage = (e) => { if (e.data?.soort === soort && e.data.vraag === bericht.vraag) { clearTimeout(h); ok(e.data); } }; kn.postMessage(bericht); });
+  const hier = await vraag({ soort: "wie", id: "k4", vraag: "v1" }, "hier");
+  if (!hier?.tab || hier.info?.testlink !== "https://test.example.net/k4" || hier.info.titel !== "Terugsturen via bekijk" || !hier.info.beoordelen) fout(`bekijk: info klopt niet: ${JSON.stringify(hier)}`);
+  const vreemd = await vraag({ soort: "doe", aan: "andertab", id: "k4", vraag: "v0", actie: "goedlive" }, "gedaan");
+  if (vreemd || T("k4").status === "klaar") fout("bekijk: een tabblad voerde een knop uit die niet voor hem was");
+  const terug = await vraag({ soort: "doe", aan: hier?.tab, id: "k4", vraag: "v2", actie: "terug", tekst: "Knop is te klein\nen te grijs" }, "gedaan");
+  if (!terug?.ok || T("k4").ai.status !== "open" || !/te grijs/.test(T("k4").ai.opmerking)) fout(`bekijk: terugsturen werkte niet: ${JSON.stringify(terug)} ${T("k4").ai.status}`);
+  if (aandacht("k4")[0]?.reden !== "teruggestuurd") fout("bekijk: teruggestuurde taak geeft de agent geen 'teruggestuurd'");
+  const h5 = await vraag({ soort: "wie", id: "k5", vraag: "v3" }, "hier");
+  const goed = await vraag({ soort: "doe", aan: h5?.tab, id: "k5", vraag: "v4", actie: "goedlive" }, "gedaan");
+  if (!goed?.ok || T("k5").status !== "klaar" || !/^🚀 Zet het live/.test(T("k5").ai.chat.at(-1)?.tekst || "")) fout(`bekijk: goedkeuren en live zetten werkte niet: ${JSON.stringify(goed)}`);
+  const nogEens = await vraag({ soort: "doe", aan: h5?.tab, id: "k5", vraag: "v5", actie: "goedlive" }, "gedaan");
+  if (nogEens?.ok || T("k5").ai.chat.filter(m => /^🚀/.test(m.tekst)).length !== 1) fout("bekijk: twee keer goedkeuren gaf twee keer een akkoord");
+  const onbekend = await vraag({ soort: "wie", id: "bestaatniet", vraag: "v6" }, "hier");
+  if (onbekend?.info !== null) fout("bekijk: info over een onbekende taak");
+  kn.close();
+  scherm("#ai");
+  if (["k4", "k5"].some(kaart)) fout("bekijk: kaart blijft staan na terugsturen/goedkeuren");
+  globalThis.confirm = () => true;
+}
+
 console.log(fouten.length ? "FOUT:\n- " + [...new Set(fouten)].join("\n- ") : "✓ ai-terug-test geslaagd");
 process.exit(fouten.length ? 1 : 0);
