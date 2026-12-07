@@ -34,6 +34,7 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
 | `tests/worker-grenzen.mjs` | test van de grenzen in het doorgeefluik zonder uitrollen: centrale OpenAI-sleutel alleen voor `OPENAI_UIDS` en `OPENAI_MODELLEN`, hooguit 100 onverwerkte meldingen, agendalinks met hooguit 3 doorverwijzingen (elke stap gecontroleerd) en 5 MB (ook in Actions) |
 | `tests/ontkoppel.mjs` | test gelinkte accounts (Firestore nagebootst): aanmelden leest het hoofd pas als het in je eigen aliassen staat, loskoppelen haalt beide kanten weg, niets wordt automatisch weggehaald; plus vormcontrole van de regels (`familie()` wederzijds, `mezelfEraf()`) (ook in Actions) |
 | `tests/netwerk.mjs` | test dat een netwerkstoring (offline, net wakker: "Failed to fetch") geen foutmelding geeft maar als `NetwerkFout` terugkomt (ook in Actions) |
+| `tests/overgang.mjs` | test van de overgang naar het versleutelde seintje (T1): met oud/nieuw doorgeefluik en oude/nieuwe `firestore.rules` in elke volgorde blijft het seintje werken of komt er een uitleg, zonder lus en zonder dat de AI-link stilvalt (ook in Actions) |
 | `tests/mobiel-nav.mjs` | browsertest (Playwright, lokaal; niet in Actions): op telefoonformaat elk menu-item onderin aantikken met rijke data, controleren dat niets over de onderbalk ligt (ook geen weggegane melding), tikvlakken ≥ 44 px en dat de juiste pagina opent |
 
 ## Vaste regels bij elke wijziging

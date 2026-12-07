@@ -308,7 +308,8 @@ allesTekenen("zonder filter");
     if (aiDocVoor(A, blob).doc.hash === aiDocVoor(A, "").doc.hash) fout("ai/{sleutel}: seinBlob telt niet mee in de hash");
   }
   const cb = fs.readFileSync(ROOT + "/js/cloud.js", "utf8");
-  if (/sein:\s*t\.sein/.test(cb)) fout("cloud.js: schrijft het leesbare seintje ergens weg");
+  // het leesbare adres alleen in de OVERGANG (v160, oud doorgeefluik of oude regels; tests/overgang.mjs), en dan gemarkeerd
+  if (cb.split("\n").some(r => /sein:\s*(t\.sein|leesbaar|overgang)/.test(r) && !/OVERGANG/.test(r))) fout("cloud.js: schrijft het leesbare seintje ergens weg (buiten de overgang)");
   if (/setDoc\(ref,[^;]*merge/.test(cb.slice(cb.indexOf("export async function aiBijwerken")))) fout("aiBijwerken: setDoc met merge (dan blijft een oud 'sein'-veld staan)");
   const aiRegels = (regels.match(/function aiOk\(x\) \{[\s\S]*?\n      \}/)?.[0] || "").replace(/\/\/.*$/gm, "");
   if (!aiRegels) fout("firestore.rules: aiOk niet gevonden");

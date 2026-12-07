@@ -15,6 +15,10 @@ Gebruikers merken er niets van. Zij klikken alleen in de app op „Inloggen met 
 | **E** Extra afschermen (aanbevolen) | API-sleutel beperken tot deze site; controleren wie bij het Firebase-project kan | zie [E. Extra afschermen](#e-extra-afschermen-aanbevolen-10-minuten) |
 | **D** Doorgeefluik (Cloudflare) | Outlook-agenda via een link lezen, én de **abonneer-link** waarmee je je blokken in je werkagenda krijgt (D4) | ⚠️ **plak de nieuwe code in het doorgeefluik** (D1 → Bijwerken; 07-12-2026, v153: seintjes versleuteld, `TK_SLEUTEL` nodig, D6 stap 3; v157: grenzen en `OPENAI_UIDS`, D5) |
 
+**Volgorde bij het uitrollen van v153–v160:** de app mag al live staan; seintjes blijven werken zoals vroeger zolang het
+doorgeefluik en de regels nog oud zijn (v160, overgang). Rol daarna **eerst het doorgeefluik** uit (D, met `TK_SLEUTEL`) en
+**pas daarna `firestore.rules`** (A). Andersom gaat er niets kapot, maar dan staan seintjes even stil tot ook het doorgeefluik bij is.
+
 **Over de knoppen in deze handleiding:** de Firebase-console is altijd Engels. Google Cloud en Microsoft tonen soms Nederlands, afhankelijk van je instellingen.
 Daarom staat elke knop er zo: **English label** (Nederlandse vertaling). Kijk dus naar wat jouw scherm toont.
 

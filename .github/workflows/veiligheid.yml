@@ -39,3 +39,6 @@ jobs:
       - name: Test doorgeefluik — grenzen (centrale sleutel, meldingen, agendalinks)
         working-directory: tests
         run: node worker-grenzen.mjs
+      - name: Test overgang seintje (oud/nieuw doorgeefluik en regels, elke volgorde)
+        working-directory: tests
+        run: node overgang.mjs

@@ -271,9 +271,10 @@ if (T("toud").ai.status !== "beoordelen" || aandacht("toud").length) fout(`oude 
   const vragen = [];
   let antwoord = () => new Response("Niet toegestaan", { status: 405 });
   zet("fetch", async (url, o = {}) => { vragen.push([String(url), o]); return String(url).endsWith("/sein/versleutel") ? antwoord(o) : new Response("nee", { status: 404 }); });
-  try { await C.seinVastleggen(ag, adres(API)); fout("seintje vastgelegd terwijl het doorgeefluik oud is"); }
-  catch (e) { if (!/niet veilig worden opgeslagen.*nog niet bijgewerkt/.test(e.message)) fout(`melding bij oud doorgeefluik: ${e.message}`); }
-  if (ag.sein || ag.seinBlob) fout("seintje toch opgeslagen bij een oud doorgeefluik");
+  // OVERGANG (v160): bewaard zoals vóór v153 (geen blob) en later vanzelf versleuteld; zie tests/overgang.mjs
+  const r405 = await C.seinVastleggen(ag, adres(API)).catch(e => (fout(`oud doorgeefluik: ${e.message}`), null));
+  if (r405 !== "overgang" || ag.sein !== adres(API) || "seinBlob" in ag || !C.seinBlobNodig(ag)) fout("oud doorgeefluik: seintje niet als overgang bewaard");
+  ag.sein = ""; delete ag.seinBlob; delete ag.seinH;
   // geen internet
   antwoord = () => { throw new TypeError("Failed to fetch"); };
   try { await C.seinVastleggen(ag, adres(API)); fout("seintje vastgelegd zonder internet"); }

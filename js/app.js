@@ -5790,7 +5790,7 @@ function hoofdWijzig(e) {
     if (e.target.dataset.aiveld === "aisleutel") {
       const sl = e.target.value.trim(), au = aiAutoInfo(t); if (!sl || !au) return;
       if (!/^[A-Za-z0-9_.-]{20,200}$/.test(sl)) { toast("Dat lijkt geen API-sleutel (alleen letters, cijfers, - en _)"); return; }
-      seinVastleggen(t, aiAutoUrl(t, au.ai, sl)).then(() => { bewaar(); aiBijwerken().then(render).catch(() => {}); toast("Sleutel opgeslagen (versleuteld)"); })
+      seinVastleggen(t, aiAutoUrl(t, au.ai, sl)).then((r) => { bewaar(); aiBijwerken().then(render).catch(() => {}); toast(r === "overgang" ? "Sleutel opgeslagen (versleuteld zodra het doorgeefluik is bijgewerkt)" : "Sleutel opgeslagen (versleuteld)"); })
         .catch(err => toast(err.message || String(err)));
       return;
     }
