@@ -6,8 +6,13 @@
 // Nodig: lokale webserver in de repo (python3 -m http.server 18732) en Chromium via playwright-core.
 // Draai met:  cd tests && node bekijk.mjs   (schermafdrukken in TK_SHOTS, standaard /tmp)
 import { createRequire } from "module";
+import fs from "fs";
+import path from "path";
 const require = createRequire(import.meta.url);
-const URL0 = process.env.TK_URL || "http://localhost:18732/";
+// Zonder TK_URL serveert de test de repo zelf via page.route (geen webserver nodig)
+const ROOT = new URL("..", import.meta.url).pathname;
+const URL0 = process.env.TK_URL || "https://tk.test/";
+const TYPE = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".webmanifest": "application/manifest+json" };
 const pw = require(process.env.TK_PLAYWRIGHT || "/mnt/claude-data/home-data/node-test/node_modules/playwright-core");
 const chrome = process.env.TK_CHROME || "/home/claude/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell";
 const SHOTS = process.env.TK_SHOTS || "/tmp";
@@ -15,7 +20,14 @@ const fouten = [], fout = (x) => { fouten.push(x); console.log("  ✗ " + x); };
 
 const browser = await pw.chromium.launch({ executablePath: chrome });
 async function context(breed) {
-  const ctx = await browser.newContext({ viewport: { width: breed, height: breed < 500 ? 800 : 900 }, ...(breed < 500 ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
+  const ctx = await browser.newContext({ serviceWorkers: "block", viewport: { width: breed, height: breed < 500 ? 800 : 900 }, ...(breed < 500 ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
+  if (!process.env.TK_URL) await ctx.route("**/*", (r) => {   // eerst registreren: de testomgeving-route hieronder gaat voor
+    const u = new URL(r.request().url());
+    if (u.host !== "tk.test") return r.abort();
+    const p = path.join(ROOT, decodeURIComponent(u.pathname === "/" ? "/index.html" : u.pathname));
+    if (!p.startsWith(ROOT) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) return r.fulfill({ status: 404, body: "" });
+    r.fulfill({ status: 200, contentType: TYPE[path.extname(p)] || "application/octet-stream", body: fs.readFileSync(p) });
+  });
   // nagebootste testomgeving (https, mag in een frame)
   await ctx.route("https://test.voorbeeld.nl/**", r => r.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>Test</title><h1 id=t>Testomgeving werkt</h1>" }));
   return ctx;
@@ -35,7 +47,11 @@ async function zetData(page) {
         chat: [{ id: "c1", t: iso(30), van: "ai", naam: "Claude", tekst: "Klaar! Ik heb de kop vernieuwd:\n- logo links\n- menu rechts\nTestlink: https://test.voorbeeld.nl/kop/" }] }),
       t("b2", "Tekst op de contactpagina", { log: [{ id: "l2", t: iso(20), door: "Claude", tekst: "Status: Ter beoordeling — Tekst aangepast en meteen live gezet: https://brennyc86.github.io/" }] }),
       t("b3", "Pull request bekijken", { deeltaken: [{ id: "d0", titel: "Live zetten", klaar: false }], log: [{ id: "l3", t: iso(10), door: "Claude", tekst: "Status: Ter beoordeling — Testlink: https://github.com/brennyc86/voorbeeld/pull/1" }] }),
-      t("b4", "Formulier testen", { log: [{ id: "l4", t: iso(5), door: "Claude", tekst: "Status: Ter beoordeling — Testomgeving: https://test.voorbeeld.nl/formulier/" }] }));
+      t("b4", "Formulier testen", { log: [{ id: "l4", t: iso(5), door: "Claude", tekst: "Status: Ter beoordeling — Testomgeving: https://test.voorbeeld.nl/formulier/" }] }),
+      // v172: een vraag en een nieuw bericht mét testlink: daar hoort dezelfde 🔍-knop bij
+      t("b5", "Kleur van de knoppen", { status: "bezig", log: [{ id: "l5", t: iso(9), door: "Claude", tekst: "Status: Bezig — Testlink: https://test.voorbeeld.nl/kleur/" }],
+        chat: [{ id: "c5", t: iso(8), van: "ai", naam: "Claude", vraag: true, tekst: "Welke van de twee kleuren vind je mooier?" }] }),
+      t("b6", "Nieuwe footer", { status: "bezig", chat: [{ id: "c6", t: iso(7), van: "ai", naam: "Claude", tekst: "De footer staat erop, kijk maar. Testlink: https://test.voorbeeld.nl/footer/" }] }));
     m.bewaar();
   });
 }
@@ -104,6 +120,39 @@ for (const breed of [1280, 390]) {
   if (!(await bek3.locator("#melding a[href^='https://github.com/']").count()) || !(await bek3.locator("#apart").isVisible())) fout("bekijk: geen link om apart te openen");
   await bek3.screenshot({ path: `${SHOTS}/tk-bekijk-niet-insluitbaar-${breed}.png` });
   await bek3.close();
+  // 6. v172: vraag en nieuw bericht met testlink: dezelfde 🔍-knop (zelfde tekst en stijl) als bij ter beoordeling, vooraan bij Reageren/Gelezen
+  {
+    const ref = await kaart(app, "b3").locator("a.aibekijk").evaluate(a => ({ tekst: a.textContent, klas: a.className }));
+    for (const [wat, rij] of [["vraag", app.locator(".aivragen .airij").filter({ hasText: "Kleur van de knoppen" })], ["bericht", app.locator(".aiberichten .airij").filter({ hasText: "Nieuwe footer" })]]) {
+      if (!(await rij.count())) { fout(`${wat}: rij niet op het AI-scherm`); continue; }
+      const k = rij.locator(".aiinvoer.metbekijk .aiknoppen > :first-child");
+      const h = await k.evaluate(a => ({ tekst: a.textContent, klas: a.className, href: a.getAttribute("href") })).catch(() => null);
+      if (!h || h.tekst !== ref.tekst || h.klas !== ref.klas || !/^bekijk\.html\?taak=b[56]$/.test(h.href)) fout(`${wat}: 🔍-knop niet gelijk aan die bij ter beoordeling: ${JSON.stringify({ h, ref })}`);
+      const naast = await rij.locator(".aiinvoer.metbekijk .aiknoppen > *").allTextContents();
+      if (wat === "bericht" && !(naast.some(t => /Reageren/.test(t)) && naast.some(t => /Gelezen/.test(t)))) fout("bericht: 🔍 staat niet bij Reageren/Gelezen: " + naast.join(" | "));
+      if (wat === "vraag" && !naast.some(t => /Antwoorden/.test(t))) fout("vraag: 🔍 staat niet bij Antwoorden: " + naast.join(" | "));
+      if (breed < 500) for (const b of await rij.locator(".aiknoppen > *").all()) { const r = await b.boundingBox(); if (!r || r.x < 0 || r.x + r.width > breed + 1) fout(`${wat}: knop buiten beeld op ${breed}px`); }
+    }
+    await app.locator(".aivragen").screenshot({ path: `${SHOTS}/tk-bekijk-vraag-${breed}.png` });
+    // taakvenster van de vraag: zelfde knop bij Antwoorden
+    await app.locator(".aivragen [data-aiopen='b5']").click(); await app.waitForTimeout(500);
+    if (!(await app.locator("#dlg .aiactie .aiinvoer.metbekijk .aiknoppen > a.aibekijk:first-child").count())) fout("taakvenster: 🔍 ontbreekt bij de vraag");
+    await app.evaluate(() => document.querySelector("#dlg")?.close?.()); await app.waitForTimeout(200);
+    // bekijk-tabblad bij een vraag: 'Reageren' (met de vraag erbij) i.p.v. goedkeuren
+    const [bek5] = await Promise.all([ctx.waitForEvent("page"), app.locator(".aivragen .airij").filter({ hasText: "Kleur van de knoppen" }).locator("a.aibekijk").click()]);
+    await bek5.waitForLoadState(); await bek5.waitForTimeout(1200);
+    if (await bek5.locator("#goed").isVisible()) fout("bekijk bij een vraag: goedkeurknop zichtbaar");
+    if (!/Reageren/.test(await bek5.locator("#terug").innerText())) fout("bekijk bij een vraag: geen knop Reageren");
+    if (!/vraag/.test(await bek5.locator("#sub").innerText())) fout("bekijk bij een vraag: kopregel noemt de vraag niet");
+    await bek5.locator("#terug").click();
+    if (!/Welke van de twee kleuren/.test(await bek5.locator("#terugcitaat").innerText())) fout("bekijk bij een vraag: de vraag staat niet bij het berichtvak");
+    await bek5.screenshot({ path: `${SHOTS}/tk-bekijk-reageren-${breed}.png` });
+    await bek5.locator("#terugtekst").fill("De blauwe"); await bek5.locator("#terugvak button[type=submit]").click(); await bek5.waitForTimeout(800);
+    const st5 = await app.evaluate(async () => { const m = await import("/js/data.js"); const x = m.opslag.d.taken.find(t => t.id === "b5"); return { st: x.ai.status, laatste: x.ai.chat.at(-1), opm: x.ai.opmerking }; });
+    if (st5.laatste?.van !== "ik" || st5.laatste?.tekst !== "De blauwe" || st5.st !== "bezig" || st5.opm) fout("bekijk: reageren op een vraag niet goed uitgevoerd: " + JSON.stringify(st5));
+    if (!/verstuurd/i.test(await bek5.locator("#melding").innerText())) fout("bekijk: geen melding na reageren");
+    await bek5.close();
+  }
   // 4. ✓ Goedkeuren (zonder testomgeving) in de app: weg, en het bericht komt niet terug
   await kaart(app, "b2").locator("[data-aigoed]").click(); await app.waitForTimeout(300);
   if (await kaart(app, "b2").count() || await app.locator(".aiberichten [data-aiopen='b2']").count()) fout("b2: na goedkeuren nog zichtbaar");

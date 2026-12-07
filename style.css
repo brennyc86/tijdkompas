@@ -935,6 +935,10 @@ a.koersitem{text-decoration:none;color:inherit}
 .airij .ibody{flex:1;min-width:0}
 .airij .ititel{font-weight:600;color:inherit;text-decoration:none}
 .aiknoppen{display:flex;gap:6px;flex-wrap:wrap}
+/* v172: reageervak met 🔍 Bekijken en testen: tekstvak over de hele breedte, daaronder de knoppen (🔍 vooraan, zoals bij ter beoordeling) */
+.aiinvoer.metbekijk{flex-wrap:wrap}
+.aiinvoer.metbekijk>.spraakvak,.aiinvoer.metbekijk>textarea{flex-basis:100%}
+.aiinvoer.metbekijk>.aiknoppen{width:100%}
 .aitekst{white-space:pre-wrap;overflow-wrap:anywhere}
 .aiblok{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
 .aideel{margin:2px 0 0 18px;padding:0;font-size:13px}
@@ -1130,6 +1134,7 @@ body.bekijk{display:flex;flex-direction:column;height:100vh;height:100dvh;min-he
 .bterug{display:flex;flex-direction:column;gap:6px;padding:8px 12px;background:var(--paneel);border-bottom:1px solid var(--rand);flex:none}
 .bterug textarea{width:100%;background:var(--kaart);border:1px solid var(--rand);border-radius:8px;padding:6px 8px;resize:vertical}
 .bterugknoppen{display:flex;gap:6px;flex-wrap:wrap}
+.bcitaat{white-space:pre-wrap;overflow-wrap:anywhere;max-height:30vh;overflow:auto;font-size:14px;padding:6px 10px;border-left:3px solid var(--accent);background:var(--kaart);border-radius:6px}
 .bmelding{padding:6px 12px;font-size:14px;background:var(--paneel);border-bottom:1px solid var(--rand);flex:none;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .bmelding.fout{border-left:3px solid var(--oranje)}
 .bmelding.goed{border-left:3px solid var(--groen)}

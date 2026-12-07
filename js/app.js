@@ -1050,8 +1050,8 @@ function aiBerichtenBlok(lijst) {
     ${aiSplits(lijst, x => { const v = x.ai.chat.at(-1);
       return `<div class="airij"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">${aiLogo(v.naam || agentNaam(aiAgent(x)), 13)} ${esc(v.naam || agentNaam(aiAgent(x)))} · ${esc(v.t ? fmtTijd(v.t) : "")}${x.status === "klaar" ? " · al goedgekeurd" : ""}</small>
         ${leesBij("b:" + x.id, `<div class="aitekst">${tekstMetLinks(v.tekst)}</div>`)}
-        <div class="aiinvoer">${spraakVak(`<textarea data-aiantwoord="${x.id}" rows="1" placeholder="Reageren (hoeft niet)…"></textarea>`)}<button type="button" class="knop klein" data-aiantwoordstuur="${x.id}" data-aitype="${x.type}">${aiStuurKnop(x, "Reageren", true)}</button>
-        <button type="button" class="knop klein" data-aigelezen="${x.id}" data-aitype="${x.type}">✓ Gelezen</button></div></div></div>`; })}</div>`;
+        ${aiInvoer(x, `<textarea data-aiantwoord="${x.id}" rows="1" placeholder="Reageren (hoeft niet)…"></textarea>`, `<button type="button" class="knop klein" data-aiantwoordstuur="${x.id}" data-aitype="${x.type}">${aiStuurKnop(x, "Reageren", true)}</button>
+        <button type="button" class="knop klein" data-aigelezen="${x.id}" data-aitype="${x.type}">✓ Gelezen</button>`)}</div></div>`; })}</div>`;
 }
 function aiVragenBlok(lijst) {
   if (!lijst.length) return "";
@@ -1059,7 +1059,7 @@ function aiVragenBlok(lijst) {
     ${aiSplits(lijst, x => { const v = x.ai.chat.at(-1);
       return `<div class="airij"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">${aiLogo(v.naam || agentNaam(aiAgent(x)), 13)} ${esc(v.naam || agentNaam(aiAgent(x)))}</small>
         ${leesBij("v:" + x.id, `<div class="aitekst">${tekstMetLinks(v.tekst)}</div>`)}
-        <div class="aiinvoer">${spraakVak(`<textarea data-aiantwoord="${x.id}" rows="2" placeholder="Je antwoord…"></textarea>`)}<button type="button" class="knop klein prim" data-aiantwoordstuur="${x.id}" data-aitype="${x.type}">${aiStuurKnop(x, "Antwoorden", true)}</button></div></div></div>`; })}</div>`;
+        ${aiInvoer(x, `<textarea data-aiantwoord="${x.id}" rows="2" placeholder="Je antwoord…"></textarea>`, `<button type="button" class="knop klein prim" data-aiantwoordstuur="${x.id}" data-aitype="${x.type}">${aiStuurKnop(x, "Antwoorden", true)}</button>`)}</div></div>`; })}</div>`;
 }
 function aiKlaarBlok() {
   const lijst = [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && isAi(x) && aiStatus(x) === "beoordelen");
@@ -1100,10 +1100,20 @@ function aiKlaarTekst(x) {
 }
 /** Knoppen bij iets dat ter beoordeling staat (v166). Met testomgeving (testlink of open deeltaak 'Live zetten'):
  *  🔍 Bekijken en testen (nieuw tabblad, alleen met testlink) · 🚀 Goedkeuren en live zetten · ↩ Terug. Anders: ✓ Goedkeuren · ↩ Terug. */
+/** v172: de knop naar de testomgeving — overal precies dezelfde (ter beoordeling, vragen, berichten; AI-scherm, Vandaag, taakvenster),
+ *  altijd als eerste knop. Alleen als de agent een testlink meldde. */
+function aiBekijkKnop(x) {
+  return testlinkVan(x) ? `<a class="knop klein aibekijk" href="bekijk.html?taak=${encodeURIComponent(x.id)}" target="_blank" rel="noopener" title="Opent in een nieuw tabblad: de testomgeving met bovenin de knoppen ${aiTerBeoordeling(x) ? "goedkeuren en terugsturen" : "om te reageren"}">🔍 Bekijken en testen</a>` : "";
+}
+/** Reageervak (vraag/bericht) met de knoppen; met testlink staat 🔍 vooraan in de knoppenrij en krijgt het tekstvak de hele breedte */
+function aiInvoer(x, vak, knoppen) {
+  const bk = aiBekijkKnop(x);
+  return bk ? `<div class="aiinvoer metbekijk">${spraakVak(vak)}<div class="aiknoppen">${bk}${knoppen}</div></div>` : `<div class="aiinvoer">${spraakVak(vak)}${knoppen}</div>`;
+}
 function aiKlaarKnoppen(x, goedTekst = "✓ Goedkeuren") {
   const naam = esc(agentNaam(aiAgent(x))), test = testlinkVan(x), lk = aiLiveKnop(x);
   const wachtLive = lk.includes("⏳");   // akkoord al gegeven (oude knop 🚀 of 'Alles live zetten'): de agent is ermee bezig
-  const bekijk = test ? `<a class="knop klein" href="bekijk.html?taak=${encodeURIComponent(x.id)}" target="_blank" rel="noopener" title="Opent in een nieuw tabblad: de testomgeving met bovenin de knoppen goedkeuren en terugsturen">🔍 Bekijken en testen</a>` : "";
+  const bekijk = aiBekijkKnop(x);
   const goed = (test || aiLiveOpen(x)) && !wachtLive
     ? `<button type="button" class="knop klein prim" data-aigoedlive="${x.id}" data-aitype="${x.type}" title="Goedkeuren en ${naam} akkoord geven om het live te zetten; ${naam} meldt daarna waar het live staat">🚀 Goedkeuren en live zetten</button>`
     : `${wachtLive ? lk : ""}<button type="button" class="knop klein prim" data-aigoed="${x.id}" data-aitype="${x.type}">${goedTekst}</button>`;
@@ -1159,7 +1169,9 @@ const bekijkTab = Math.random().toString(36).slice(2, 12);
 function bekijkInfo(x) {
   const open = x.type === "project" ? d().taken.filter(t => t.project === x.id && t.status !== "klaar").length : 0;
   return { titel: String(x.titel || "").slice(0, 300), agent: agentNaam(aiAgent(x)), testlink: testlinkVan(x), klaar: x.status === "klaar",
-           beoordelen: aiTerBeoordeling(x), live: !!testlinkVan(x) || aiLiveOpen(x), open };
+           beoordelen: aiTerBeoordeling(x), live: !!testlinkVan(x) || aiLiveOpen(x), open,
+           // v172: bij een vraag of nieuw bericht toont het bekijk-tabblad 'Reageren' (met de tekst van de agent erbij)
+           vraag: aiVraagOpen(x), bericht: !aiVraagOpen(x) && aiBerichtNieuw(x), laatste: String([...(x.ai?.chat || [])].reverse().find(c => c.van === "ai")?.tekst || "").slice(0, 2000) };
 }
 try {
   const kanaal = new BroadcastChannel("tijdkompas-bekijk");
@@ -1174,7 +1186,7 @@ try {
     else if (m.actie === "goedlive" || m.actie === "goed") {
       ok = m.actie === "goedlive" ? aiGoedLive(x, true) : (aiGoedkeurenZelf(x, x.type === "project" ? d().taken.filter(t => t.project === x.id && t.status !== "klaar") : []), true);
       if (ok) { tekst = m.actie === "goedlive" ? `Goedgekeurd; ${agentNaam(aiAgent(x))} zet het live.` : "Goedgekeurd."; toast(`${m.actie === "goedlive" ? "🚀" : "✓"} „${x.titel}” goedgekeurd (vanuit het bekijk-tabblad)`); }
-    } else if (m.actie === "terug") {
+    } else if (m.actie === "terug" || m.actie === "reageer") {
       const hoe = aiBericht(x, m.tekst); ok = !!hoe;
       tekst = hoe === "terug" ? `Teruggestuurd naar ${agentNaam(aiAgent(x))}.` : hoe ? `Bericht verstuurd naar ${agentNaam(aiAgent(x))}.` : "Schrijf eerst wat er anders moet.";
       if (ok) toast(`↩ „${x.titel}” ${hoe === "terug" ? "teruggestuurd" : "bericht gestuurd"} naar ${agentNaam(aiAgent(x))} (vanuit het bekijk-tabblad)`);
@@ -1496,7 +1508,7 @@ function aiActieBlok(c) {
   const ber = nieuwBer ? (() => { const v = c.ai.chat.at(-1);
     return `<div class="paneel aiactie aiberichtnieuw"><b>💬 Nieuw bericht van ${esc(v.naam || agentNaam(aiAgent(c)))}</b> <small class="hint">${esc(v.t ? fmtDatum(dagStr(new Date(v.t))) + " " + fmtTijd(v.t) : "")}</small> ${voorleesKnop("tb:" + c.id)}
       <div class="aitekst">${esc(v.tekst)}</div>
-      <div class="aiinvoer">${spraakVak(`<textarea data-aichattekst rows="2" placeholder="Reageren (hoeft niet)…"></textarea>`)}<button type="button" class="knop klein" data-aichatstuur="${c.id}" data-aitype="${c.type}">${aiStuurKnop(c, "Reageren", true)}</button></div>
+      ${aiInvoer(c, `<textarea data-aichattekst rows="2" placeholder="Reageren (hoeft niet)…"></textarea>`, `<button type="button" class="knop klein" data-aichatstuur="${c.id}" data-aitype="${c.type}">${aiStuurKnop(c, "Reageren", true)}</button>`)}
       <a href="#" class="hint" data-naargesprek>Hele gesprek bekijken ↓</a></div>`; })() : "";
   if (!a || a === "bericht") return ber;
   return (a === "beoordelen" ? "" : ber) + aiActieBlok2(c, a);   // v166: ter beoordeling = één paneel met het bericht erin
@@ -1506,7 +1518,7 @@ function aiActieBlok2(c, a) {
   if (a === "vraag") { const v = c.ai.chat.at(-1);
     return `<div class="paneel aiactie"><b>❓ ${esc(v.naam || agentNaam(aiAgent(c)))} heeft een vraag</b> <small class="hint">${esc(v.t ? fmtDatum(dagStr(new Date(v.t))) + " " + fmtTijd(v.t) : "")}</small> ${voorleesKnop("tv:" + c.id)}
       <div class="aitekst">${esc(v.tekst)}</div>
-      <div class="aiinvoer">${spraakVak(`<textarea data-aichattekst rows="3" placeholder="Je antwoord aan ${naam}…"></textarea>`)}<button type="button" class="knop klein prim" data-aichatstuur="${c.id}" data-aitype="${c.type}">${aiStuurKnop(c, "Antwoorden", true)}</button></div>
+      ${aiInvoer(c, `<textarea data-aichattekst rows="3" placeholder="Je antwoord aan ${naam}…"></textarea>`, `<button type="button" class="knop klein prim" data-aichatstuur="${c.id}" data-aitype="${c.type}">${aiStuurKnop(c, "Antwoorden", true)}</button>`)}
       <a href="#" class="hint" data-naargesprek>Hele gesprek bekijken ↓</a></div>`; }
   return `<div class="paneel aiactie"><b>👀 ${naam} is klaar — ter beoordeling</b> ${voorleesKnop("tk:" + c.id, "", aiKlaarTekst(c).length ? "" : `${agentNaam(aiAgent(c))} is klaar, ter beoordeling.`)}
     ${aiKlaarTekst(c).map(v => `<div class="aitekst">${tekstMetLinks(v.tekst)}</div>`).join("")}
@@ -5675,7 +5687,7 @@ function kiesBestand(accept) {
 // ---------- event-delegatie in hoofdvenster ----------
 async function hoofdKlik(e) {
   if (e.target.closest(".bspagina")) return;            // boodschappen: eigen afhandeling (boodschappen.js)
-  if (e.target.closest(".aiklaar a[target=_blank], .aitekst a[target=_blank]")) return;
+  if (e.target.closest(".aiklaar a[target=_blank], .aitekst a[target=_blank], a.aibekijk")) return;
   if (e.target.closest("[data-voorlees],[data-inspreek],[data-stemproef]")) return;   // v170: 🔊/🎤 (spraak.js) openen geen taak   // v166: link/Bekijken opent een tabblad, niet ook de taak
   if (e.target.closest("[data-beschikbaarwissel]")) {
     const W = beschikbaarWeergave(actieveOverzichten()), nieuw = W.werk ? "prive" : "werk";

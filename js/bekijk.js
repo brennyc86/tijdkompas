@@ -11,7 +11,7 @@ const $ = (s) => document.querySelector(s);
 const id = new URLSearchParams(location.search).get("taak") || "";
 const kanaal = (() => { try { return new BroadcastChannel("tijdkompas-bekijk"); } catch { return null; } })();
 const nieuweVraag = () => Math.random().toString(36).slice(2, 12);
-let info = null, klaar = false;
+let info = null, klaar = false, reageren = false;
 
 function meld(tekst, soort = "") {
   const m = $("#melding"); m.hidden = !tekst; m.className = "bmelding" + (soort ? " " + soort : "");
@@ -64,7 +64,17 @@ function toon() {
   $("#titel").textContent = info.titel || "Bekijken en testen";
   document.title = `${info.titel} — bekijken en testen`;
   $("#terugNaam").textContent = `Terug naar ${info.agent || "AI"}`;
-  $("#sub").textContent = info.klaar ? "✓ al goedgekeurd" : info.beoordelen ? `${info.agent} is klaar — bekijk en test het hieronder` : `${info.agent} is hier nog mee bezig (niet ter beoordeling)`;
+  $("#sub").textContent = info.klaar ? "✓ al goedgekeurd" : info.beoordelen ? `${info.agent} is klaar — bekijk en test het hieronder` : info.vraag ? `${info.agent} heeft een vraag — bekijk het hieronder en reageer` : info.bericht ? `Nieuw bericht van ${info.agent} — bekijk het hieronder en reageer` : `${info.agent} is hier nog mee bezig (niet ter beoordeling)`;
+  // v172: bij een vraag of bericht (niet ter beoordeling): 'Reageren' met de tekst van de agent erbij i.p.v. goedkeuren/terugsturen
+  reageren = !info.klaar && !info.beoordelen;
+  $("#goed").hidden = reageren;
+  if (reageren) {
+    for (const n of [...$("#terug").childNodes]) if (n.nodeType === 3) n.remove();   // het pijltje ↩ hoort bij terugsturen
+    $("#terug").querySelector(".lang").textContent = `💬 Reageren aan ${info.agent || "AI"}`; $("#terug").querySelector(".kort").textContent = "💬 Reageren";
+    $("#terugstuur").textContent = "💬 Versturen";
+    $("#terugtekst").placeholder = `Je reactie aan ${info.agent || "AI"}…`;
+    const c = $("#terugcitaat"); c.hidden = !info.laatste; c.textContent = info.laatste ? `${info.agent || "AI"}: ${info.laatste}` : "";
+  }
   if (!info.live) { $("#goed").querySelector(".lang").textContent = "Afsluiten en goedkeuren"; $("#goed").querySelector(".kort").textContent = "Goedkeuren"; }
   $("#goed").disabled = klaar || info.klaar || !info.beoordelen;
   $("#terug").disabled = klaar || info.klaar;
@@ -116,12 +126,12 @@ $("#terugvak").addEventListener("submit", async (e) => {
   const tekst = $("#terugtekst").value.trim();
   if (!tekst) { $("#terugtekst").focus(); return; }
   const sb = e.submitter || $("#terugvak button[type=submit]"); sb.disabled = true;
-  const r = await doe("terug", tekst);
+  const r = await doe(reageren ? "reageer" : "terug", tekst);
   sb.disabled = false;
   if (!r) { geenTijdkompas(); return; }
   if (!r.ok) { meld(r.tekst || "Dat lukte niet.", "fout"); return; }
   klaar = true; $("#terugvak").hidden = true; $("#goed").disabled = $("#terug").disabled = true;
-  const m = meld("↩ " + r.tekst + " ", "goed"); m.append(knop("Tabblad sluiten", () => window.close()));
+  const m = meld((reageren ? "💬 " : "↩ ") + r.tekst + " ", "goed"); m.append(knop("Tabblad sluiten", () => window.close()));
 });
 spraakKnopBij($("#terugtekst")); spraakStart();   // 🎤 inspreken bij het terugstuurbericht (v167)
 start();
