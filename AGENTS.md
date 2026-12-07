@@ -47,7 +47,7 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
 | `tests/spraak.mjs` | test van 🎤 inspreken en 🔊 voorlezen met nagebootste Web Speech API: knoppen alleen met ondersteuning, tekst komt achteraan, stoppen, foutmeldingen, Nederlandse stem, 'Lees alle vragen voor' (ook in Actions) |
 | `tests/spraak-browser.mjs` | browsertest (Playwright, lokaal; niet in Actions; serveert de repo zelf via `page.route`, geen webserver nodig): 🎤/🔊 op het AI-scherm en in het taakvenster op desktop en 390 px (Web Speech nagebootst), en zonder Web Speech geen knoppen |
 | `tests/bekijk.mjs` | browsertest (Playwright, lokaal; niet in Actions): AI-scherm 'Ter beoordeling' (één kaart per taak, knoppen met/zonder testomgeving) en het bekijk-tabblad (frame, goedkeuren en live zetten, terugsturen, niet-insluitbare site, geen Tijdkompas open) op desktop en 390 px |
-| `tests/mobiel-nav.mjs` | browsertest (Playwright, lokaal; niet in Actions): op telefoonformaat elk menu-item onderin aantikken met rijke data, controleren dat niets over de onderbalk ligt (ook geen weggegane melding), tikvlakken ≥ 44 px en dat de juiste pagina opent |
+| `tests/mobiel-nav.mjs` | browsertest (Playwright, lokaal; niet in Actions; zonder `TK_URL` serveert hij de repo zelf via `page.route`): op telefoonformaat de schuivende onderbalk (ook Instellingen, teken aan de rand als er meer is), elk menu-item in beeld schuiven en aantikken met rijke data, controleren dat niets over de onderbalk ligt (ook geen weggegane melding), tikvlakken ≥ 48×56 px, de juiste pagina opent, en ⚙️ rechtsboven in de kopbalk |
 
 ## Vaste regels bij elke wijziging
 1. Syntax checken: `node --check js/<bestand>.js`.

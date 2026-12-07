@@ -8,10 +8,24 @@
 // Nodig: een lokale webserver in de repo (python3 -m http.server 18732) en Chromium via playwright-core.
 // Draai met:  cd tests && node mobiel-nav.mjs     (optioneel: TK_URL, TK_PLAYWRIGHT, TK_CHROME, TK_AIDATA=<json van de AI-link>)
 import fs from "fs";
+import path from "path";
 import { createRequire } from "module";
 
 const require = createRequire(import.meta.url);
-const URL0 = process.env.TK_URL || "http://localhost:18732/";
+// Zonder TK_URL serveert de test de repo zelf via page.route (geen webserver nodig), zoals spraak-browser.mjs
+const ROOT = new URL("..", import.meta.url).pathname;
+const URL0 = process.env.TK_URL || "https://tk.test/";
+const TYPE = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+async function serveer(ctx) {
+  if (process.env.TK_URL) return;
+  await ctx.route("**/*", (r) => {
+    const u = new URL(r.request().url());
+    if (u.host !== "tk.test") return r.abort();
+    const p = path.join(ROOT, decodeURIComponent(u.pathname === "/" ? "/index.html" : u.pathname));
+    if (!p.startsWith(ROOT) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) return r.fulfill({ status: 404, body: "" });
+    r.fulfill({ status: 200, contentType: TYPE[path.extname(p)] || "application/octet-stream", body: fs.readFileSync(p) });
+  });
+}
 const pw = require(process.env.TK_PLAYWRIGHT || "/mnt/claude-data/home-data/node-test/node_modules/playwright-core");
 const chrome = process.env.TK_CHROME || "/home/claude/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell";
 const aiData = process.env.TK_AIDATA ? JSON.parse(fs.readFileSync(process.env.TK_AIDATA, "utf8")) : null;
@@ -54,7 +68,10 @@ async function zetData(page, ai) {
   }, ai);
 }
 
-const knoppen = (page) => page.$$eval("#nav a", as => as.map(a => { const r = a.getBoundingClientRect(), s = getComputedStyle(a); return { v: a.dataset.v, x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height, zichtbaar: s.display !== "none" && r.width > 0 && s.visibility !== "hidden" }; }));
+const knoppen = (page) => page.$$eval("#nav a", as => as.map(a => { const r = a.getBoundingClientRect(), s = getComputedStyle(a); return { v: a.dataset.v, x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height, zichtbaar: s.display !== "none" && r.width > 0 && s.visibility !== "hidden", inBeeld: r.left >= -1 && r.right <= innerWidth + 1 }; }));
+// v171: de onderbalk schuift opzij; een knop eerst in beeld schuiven (zoals je met je duim doet)
+const inBeeld = (page, v) => page.evaluate((v) => { const n = document.getElementById("nav"), a = n.querySelector(`a[data-v="${v}"]`); if (!a) return;
+  const r = a.getBoundingClientRect(), nr = n.getBoundingClientRect(); n.style.scrollBehavior = "auto"; n.scrollLeft += (r.left - nr.left) - (nr.width - r.width) / 2; n.dispatchEvent(new Event("scroll")); }, v);
 const vanger = (page, x, y) => page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); const a = e?.closest?.("#nav a"); return a ? "nav:" + a.dataset.v : (e ? (e.id ? "#" + e.id : e.tagName.toLowerCase() + (e.className ? "." + String(e.className).split(" ").join(".") : "")) : "niets"); }, [x, y]);
 
 const browser = await pw.chromium.launch({ executablePath: chrome });
@@ -68,8 +85,9 @@ const maten = [
 try {
   for (const mt of maten) {
     console.log(`— ${mt.naam}`);
-    const ctx = await browser.newContext({ viewport: { width: mt.width, height: mt.height }, isMobile: mt.width < 700, hasTouch: true, deviceScaleFactor: 2,
+    const ctx = await browser.newContext({ serviceWorkers: "block", viewport: { width: mt.width, height: mt.height }, isMobile: mt.width < 700, hasTouch: true, deviceScaleFactor: 2,
       userAgent: mt.safe ? "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1" : undefined });
+    await serveer(ctx);
     const page = await ctx.newPage();
     const paginaFouten = [];
     page.on("pageerror", e => paginaFouten.push(String(e.message || e)));
@@ -85,14 +103,24 @@ try {
     // ook een tweede ronde mét een zichtbare melding: dan moet de knop eronder nog steeds te raken zijn
     for (const ronde of ["melding weg", "melding zichtbaar"]) {
       if (ronde === "melding zichtbaar") { await page.evaluate(() => document.getElementById("toast").classList.add("aan")); await page.waitForTimeout(350); }
-      const ks = (await knoppen(page)).filter(k => k.zichtbaar);
-      if (mt.width < 700 && ks.length < 8) fout(`${mt.naam}: maar ${ks.length} knoppen zichtbaar`);
-      for (const k of ks) {
+      const alle = (await knoppen(page)).filter(k => k.zichtbaar);
+      if (mt.width < 860 && !alle.some(k => k.v === "instellingen")) fout(`${mt.naam}: Instellingen niet in de onderbalk`);
+      if (mt.width < 860 && alle.length < 10) fout(`${mt.naam}: maar ${alle.length} knoppen in de onderbalk`);
+      // er is meer dan in beeld past: dan een zichtbaar teken aan de rand (en de rand vangt geen tikken op)
+      if (ronde === "melding weg" && mt.width < 860) {
+        await page.evaluate(() => { const n = document.getElementById("nav"); n.style.scrollBehavior = "auto"; n.scrollLeft = 0; n.dispatchEvent(new Event("scroll")); });
+        const rand = await page.evaluate(() => { const n = document.getElementById("nav"); return { meer: n.scrollWidth > n.clientWidth + 2, rechts: n.classList.contains("meerrechts"), teken: getComputedStyle(n, "::after").opacity }; });
+        if (rand.meer && (!rand.rechts || rand.teken !== "1")) fout(`${mt.naam}: er is meer in de onderbalk, maar geen teken aan de rand (${JSON.stringify(rand)})`);
+        if (rand.meer) await page.screenshot({ path: `${process.env.TK_SHOTS || "/tmp"}/tk-nav-${mt.width}.png` });
+      }
+      const ks = [];
+      for (const k0 of alle) { await inBeeld(page, k0.v); const k = (await knoppen(page)).find(x => x.v === k0.v);
+        if (!k?.inBeeld) { fout(`${mt.naam}: ${k0.v} niet in beeld te schuiven`); continue; }
+        ks.push(k);
         if (mt.width < 860 && ronde === "melding weg") {
-          if (k.h < 44) fout(`${mt.naam}: knop ${k.v} is maar ${Math.round(k.h)} px hoog (minimaal 44)`);
-          if (k.w < 32) fout(`${mt.naam}: knop ${k.v} is maar ${Math.round(k.w)} px breed`);
+          if (k.h < 48) fout(`${mt.naam}: knop ${k.v} is maar ${Math.round(k.h)} px hoog (minimaal 48)`);
+          if (k.w < 56) fout(`${mt.naam}: knop ${k.v} is maar ${Math.round(k.w)} px breed (minimaal 56)`);
         }
-        // midden én de onderste helft van de knop (daar tik je met je duim)
         for (const [x, y] of [[k.x, k.y], [k.x, k.y + k.h / 4]]) {
           const wie = await vanger(page, x, y);
           if (wie !== "nav:" + k.v) fout(`${mt.naam} (${ronde}): tik op ${k.v} (${Math.round(x)},${Math.round(y)}) komt bij ${wie}`);
@@ -100,8 +128,9 @@ try {
       }
       // elk item aantikken (tap = echte aanraking) en kijken of de juiste pagina opent
       for (const k of ks) {
+        await inBeeld(page, k.v);
         const nu = (await knoppen(page)).find(x => x.v === k.v);
-        if (!nu?.zichtbaar) continue;
+        if (!nu?.zichtbaar || !nu.inBeeld) { fout(`${mt.naam}: ${k.v} niet aan te tikken`); continue; }
         await page.touchscreen.tap(nu.x, nu.y);
         await page.waitForTimeout(120);
         const st = await page.evaluate(() => ({ hash: location.hash.slice(1), actief: document.querySelector("#nav a.actief")?.dataset.v, kapot: !!document.querySelector("#main .paneel.waarsch") && /kon niet goed worden opgebouwd/.test(document.querySelector("#main").textContent), leeg: !document.querySelector("#main")?.children.length }));
@@ -110,16 +139,29 @@ try {
         else if (st.leeg) fout(`${mt.naam} (${ronde}): pagina ${k.v} is leeg`);
       }
       // Taken ↔ Afgerond (tabjes bovenaan op mobiel) en terug naar Projecten
+      await inBeeld(page, "taken");
       await page.touchscreen.tap(...(await knoppen(page)).filter(x => x.v === "taken").map(x => [x.x, x.y])[0]);
       await page.waitForTimeout(100);
       const tab = await page.$(".takentabs a[href='#afgerond'], #nav a.navsub[href='#afgerond']");
       const tb = tab && await tab.boundingBox();
       if (tb && tb.width) { await page.touchscreen.tap(tb.x + tb.width / 2, tb.y + tb.height / 2); await page.waitForTimeout(100);
         if (await page.evaluate(() => location.hash) !== "#afgerond") fout(`${mt.naam}: Afgerond opent niet`); }
+      await inBeeld(page, "projecten");
       const pk = (await knoppen(page)).find(x => x.v === "projecten");
       await page.touchscreen.tap(pk.x, pk.y); await page.waitForTimeout(100);
       if (await page.evaluate(() => location.hash) !== "#projecten") fout(`${mt.naam}: vanaf Afgerond opent Projecten niet`);
     }
+    // ⚙️ rechtsboven in de kopbalk (telefoon): zichtbaar, groot genoeg, opent Instellingen
+    if (mt.width < 860) {
+      await page.goto(URL0 + "#vandaag"); await page.waitForTimeout(300);
+      const kb = await page.locator("#kopInst").boundingBox();
+      if (!kb || kb.width < 36 || kb.x + kb.width > mt.width) fout(`${mt.naam}: ⚙️ in de kopbalk ontbreekt of valt buiten beeld (${JSON.stringify(kb)})`);
+      else { await page.touchscreen.tap(kb.x + kb.width / 2, kb.y + kb.height / 2); await page.waitForTimeout(200);
+        if (await page.evaluate(() => location.hash) !== "#instellingen") fout(`${mt.naam}: ⚙️ in de kopbalk opent Instellingen niet`);
+        // de actieve knop (Instellingen, helemaal rechts) schuift vanzelf in beeld
+        const ik = (await knoppen(page)).find(x => x.v === "instellingen");
+        if (!ik?.inBeeld) fout(`${mt.naam}: op Instellingen staat de knop onderin niet in beeld`); }
+    } else if (await page.locator("#kopInst").isVisible()) fout(`${mt.naam}: ⚙️ in de kopbalk op een groot scherm`);
     if (paginaFouten.length) fout(`${mt.naam}: fouten in de pagina: ${[...new Set(paginaFouten)].slice(0, 3).join(" | ")}`);
     await ctx.close();
   }

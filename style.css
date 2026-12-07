@@ -1171,3 +1171,21 @@ body.bekijk{display:flex;flex-direction:column;height:100vh;height:100dvh;min-he
 [data-voorlees].spreekt{background:var(--accent);color:#fff}
 .aiberichten .spraakvak textarea{min-height:42px}
 .aigesprek.terug .aiinvoer .spraakvak{flex-basis:100%}
+
+/* v171: telefoon — de onderbalk schuift opzij (grotere knoppen, ook Instellingen), met een vervaagde rand als er meer is;
+   plus ⚙️ rechtsboven in de kopbalk */
+.kopinst{display:none}
+@media (max-width:860px){
+  .kopinst{display:grid;place-items:center;width:40px;height:40px;flex:none;border:1px solid var(--rand);border-radius:50%;text-decoration:none;font-size:18px;line-height:1}
+  .kopinst.actief{border-color:var(--accent);background:var(--kaart2)}
+  .nav{justify-content:flex-start;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;overscroll-behavior-x:contain;scroll-behavior:smooth;-webkit-overflow-scrolling:touch}
+  .nav::-webkit-scrollbar{display:none}
+  .nav a{flex:1 0 66px;min-width:66px;min-height:54px;padding:6px 6px;font-size:11px;letter-spacing:0;overflow:visible;white-space:nowrap;text-overflow:clip}
+  .nav a span{font-size:19px;line-height:1.1}
+  .nav a.navInst{display:flex}
+  /* vervaagde rand + pijltje: er is meer (de rand vangt geen tikken op) */
+  .nav::before,.nav::after{content:"";position:sticky;flex:0 0 30px;align-self:stretch;pointer-events:none;z-index:1;opacity:0;transition:opacity .2s;font-size:20px;color:var(--meta);display:flex;align-items:center}
+  .nav::before{left:0;margin-right:-30px;background:linear-gradient(to left,transparent,var(--bg2) 70%);content:"‹";justify-content:flex-start;padding-left:2px}
+  .nav::after{right:0;margin-left:-30px;background:linear-gradient(to right,transparent,var(--bg2) 70%);content:"›";justify-content:flex-end;padding-right:2px}
+  .nav.meerlinks::before,.nav.meerrechts::after{opacity:1}
+}

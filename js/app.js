@@ -694,12 +694,30 @@ function deelKoppelingen() {
   const naar = neemGedeeldeOver(d().koppelingen, sessie.ik);
   if (naar) setTimeout(() => { d().koppelingen = naar; bewaar(); }, 0);
 }
+/** v171: telefoon — de onderbalk schuift opzij. Randen tonen of er links/rechts meer is; de actieve knop in beeld schuiven. */
+function navRanden() {
+  const n = document.getElementById("nav"); if (!n) return;
+  const max = n.scrollWidth - n.clientWidth, meer = max > 2 && getComputedStyle(n).overflowX !== "visible";
+  n.classList.toggle("meerlinks", meer && n.scrollLeft > 4);
+  n.classList.toggle("meerrechts", meer && n.scrollLeft < max - 4);
+}
+function navNaarActief() {
+  const n = document.getElementById("nav"), a = n?.querySelector("a.actief");
+  if (n && a && n.scrollWidth - n.clientWidth > 2) {
+    const r = a.getBoundingClientRect(), nr = n.getBoundingClientRect();
+    if (r.left < nr.left + 30 || r.right > nr.right - 30) n.scrollTo({ left: n.scrollLeft + (r.left - nr.left) - (nr.width - r.width) / 2, behavior: "auto" });
+  }
+  navRanden();
+}
+try { document.getElementById("nav")?.addEventListener("scroll", navRanden, { passive: true }); window.addEventListener("resize", navRanden); } catch {}
 function render() {
   deelKoppelingen();
   renderChips();
   const v = huidige();
   $$("#nav a").forEach(a => a.classList.toggle("actief", a.dataset.v === v || (v === "afgerond" && a.dataset.v === "taken")));
   document.getElementById("nav")?.classList.toggle("takenopen", v === "taken" || v === "afgerond");
+  document.getElementById("kopInst")?.classList.toggle("actief", v === "instellingen");
+  try { navNaarActief(); } catch {}
   try { const n = aiTelling().totaal, t = document.querySelector("#nav a[data-v='ai'] .navteller"); if (t) t.textContent = n ? String(n) : ""; } catch {}
   try { if (Object.values(d().aiWacht || {}).some(x => x?.soort === "limiet")) aiLimietOnthoud(); } catch {}   // ook als de melding via een ander apparaat binnenkwam
   const scroll = window.scrollY;

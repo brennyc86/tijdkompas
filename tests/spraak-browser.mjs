@@ -147,7 +147,12 @@ for (const breed of [1280, 390]) {
   if (!(await sel.count())) fout("instelling 🔊 Voorlezen ontbreekt");
   else {
     const opties = await sel.locator("option").allTextContents();
-    if (!/Google Nederlands/.test(opties[0] || "") || !opties.some(o => /Microsoft Frank/.test(o)) || !opties.some(o => /Engels/.test(o))) fout("keuzelijst stemmen onvolledig: " + opties.join(" | "));
+    if (!/Google Nederlands/.test(opties[0] || "") || !opties.some(o => /Microsoft Frank/.test(o))) fout("keuzelijst stemmen onvolledig: " + opties.join(" | "));
+    if (opties.some(o => /Engels/.test(o))) fout("buitenlandse stem in de lijst zonder 'andere talen tonen'");
+    await app.locator("input[data-stemanders]").check();
+    if (!(await sel.locator("option").allTextContents()).some(o => /Engels/.test(o))) fout("'andere talen tonen' toont geen andere talen");
+    await app.locator("input[data-stemanders]").uncheck();
+    if (!(await app.locator(".stemtip summary").isVisible())) fout("tip 'Meer of betere Nederlandse stemmen?' ontbreekt");
     await sel.selectOption("Microsoft Colette");
     await app.locator("input[data-stemsnelheid]").fill("1.2");
     await app.locator("[data-stemproef]").click();

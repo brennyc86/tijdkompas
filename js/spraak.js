@@ -138,9 +138,10 @@ export function stemScore(v) {
   const t = taalVan(v), n = String(v?.name || "");
   if (!t.startsWith("nl")) return 0;
   let s = t === "nl-nl" ? 60 : t === "nl-be" ? 40 : 30;
-  if (/google/i.test(n)) s += 40;
-  else if (/premium|enhanced|natural|neural|verbeterd|online/i.test(n)) s += 30;
-  else if (/microsoft/i.test(n)) s -= 5;
+  if (/natural|online|neural/i.test(n)) s += 50;                 // Edge: "Microsoft Fenna Online (Natural)" — het natuurlijkst
+  else if (/google/i.test(n)) s += 40;                           // Chrome: "Google Nederlands" (online)
+  else if (/premium|enhanced|verbeterd/i.test(n)) s += 30;       // Apple: gedownloade betere stemmen
+  else if (/microsoft/i.test(n)) s -= 5;                         // Windows: Frank/Colette (lokaal, robotachtig)
   return s;
 }
 /** Nederlandse stemmen, prettigste eerst */
@@ -157,6 +158,14 @@ export function voorleesInstelling() {
   const r = voorleesInst().snelheid;
   return `<div class="paneel voorleesinst" style="display:flex;flex-direction:column;gap:10px;font-size:14px">
     <label class="veld">Stem <select data-stemkeuze><option value="">Automatisch (prettigste Nederlandse stem)</option></select></label>
+    <label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-stemanders> Ook stemmen in andere talen tonen</label>
+    <details class="hint stemtip"><summary>Meer of betere Nederlandse stemmen?</summary>
+      <p>Je ziet alleen de stemmen die je apparaat en browser hebben. Zo krijg je er meer:</p>
+      <ul>
+        <li><b>Windows:</b> open Tijdkompas in <b>Microsoft Edge</b>: daar zitten gratis natuurlijke online stemmen in (Fenna, Colette, Maarten, en Belgisch Arnaud en Dena) die veel beter klinken dan Frank. Of: Windows-instellingen → Tijd en taal → Spraak → Stemmen toevoegen (niet elke stem verschijnt dan ook in Chrome).</li>
+        <li><b>iPhone/iPad:</b> Instellingen → Toegankelijkheid → Gesproken materiaal → Stemmen → Nederlands → download een stem met „Verbeterd” of „Premium”. Daarna Tijdkompas opnieuw openen.</li>
+        <li><b>Android:</b> Instellingen → Toegankelijkheid → Tekst-naar-spraak → Spraakservices van Google → Nederlands, en een stem downloaden.</li>
+      </ul></details>
     <label class="veld">Snelheid <span data-stemsnelheidtekst>${r.toFixed(2).replace(".", ",")}×</span><input type="range" min="0.8" max="1.4" step="0.05" value="${r}" data-stemsnelheid></label>
     <div><button type="button" class="knop klein" data-stemproef>🔊 Proef</button></div>
     <div class="hint">Geldt alleen voor dit apparaat: elk apparaat heeft andere stemmen. Stemmen met „Google”, „Premium”, „Enhanced” of „Natural” klinken meestal het natuurlijkst.</div>
@@ -165,8 +174,11 @@ export function voorleesInstelling() {
 /** Keuzelijsten met stemmen vullen (de browser laadt de stemmen pas later: opnieuw bij 'voiceschanged') */
 export function vulStemKeuzes(root = typeof document !== "undefined" ? document : null) {
   if (!root || !kanVoorlezen()) return;
-  const keuze = voorleesInst().stem, nl = nlStemmen(), rest = laadStemmen().filter(v => stemScore(v) === 0);
+  const keuze = voorleesInst().stem, nl = nlStemmen(), alleRest = laadStemmen().filter(v => stemScore(v) === 0);
   for (const sel of root.querySelectorAll("select[data-stemkeuze]")) {
+    // andere talen alleen als je dat aanvinkt (of als je er eerder zelf een koos)
+    const anders = !!sel.closest(".voorleesinst")?.querySelector("input[data-stemanders]")?.checked || alleRest.some(v => v.name === keuze);
+    const rest = anders ? alleRest : [];
     const optie = (v) => { const o = document.createElement("option"); o.value = v.name; o.textContent = `${v.name} (${v.lang}${v.localService === false ? ", online" : ""})`; o.selected = v.name === keuze; return o; };
     const auto = document.createElement("option"); auto.value = ""; auto.textContent = "Automatisch" + (nl[0] ? ` — nu: ${nl[0].name}` : " (prettigste Nederlandse stem)");
     const groep = (label, l) => { const g = document.createElement("optgroup"); g.label = label; g.append(...l.map(optie)); return g; };
@@ -228,6 +240,7 @@ export function spraakStart() {
   document.addEventListener("change", (e) => {
     const sel = e.target.closest?.("select[data-stemkeuze]");
     if (sel) { zetVoorleesInst({ stem: sel.value }); stopVoorlezen(); }
+    if (e.target.closest?.("input[data-stemanders]")) vulStemKeuzes(e.target.closest(".voorleesinst") || document);
   });
   document.addEventListener("input", (e) => {
     const r = e.target.closest?.("input[data-stemsnelheid]");

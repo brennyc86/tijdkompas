@@ -156,6 +156,11 @@ S.stopVoorlezen();
 // v170: prettigste stem: Google Nederlands > Premium/Enhanced/Natural > overige nl-NL > nl-BE; eigen keuze per apparaat
 window.speechSynthesis.stemmen = [{ name: "Microsoft Frank - Dutch", lang: "nl-NL", localService: true }, { name: "Ellen", lang: "nl-BE" }, { name: "Google Nederlands", lang: "nl-NL", localService: false }, { name: "Xander", lang: "nl-NL" }];
 ok(S.nlStem()?.name === "Google Nederlands", `niet Google Nederlands gekozen (${S.nlStem()?.name})`);
+// Edge: natuurlijke online stemmen gaan boven Google Nederlands (nl-NL voor nl-BE), en alles boven de lokale Microsoft-stemmen
+window.speechSynthesis.stemmen = [{ name: "Microsoft Frank - Dutch (Netherlands)", lang: "nl-NL", localService: true }, { name: "Google Nederlands", lang: "nl-NL", localService: false },
+  { name: "Microsoft Fenna Online (Natural) - Dutch (Netherlands)", lang: "nl-NL", localService: false }, { name: "Microsoft Arnaud Online (Natural) - Dutch (Belgium)", lang: "nl-BE", localService: false }];
+ok(S.nlStem()?.name.startsWith("Microsoft Fenna Online (Natural)"), `Edge: niet de natuurlijke online stem gekozen (${S.nlStem()?.name})`);
+{ const volg = S.nlStemmen().map(v => v.name.split(" ")[1]); ok(volg.join() === "Fenna,Nederlands,Arnaud,Frank", "volgorde Edge-stemmen: " + volg.join()); }
 window.speechSynthesis.stemmen = [{ name: "Microsoft Frank - Dutch", lang: "nl-NL", localService: true }, { name: "Ellen", lang: "nl-BE" }, { name: "Xander (Enhanced)", lang: "nl-NL" }, { name: "Xander", lang: "nl-NL" }];
 ok(S.nlStem()?.name === "Xander (Enhanced)", `niet de Enhanced-stem gekozen (${S.nlStem()?.name})`);
 window.speechSynthesis.stemmen = [{ name: "Microsoft Frank - Dutch", lang: "nl-NL", localService: true }, { name: "Ellen", lang: "nl-BE" }, { name: "Claire", lang: "nl-NL" }];
@@ -180,7 +185,16 @@ window.speechSynthesis.stemmen = [{ name: "Samantha", lang: "en-US" }, { name: "
 main.innerHTML = S.voorleesInstelling();
 S.vulStemKeuzes(main);
 const opts = [...main.querySelectorAll("select[data-stemkeuze] option")].map(o => o.textContent);
-ok(/^Automatisch — nu: Google Nederlands/.test(opts[0]) && /Google Nederlands/.test(opts[1]) && /Ellen/.test(opts[2]) && /Samantha/.test(opts[3]), "volgorde keuzelijst: " + opts.join(" | "));
+ok(/^Automatisch — nu: Google Nederlands/.test(opts[0]) && /Google Nederlands/.test(opts[1]) && /Ellen/.test(opts[2]) && opts.length === 3, "volgorde keuzelijst (alleen Nederlands): " + opts.join(" | "));
+// v171: andere talen pas na aanvinken
+const andersVak = main.querySelector("input[data-stemanders]");
+ok(andersVak, "vinkje 'andere talen tonen' ontbreekt");
+andersVak.checked = true; andersVak.dispatchEvent(new window.Event("change", { bubbles: true }));
+const opts2 = [...main.querySelectorAll("select[data-stemkeuze] option")].map(o => o.textContent);
+ok(/Samantha/.test(opts2[3] || ""), "na aanvinken geen andere talen: " + opts2.join(" | "));
+andersVak.checked = false; andersVak.dispatchEvent(new window.Event("change", { bubbles: true }));
+ok(![...main.querySelectorAll("select[data-stemkeuze] option")].some(o => /Samantha/.test(o.textContent)), "na uitvinken nog andere talen");
+ok(/Microsoft Edge/.test(main.textContent) && /Gesproken materiaal/.test(main.textContent), "tip voor meer Nederlandse stemmen (Edge, iPhone) ontbreekt");
 ok(!main.querySelector("select b"), "stemnaam als HTML in de keuzelijst");
 const keuze = main.querySelector("select[data-stemkeuze]");
 keuze.querySelectorAll("option").forEach(o => o.toggleAttribute("selected", o.getAttribute("value") === "<b>Ellen</b>"));
