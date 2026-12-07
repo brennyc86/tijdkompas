@@ -5,8 +5,8 @@
 // En: /ai/<sleutel> — AI-toegang: een AI leest daar de taken die je met hem deelt (GET) en meldt wat hij deed (POST).
 // Daarnaast: /feed/<sleutel>.ics — je abonneer-link (ingeplande blokken, allemaal op "vrij") voor bijv. Outlook of Copilot.
 // Die haalt het doorgeefluik uit Firestore (feeds/<sleutel>, alleen te lezen met die sleutel) en geeft hem door als agenda.
-// En: /bestand… — bestanden bij taken (schets, sjabloon, resultaat van een agent) in een Cloudflare R2-bucket (binding
-// BESTANDEN). Zonder die binding staan bestanden uit en werkt de rest gewoon. Zie "Bestanden bij taken" verderop.
+// En: /bestand… — bestanden bij taken (schets, sjabloon, resultaat van een agent) in Cloudflare Workers KV (binding
+// BESTANDEN, gratis in het Workers-plan). Zonder die binding staan bestanden uit en werkt de rest gewoon. Zie "Bestanden bij taken" verderop.
 const TOEGESTAAN = [/^outlook\.live\.com$/, /^outlook\.office365\.com$/, /^outlook\.office\.com$/, /(^|\.)calendar\.google\.com$/, /(^|\.)icloud\.com$/];
 const HERKOMST = ["https://brennyc86.github.io"];
 const FIREBASE_PROJECT = "brennycc86-apps";
@@ -619,8 +619,9 @@ async function leesBegrensd(r, max) {
   return new TextDecoder().decode(alles);
 }
 
-// ---------- Bestanden bij taken (Cloudflare R2, binding BESTANDEN) ----------
-// Opslag: taken/<taak-id>/<bestand-id> in de bucket, met naam, type en wie het zette als metadata. Wat bij een taak hoort staat
+// ---------- Bestanden bij taken (Cloudflare Workers KV, binding BESTANDEN) ----------
+// Opslag: taken/<taak-id>/<bestand-id> in de KV-namespace, met naam, type, grootte en wie het zette als metadata.
+// KV (gratis): hooguit 25 MiB per waarde (wij: 20 MB), 1 GB in totaal, 1000 schrijf- en wisacties per dag; daarboven 429. Wat bij een taak hoort staat
 // in het taakdocument (veld 'bestanden': id, naam, grootte, type, van, door, tijd); dat beheert de app.
 //   App (ingelogd):  POST /bestand?lijst=&taak=&naam=   (Authorization: Bearer <Firebase-ID-token>, body = het bestand)
 //                    POST /bestand/link  { idToken, lijst, taak, id }  → { url }  (1 uur geldig)
@@ -632,7 +633,7 @@ async function leesBegrensd(r, max) {
 //                    elk bestand op de AI-link (24 uur geldig).
 //   Download:        GET /bestand/<taak>/<id>?tot=<ms>&s=<handtekening>  (HMAC met TK_SLEUTEL; altijd als download, met
 //                    nosniff en een sandbox-CSP, zodat een bestand nooit als pagina van het doorgeefluik kan draaien).
-const BESTAND_MAX = 25 * 1024 * 1024, BESTANDEN_PER_TAAK = 30, LINK_APP = 60 * 60e3, LINK_AI = 24 * 60 * 60e3;
+const BESTAND_MAX = 20 * 1000 * 1000, BESTANDEN_PER_TAAK = 30, LINK_APP = 60 * 60e3, LINK_AI = 24 * 60 * 60e3;
 const BESTAND_PAD = /^\/bestand\/([A-Za-z0-9_-]{1,128})\/(b[a-z0-9]{8,40})$/;
 const BESTAND_KOP = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "private, no-store",
                       "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox" };
@@ -683,26 +684,34 @@ async function geefBestand(req, taak, id, env) {
   let verschil = s.length ^ goed.length;   // vergelijken in vaste tijd
   for (let i = 0; i < goed.length; i++) verschil |= (s.charCodeAt(i) || 0) ^ goed.charCodeAt(i);
   if (verschil) return new Response("Ongeldige downloadlink", { status: 403, headers: BESTAND_KOP });
-  const o = await env.BESTANDEN.get(`taken/${taak}/${id}`);
-  if (!o) return new Response("Bestand bestaat niet (meer)", { status: 404, headers: BESTAND_KOP });
-  const info = bestandNaam(o.customMetadata?.naam) || { naam: id, type: "application/octet-stream" };
+  const o = await env.BESTANDEN.getWithMetadata(`taken/${taak}/${id}`, { type: "stream" });
+  if (!o?.value) return new Response("Bestand bestaat niet (meer)", { status: 404, headers: BESTAND_KOP });
+  const info = bestandNaam(o.metadata?.naam) || { naam: id, type: "application/octet-stream" };
   const inline = /^image\/(png|jpeg|gif|webp)$/.test(info.type);
-  return new Response(req.method === "HEAD" ? null : o.body, { headers: { ...BESTAND_KOP, "Content-Type": inline ? info.type : info.type.startsWith("text/") ? "text/plain; charset=utf-8" : info.type,
-    "Content-Length": String(o.size), "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(info.naam)}` } });
+  if (req.method === "HEAD") { try { await o.value.cancel(); } catch {} }
+  return new Response(req.method === "HEAD" ? null : o.value, { headers: { ...BESTAND_KOP, "Content-Type": inline ? info.type : info.type.startsWith("text/") ? "text/plain; charset=utf-8" : info.type,
+    ...(Number.isFinite(+o.metadata?.grootte) ? { "Content-Length": String(+o.metadata.grootte) } : {}), "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(info.naam)}` } });
 }
-/** Bestand uit de vraag lezen (begrensd) en in de bucket zetten → { id, naam, grootte, type } of { fout, status } */
+/** Bestand uit de vraag lezen (begrensd) en in KV zetten → { id, naam, grootte, type } of { fout, status } */
 async function bewaarBestand(req, env, taak, naamRuw, meta) {
   const info = bestandNaam(naamRuw);
   if (!info) return { status: 400, fout: `Geef een bestandsnaam met een toegestane extensie (${welkeTypes()})` };
-  if (+(req.headers.get("Content-Length") || 0) > BESTAND_MAX) return { status: 413, fout: "Bestand is te groot (hooguit 25 MB)" };
+  if (+(req.headers.get("Content-Length") || 0) > BESTAND_MAX) return { status: 413, fout: "Bestand is te groot (hooguit 20 MB)" };
   const lijst = await env.BESTANDEN.list({ prefix: `taken/${taak}/`, limit: BESTANDEN_PER_TAAK + 1 });
-  if ((lijst?.objects || []).length >= BESTANDEN_PER_TAAK) return { status: 409, fout: `Hooguit ${BESTANDEN_PER_TAAK} bestanden per taak; verwijder er eerst een` };
+  if ((lijst?.keys || []).length >= BESTANDEN_PER_TAAK) return { status: 409, fout: `Hooguit ${BESTANDEN_PER_TAAK} bestanden per taak; verwijder er eerst een` };
   const bytes = await leesBytesBegrensd(req, BESTAND_MAX);
-  if (bytes === null) return { status: 413, fout: "Bestand is te groot (hooguit 25 MB)" };
+  if (bytes === null) return { status: 413, fout: "Bestand is te groot (hooguit 20 MB)" };
   if (!bytes.byteLength) return { status: 400, fout: "Leeg bestand" };
   const id = nieuwBestandId(), tijd = new Date().toISOString();
-  await env.BESTANDEN.put(`taken/${taak}/${id}`, bytes, { httpMetadata: { contentType: info.type }, customMetadata: { naam: info.naam, tijd, ...meta } });
+  try { await env.BESTANDEN.put(`taken/${taak}/${id}`, bytes, { metadata: { naam: info.naam, type: info.type.split(";")[0], grootte: bytes.byteLength, tijd, ...meta } }); }
+  catch (e) { return kvFout(e); }
   return { bestand: { id, naam: info.naam, grootte: bytes.byteLength, type: info.type.split(";")[0], tijd } };
+}
+/** Fout van KV (bijv. de gratis daglimiet van 1000 schrijf-/wisacties) → nette melding */
+function kvFout(e) {
+  const t = String(e?.message || e);
+  if (/limit|quota|429|too many/i.test(t)) return { status: 429, fout: "De dagelijkse limiet voor bestanden is bereikt (gratis: 1000 uploads en verwijderingen per dag). Probeer het morgen opnieuw." };
+  return { status: 502, fout: "Bestand kon niet worden opgeslagen (" + zonderGeheim(t).slice(0, 120) + ")" };
 }
 /** Het taakdocument lezen mét de inlog van de gebruiker (dus volgens de beveiligingsregels) → { status, ids } */
 async function taakAlsGebruiker(lijst, taak, idToken) {
@@ -715,7 +724,7 @@ async function taakAlsGebruiker(lijst, taak, idToken) {
 async function appBestand(req, wat, env, cors) {
   const json = (x, st = 200) => new Response(JSON.stringify(x), { status: st, headers: { ...cors, "Content-Type": "application/json; charset=utf-8" } });
   if (req.method !== "POST") return json({ fout: "Gebruik POST" }, 405);
-  if (!env?.BESTANDEN || !env?.TK_SLEUTEL) return json({ fout: "Bestanden staan nog niet aan in het doorgeefluik (R2-bucket BESTANDEN of TK_SLEUTEL ontbreekt)." }, 503);
+  if (!env?.BESTANDEN || !env?.TK_SLEUTEL) return json({ fout: "Bestanden staan nog niet aan in het doorgeefluik (KV-koppeling BESTANDEN of TK_SLEUTEL ontbreekt)." }, 503);
   let body = {}, idToken = "";
   const q = new URL(req.url).searchParams;
   if (wat === "upload") { idToken = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, ""); body = { lijst: q.get("lijst"), taak: q.get("taak"), naam: q.get("naam") }; }
@@ -739,7 +748,7 @@ async function appBestand(req, wat, env, cors) {
   // weg: het bestand hoort bij de taak (en jij kunt hem zien), of de taak is weggegooid uit een lijst waar jij lid van bent
   // (Firebase zegt dan 404 in plaats van 403)
   if (!((t.status === 200 && t.ids.includes(id)) || t.status === 404)) return json({ fout: "Je mag dit bestand niet verwijderen" }, 403);
-  await env.BESTANDEN.delete(`taken/${taak}/${id}`);
+  try { await env.BESTANDEN.delete(`taken/${taak}/${id}`); } catch (e) { const f = kvFout(e); return json({ fout: f.fout }, f.status); }
   return json({ ok: true });
 }
 /** Agent: POST /ai/<sleutel>/bestand?taak=<id>&naam=<bestandsnaam> */
@@ -756,7 +765,7 @@ async function aiBestand(req, sleutel, f, env) {
   if (r.fout) return aiJson({ fout: r.fout }, r.status);
   const door = q.get("door") ? String(q.get("door")).slice(0, 60) : agent;
   const m = await meldingOpslaan(sleutel, { taak, door }, { bestand: { id: r.bestand.id, naam: r.bestand.naam, grootte: r.bestand.grootte, type: r.bestand.type } });
-  if (m.status !== 200) { await env.BESTANDEN.delete(`taken/${taak}/${r.bestand.id}`); return aiJson(m.json, m.status); }
+  if (m.status !== 200) { await env.BESTANDEN.delete(`taken/${taak}/${r.bestand.id}`).catch(() => {}); return aiJson(m.json, m.status); }
   return aiJson({ ok: true, bestand: r.bestand, uitleg: "Ontvangen. Het bestand komt bij de taak zodra de eigenaar Tijdkompas open heeft; tot die tijd staat het bij 'wachtend'." });
 }
 

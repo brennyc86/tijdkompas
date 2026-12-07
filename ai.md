@@ -97,7 +97,7 @@ curl -s -X POST -H "User-Agent: mijn-agent" --data-binary @resultaat.pptx \
   "https://tijdkompas-agenda.brennycc86.workers.dev/ai/<sleutel>/bestand?taak=<id>&naam=resultaat.pptx"
 ```
 
-- Alleen bij taken op jouw link; hooguit **25 MB** per bestand en 30 per taak.
+- Alleen bij taken op jouw link; hooguit **20 MB** per bestand en 30 per taak.
 - Toegestaan: pdf, png/jpg/gif/webp/heic, docx/xlsx/pptx (en sjablonen dotx/xltx/potx, oude doc/xls/ppt), odt/ods/odp, txt, md,
   csv, json, zip, mp3/m4a/wav, mp4/mov. Geen html, svg of programma's.
 - Antwoord: `{"ok": true, "bestand": {"id", "naam", "grootte", "type"}}`. Het staat als melding in `wachtend` en komt bij de taak
@@ -140,7 +140,7 @@ Het seintje-adres en een API-sleutel staan **nooit leesbaar** op de AI-link: all
 - `400 status moet open, bezig of beoordelen zijn` — je probeerde af te vinken; zet hem op `beoordelen`.
 - `403` / `error code: 1010` — stuur een eigen `User-Agent` mee.
 - Je melding staat nog in `wachtend` — normaal: hij wordt verwerkt zodra de eigenaar Tijdkompas opent.
-- Bestand: `403 Deze downloadlink is verlopen` — lees de AI-link opnieuw voor een verse `url`. `400 … toegestane extensie` — geef `naam` met een extensie uit de lijst in 2b. `503 Bestanden staan (nog) niet aan` — de eigenaar heeft R2 nog niet ingesteld.
+- Bestand: `403 Deze downloadlink is verlopen` — lees de AI-link opnieuw voor een verse `url`. `400 … toegestane extensie` — geef `naam` met een extensie uit de lijst in 2b. `503 Bestanden staan (nog) niet aan` — de eigenaar heeft de opslag nog niet ingesteld. `429 … dagelijkse limiet` — probeer het morgen opnieuw (gratis opslag: 1000 uploads/verwijderingen per dag voor iedereen samen).
 - `404 Onbekende of ingetrokken AI-link` — de eigenaar heeft een nieuwe link gemaakt; vraag hem om de nieuwe.
 
 ## 6. Later: MCP (Model Context Protocol) — voorbereiding

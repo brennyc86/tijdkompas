@@ -45,6 +45,6 @@ jobs:
       - name: Test bestanden bij taken (app)
         working-directory: tests
         run: node bestanden.mjs
-      - name: Test doorgeefluik — bestanden (R2 nagebootst, zonder uitrollen)
+      - name: Test doorgeefluik — bestanden (KV nagebootst, zonder uitrollen)
         working-directory: tests
         run: node worker-bestanden.mjs

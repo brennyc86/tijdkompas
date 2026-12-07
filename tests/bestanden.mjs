@@ -1,5 +1,5 @@
 // Tijdkompas — test van bestanden bij taken in de app (v161), met nagebootste Firestore en een nagebootst doorgeefluik:
-//  - js/bestanden.js: uploaden (alleen toegestane soorten, hooguit 25 MB, met de inlog als Authorization), downloadlink, weg;
+//  - js/bestanden.js: uploaden (alleen toegestane soorten, hooguit 20 MB, met de inlog als Authorization), downloadlink, weg;
 //  - de AI-link: bestanden staan bij de taak (zonder link; die zet het doorgeefluik er bij het lezen bij);
 //  - een taak met bestanden weggooien → de bestanden gaan ook weg; een taak naar een andere lijst verplaatsen → niet;
 //    een lijst weggooien → eerst de bestanden (zolang de lijst er nog is), dan de lijst.
@@ -82,7 +82,7 @@ if (T("t1")?.bestanden?.[0]?.id !== B1) fout("laden: bestanden van de taak niet 
   if (!Bst.bestandenKunnen(x, { ingelogd: true, lijst: { ...lijst, opslag: "google" } })) fout("bestandenKunnen: lijst in eigen Drive toegestaan");
   if (!Bst.bestandenKunnen({ bestanden: Array(30).fill(0) }, { ingelogd: true, lijst })) fout("bestandenKunnen: 31e bestand toegestaan");
   const bestand = (naam, size = 1000, type = "application/pdf") => ({ name: naam, size, type });
-  for (const [naam, size] of [["pagina.html", 10], ["x.svg", 10], ["groot.pdf", 25 * 1024 * 1024 + 1], ["leeg.pdf", 0]]) {
+  for (const [naam, size] of [["pagina.html", 10], ["x.svg", 10], ["groot.pdf", 20 * 1000 * 1000 + 1], ["leeg.pdf", 0]]) {
     const n0 = vragen.length;
     try { await Bst.bestandUpload(x, bestand(naam, size)); fout(`upload ${naam}: niet geweigerd`); } catch {}
     if (vragen.length !== n0) fout(`upload ${naam}: toch naar het doorgeefluik gestuurd`);
