@@ -5,6 +5,8 @@
 // En: /ai/<sleutel> — AI-toegang: een AI leest daar de taken die je met hem deelt (GET) en meldt wat hij deed (POST).
 // Daarnaast: /feed/<sleutel>.ics — je abonneer-link (ingeplande blokken, allemaal op "vrij") voor bijv. Outlook of Copilot.
 // Die haalt het doorgeefluik uit Firestore (feeds/<sleutel>, alleen te lezen met die sleutel) en geeft hem door als agenda.
+// En: /bestand… — bestanden bij taken (schets, sjabloon, resultaat van een agent) in een Cloudflare R2-bucket (binding
+// BESTANDEN). Zonder die binding staan bestanden uit en werkt de rest gewoon. Zie "Bestanden bij taken" verderop.
 const TOEGESTAAN = [/^outlook\.live\.com$/, /^outlook\.office365\.com$/, /^outlook\.office\.com$/, /(^|\.)calendar\.google\.com$/, /(^|\.)icloud\.com$/];
 const HERKOMST = ["https://brennyc86.github.io"];
 const FIREBASE_PROJECT = "brennycc86-apps";
@@ -31,10 +33,11 @@ async function geefFeed(req, sleutel) {
 // POST → een melding van de AI: { taak, status?: "open"|"bezig"|"beoordelen", tekst?, deeltaken?: [{ titel, klaar }], vraag? | bericht?, door?, gebruik? }
 //        gebruik = optioneel hoe vol het tegoed/de limiet van de agent is (zie schoonGebruik); telt niet als "weer bezig"
 // Het doorgeefluik bewaart niets zelf: alles staat in Firestore, waar de beveiligingsregels het formaat afdwingen.
-const AI = /^\/ai\/([A-Za-z0-9_-]{32,64})(?:\.json)?(\/sein|\/auto)?\/?$/;
+const AI = /^\/ai\/([A-Za-z0-9_-]{32,64})(?:\.json)?(\/sein|\/auto|\/bestand)?\/?$/;
 const FS = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT}/databases/(default)/documents`;
 const aiKop = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
                 "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type" };
+
 const aiJson = (x, status = 200) => new Response(JSON.stringify(x, null, 2), { status, headers: { ...aiKop, "Content-Type": "application/json; charset=utf-8" } });
 const waarde = (v) => v == null ? null : v.stringValue ?? v.timestampValue ?? v.booleanValue ?? v.integerValue ?? null;
 async function fsGet(pad) {
@@ -49,6 +52,7 @@ async function geefAi(req, sleutel, extra, env, ctx) {
   if (!doc.ok) return aiJson({ fout: "Onbekende of ingetrokken AI-link" }, 404);
   const f = (await doc.json())?.fields || {};
   if (extra === "/sein") return stuurSein(req, sleutel, f, env, ctx);
+  if (extra === "/bestand") return aiBestand(req, sleutel, f, env);
   if (extra === "/auto") {   // handmatig aanroepen (bijv. om te testen): POST /ai/<sleutel>/auto?ai=gemini
     if (req.method !== "POST") return aiJson({ fout: "Alleen POST" }, 405);
     const r = await autoAi(sleutel, f, new URL(req.url).searchParams, env); return aiJson(r.json, r.status);
@@ -61,9 +65,13 @@ async function geefAi(req, sleutel, extra, env, ctx) {
     if (m.ok) wachtend = ((await m.json()).documents || []).filter(x => !alleenGebruik(x.fields)).map(x => {
       const v = x.fields || {}; let deel = null;
       try { deel = v.deeltaken ? JSON.parse(waarde(v.deeltaken)) : null; } catch {}
-      return { taak: waarde(v.taak), status: waarde(v.status), tekst: waarde(v.tekst), deeltaken: deel, ...(v.bericht ? { [waarde(v.vraag) ? "vraag" : "bericht"]: waarde(v.bericht) } : {}), door: waarde(v.door), tijd: waarde(v.tijd) };
+      let bestand = null; try { bestand = v.bestand ? JSON.parse(waarde(v.bestand)) : null; } catch {}
+      return { taak: waarde(v.taak), status: waarde(v.status), tekst: waarde(v.tekst), deeltaken: deel, ...(v.bericht ? { [waarde(v.vraag) ? "vraag" : "bericht"]: waarde(v.bericht) } : {}), ...(bestand ? { bestand } : {}), door: waarde(v.door), tijd: waarde(v.tijd) };
     });
-    return aiJson({ ...inhoud, bijgewerkt: waarde(f.bijgewerkt), wachtend, kan: ["gebruik"] });
+    // bestanden bij de taken: elk met een tijdelijke downloadlink (24 uur; lees de link opnieuw voor een verse)
+    const bestandenAan = !!(env?.BESTANDEN && env?.TK_SLEUTEL);
+    if (bestandenAan) await bestandLinksErbij(inhoud.taken, env, new URL(req.url).origin);
+    return aiJson({ ...inhoud, bijgewerkt: waarde(f.bijgewerkt), wachtend, kan: ["gebruik", ...(bestandenAan ? ["bestand"] : [])] });
   }
   if (req.method !== "POST") return aiJson({ fout: "Alleen GET en POST" }, 405);
   let b;
@@ -73,7 +81,7 @@ async function geefAi(req, sleutel, extra, env, ctx) {
 }
 
 /** Een melding van de AI controleren en opslaan (POST /ai/<sleutel>, en de automatische AI) → { status, json } */
-async function meldingOpslaan(sleutel, b) {
+async function meldingOpslaan(sleutel, b, intern = {}) {
   if (!b || typeof b.taak !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(b.taak)) return { json: { fout: "Veld 'taak' (id van de taak) ontbreekt of is ongeldig" }, status: 400 };
   const velden = { taak: { stringValue: b.taak }, tijd: { timestampValue: new Date().toISOString() } };
   if (b.status != null) { if (!["open", "bezig", "beoordelen"].includes(b.status)) return { json: { fout: "status moet open, bezig of beoordelen zijn (afvinken doet de eigenaar)" }, status: 400 }; velden.status = { stringValue: b.status }; }
@@ -106,6 +114,8 @@ async function meldingOpslaan(sleutel, b) {
   }
   // gebruik: hoe vol het tegoed/de limiet is (Claude-abonnement, OpenAI/Grok-limieten, OpenRouter-tegoed); alleen informatie
   if (b.gebruik != null) { const g = schoonGebruik(b.gebruik); if (g) velden.gebruik = { stringValue: JSON.stringify(g).slice(0, 2000) }; }
+  // bestand: alleen het doorgeefluik zelf zet dit (na een upload via POST /ai/<sleutel>/bestand), nooit uit de body van de agent
+  if (intern.bestand) velden.bestand = { stringValue: JSON.stringify(intern.bestand).slice(0, 1000) };
   if (!INHOUD.some(k => k in velden)) return { json: { fout: "Geef minstens status, tekst, deeltaken, vraag, bericht, nieuw, wacht of gebruik mee" }, status: 400 };
   // Niet onbeperkt: staan er al MAX_WACHTEND onverwerkte meldingen (ook die met alleen 'gebruik'), dan eerst wachten tot de
   // eigenaar Tijdkompas opent en ze verwerkt. Zo kan niemand met de AI-link de database volschrijven.
@@ -121,7 +131,7 @@ async function meldingOpslaan(sleutel, b) {
 }
 const MAX_WACHTEND = 100;
 // Velden die een melding inhoud geven ('door' alleen is geen melding)
-const INHOUD = ["status", "tekst", "deeltaken", "bericht", "nieuw", "wacht", "gebruik"];
+const INHOUD = ["status", "tekst", "deeltaken", "bericht", "nieuw", "wacht", "gebruik", "bestand"];
 /** Firestore-velden van een melding met alléén gebruik (geen status, tekst, vraag, wacht …): telt nergens mee als activiteit */
 const alleenGebruik = (v) => !!v?.gebruik && !INHOUD.some(k => k !== "gebruik" && k in v);
 
@@ -576,6 +586,22 @@ async function seinVersleutel(req, env, cors) {
 
 // ---------- grenzen voor de agenda-doorgifte ----------
 const ICS_MAX_DOOR = 3, ICS_MAX_BYTES = 5 * 1024 * 1024;
+/** Leest een antwoord (of vraag) als bytes, maar stopt (null) zodra het groter wordt dan max bytes */
+async function leesBytesBegrensd(r, max) {
+  if (!r.body) { const b = new Uint8Array(await r.arrayBuffer()); return b.byteLength > max ? null : b; }
+  const lezer = r.body.getReader(), delen = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await lezer.read();
+    if (done) break;
+    n += value.byteLength;
+    if (n > max) { try { await lezer.cancel(); } catch {} return null; }
+    delen.push(value);
+  }
+  const alles = new Uint8Array(n); let p = 0;
+  for (const d of delen) { alles.set(d, p); p += d.byteLength; }
+  return alles;
+}
 /** Leest een antwoord als tekst, maar stopt (null) zodra het groter wordt dan max bytes */
 async function leesBegrensd(r, max) {
   if (!r.body) { const t = await r.text(); return new TextEncoder().encode(t).length > max ? null : t; }
@@ -593,6 +619,147 @@ async function leesBegrensd(r, max) {
   return new TextDecoder().decode(alles);
 }
 
+// ---------- Bestanden bij taken (Cloudflare R2, binding BESTANDEN) ----------
+// Opslag: taken/<taak-id>/<bestand-id> in de bucket, met naam, type en wie het zette als metadata. Wat bij een taak hoort staat
+// in het taakdocument (veld 'bestanden': id, naam, grootte, type, van, door, tijd); dat beheert de app.
+//   App (ingelogd):  POST /bestand?lijst=&taak=&naam=   (Authorization: Bearer <Firebase-ID-token>, body = het bestand)
+//                    POST /bestand/link  { idToken, lijst, taak, id }  → { url }  (1 uur geldig)
+//                    POST /bestand/weg   { idToken, lijst, taak, id }
+//                    Toegang = wat Firebase zelf zegt: het doorgeefluik leest het taakdocument mét jouw inlog (dus met de
+//                    beveiligingsregels). Kun jij de taak niet lezen, dan kun je er ook geen bestanden bij zetten of ophalen.
+//   Agent:           POST /ai/<sleutel>/bestand?taak=<id>&naam=<bestandsnaam>  (body = het bestand), alleen voor taken op zijn
+//                    link; komt als melding binnen (zoals een bericht) en de app zet het bij de taak. Downloaden: de 'url' bij
+//                    elk bestand op de AI-link (24 uur geldig).
+//   Download:        GET /bestand/<taak>/<id>?tot=<ms>&s=<handtekening>  (HMAC met TK_SLEUTEL; altijd als download, met
+//                    nosniff en een sandbox-CSP, zodat een bestand nooit als pagina van het doorgeefluik kan draaien).
+const BESTAND_MAX = 25 * 1024 * 1024, BESTANDEN_PER_TAAK = 30, LINK_APP = 60 * 60e3, LINK_AI = 24 * 60 * 60e3;
+const BESTAND_PAD = /^\/bestand\/([A-Za-z0-9_-]{1,128})\/(b[a-z0-9]{8,40})$/;
+const BESTAND_KOP = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "private, no-store",
+                      "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox" };
+const OFFICE = "application/vnd.openxmlformats-officedocument.";
+const BESTAND_TYPES = {
+  pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", heic: "image/heic",
+  txt: "text/plain; charset=utf-8", md: "text/markdown; charset=utf-8", csv: "text/csv; charset=utf-8", json: "application/json",
+  zip: "application/zip", docx: OFFICE + "wordprocessingml.document", dotx: OFFICE + "wordprocessingml.template",
+  xlsx: OFFICE + "spreadsheetml.sheet", xltx: OFFICE + "spreadsheetml.template", pptx: OFFICE + "presentationml.presentation",
+  potx: OFFICE + "presentationml.template", doc: "application/msword", xls: "application/vnd.ms-excel", ppt: "application/vnd.ms-powerpoint",
+  odt: "application/vnd.oasis.opendocument.text", ods: "application/vnd.oasis.opendocument.spreadsheet", odp: "application/vnd.oasis.opendocument.presentation",
+  mp3: "audio/mpeg", m4a: "audio/mp4", wav: "audio/wav", mp4: "video/mp4", mov: "video/quicktime",
+};
+const BESTAND_ID = /^b[a-z0-9]{8,40}$/, TAAK_ID = /^[A-Za-z0-9_-]{1,128}$/;
+/** Bestandsnaam schoonmaken: geen mappen, stuurtekens of rare tekens; hooguit 120 tekens; extensie moet toegestaan zijn */
+function bestandNaam(n) {
+  const naam = String(n || "").split(/[\\/]/).pop().replace(/[\u0000-\u001f\u007f<>:"|?*]/g, "_").replace(/\s+/g, " ").trim().slice(-120);
+  const ext = (naam.match(/\.([A-Za-z0-9]{1,5})$/)?.[1] || "").toLowerCase();
+  if (!naam || naam.startsWith(".") || !BESTAND_TYPES[ext]) return null;
+  return { naam, ext, type: BESTAND_TYPES[ext] };
+}
+const welkeTypes = () => Object.keys(BESTAND_TYPES).join(", ");
+const nieuwBestandId = () => "b" + Date.now().toString(36) + [...crypto.getRandomValues(new Uint8Array(8))].map(x => x.toString(16).padStart(2, "0")).join("");
+async function bestandHandtekening(env, taak, id, tot) {
+  const k = await crypto.subtle.importKey("raw", await crypto.subtle.digest("SHA-256", tekstNaarBytes("tijdkompas-bestand|" + env.TK_SLEUTEL)), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const s = new Uint8Array(await crypto.subtle.sign("HMAC", k, tekstNaarBytes(`${taak}/${id}|${tot}`)));
+  return bytesNaarB64(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+async function bestandUrl(env, basis, taak, id, ms) {
+  const tot = Date.now() + ms;
+  return `${basis}/bestand/${taak}/${id}?tot=${tot}&s=${await bestandHandtekening(env, taak, id, tot)}`;
+}
+/** Op de AI-link: bij elk bestand van elke taak (ook genest in projecten) een verse downloadlink */
+async function bestandLinksErbij(taken, env, basis) {
+  for (const t of Array.isArray(taken) ? taken : []) {
+    if (TAAK_ID.test(String(t?.id || "")) && Array.isArray(t.bestanden))
+      for (const b of t.bestanden) if (b && BESTAND_ID.test(String(b.id || ""))) b.url = await bestandUrl(env, basis, t.id, b.id, LINK_AI);
+    await bestandLinksErbij(t?.taken, env, basis);
+  }
+}
+/** GET /bestand/<taak>/<id>?tot=&s= */
+async function geefBestand(req, taak, id, env) {
+  if (!["GET", "HEAD"].includes(req.method)) return new Response("Alleen GET", { status: 405, headers: BESTAND_KOP });
+  if (!env?.BESTANDEN || !env?.TK_SLEUTEL) return new Response("Bestanden staan (nog) niet aan in het doorgeefluik", { status: 503, headers: BESTAND_KOP });
+  const q = new URL(req.url).searchParams, tot = q.get("tot") || "", s = q.get("s") || "";
+  if (!/^\d{10,16}$/.test(tot) || +tot < Date.now()) return new Response("Deze downloadlink is verlopen; open het bestand opnieuw vanuit Tijdkompas of lees de AI-link opnieuw", { status: 403, headers: BESTAND_KOP });
+  const goed = await bestandHandtekening(env, taak, id, tot);
+  let verschil = s.length ^ goed.length;   // vergelijken in vaste tijd
+  for (let i = 0; i < goed.length; i++) verschil |= (s.charCodeAt(i) || 0) ^ goed.charCodeAt(i);
+  if (verschil) return new Response("Ongeldige downloadlink", { status: 403, headers: BESTAND_KOP });
+  const o = await env.BESTANDEN.get(`taken/${taak}/${id}`);
+  if (!o) return new Response("Bestand bestaat niet (meer)", { status: 404, headers: BESTAND_KOP });
+  const info = bestandNaam(o.customMetadata?.naam) || { naam: id, type: "application/octet-stream" };
+  const inline = /^image\/(png|jpeg|gif|webp)$/.test(info.type);
+  return new Response(req.method === "HEAD" ? null : o.body, { headers: { ...BESTAND_KOP, "Content-Type": inline ? info.type : info.type.startsWith("text/") ? "text/plain; charset=utf-8" : info.type,
+    "Content-Length": String(o.size), "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(info.naam)}` } });
+}
+/** Bestand uit de vraag lezen (begrensd) en in de bucket zetten → { id, naam, grootte, type } of { fout, status } */
+async function bewaarBestand(req, env, taak, naamRuw, meta) {
+  const info = bestandNaam(naamRuw);
+  if (!info) return { status: 400, fout: `Geef een bestandsnaam met een toegestane extensie (${welkeTypes()})` };
+  if (+(req.headers.get("Content-Length") || 0) > BESTAND_MAX) return { status: 413, fout: "Bestand is te groot (hooguit 25 MB)" };
+  const lijst = await env.BESTANDEN.list({ prefix: `taken/${taak}/`, limit: BESTANDEN_PER_TAAK + 1 });
+  if ((lijst?.objects || []).length >= BESTANDEN_PER_TAAK) return { status: 409, fout: `Hooguit ${BESTANDEN_PER_TAAK} bestanden per taak; verwijder er eerst een` };
+  const bytes = await leesBytesBegrensd(req, BESTAND_MAX);
+  if (bytes === null) return { status: 413, fout: "Bestand is te groot (hooguit 25 MB)" };
+  if (!bytes.byteLength) return { status: 400, fout: "Leeg bestand" };
+  const id = nieuwBestandId(), tijd = new Date().toISOString();
+  await env.BESTANDEN.put(`taken/${taak}/${id}`, bytes, { httpMetadata: { contentType: info.type }, customMetadata: { naam: info.naam, tijd, ...meta } });
+  return { bestand: { id, naam: info.naam, grootte: bytes.byteLength, type: info.type.split(";")[0], tijd } };
+}
+/** Het taakdocument lezen mét de inlog van de gebruiker (dus volgens de beveiligingsregels) → { status, ids } */
+async function taakAlsGebruiker(lijst, taak, idToken) {
+  const r = await fetch(`${FS}/lijsten/${lijst}/items/${taak}`, { headers: { Authorization: "Bearer " + idToken, "User-Agent": "Tijdkompas-bestand" } });
+  if (!r.ok) return { status: r.status, ids: [] };
+  const v = (await r.json().catch(() => ({})))?.fields?.bestanden?.arrayValue?.values || [];
+  return { status: 200, ids: v.map(x => x?.mapValue?.fields?.id?.stringValue).filter(Boolean) };
+}
+/** App: uploaden, downloadlink vragen, verwijderen */
+async function appBestand(req, wat, env, cors) {
+  const json = (x, st = 200) => new Response(JSON.stringify(x), { status: st, headers: { ...cors, "Content-Type": "application/json; charset=utf-8" } });
+  if (req.method !== "POST") return json({ fout: "Gebruik POST" }, 405);
+  if (!env?.BESTANDEN || !env?.TK_SLEUTEL) return json({ fout: "Bestanden staan nog niet aan in het doorgeefluik (R2-bucket BESTANDEN of TK_SLEUTEL ontbreekt)." }, 503);
+  let body = {}, idToken = "";
+  const q = new URL(req.url).searchParams;
+  if (wat === "upload") { idToken = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, ""); body = { lijst: q.get("lijst"), taak: q.get("taak"), naam: q.get("naam") }; }
+  else { try { body = JSON.parse((await req.text()).slice(0, 10000)); } catch { return json({ fout: "Geen geldige vraag" }, 400); } idToken = String(body?.idToken || ""); }
+  let wie; try { wie = await fbGebruiker(idToken, env); } catch (e) { return json({ fout: String(e?.message || e).slice(0, 200) }, 401); }
+  const lijst = String(body?.lijst || ""), taak = String(body?.taak || ""), id = String(body?.id || "");
+  if (!TAAK_ID.test(lijst) || !TAAK_ID.test(taak)) return json({ fout: "Ongeldige lijst of taak" }, 400);
+  if (wat !== "upload" && !BESTAND_ID.test(id)) return json({ fout: "Ongeldig bestand" }, 400);
+  const t = await taakAlsGebruiker(lijst, taak, idToken);
+  if (wat === "upload") {
+    if (t.status === 404) return json({ fout: "Deze taak is nog niet opgeslagen; probeer het zo nog eens" }, 409);
+    if (t.status !== 200) return json({ fout: "Je hebt geen toegang tot deze taak" }, 403);
+    if (t.ids.length >= BESTANDEN_PER_TAAK) return json({ fout: `Hooguit ${BESTANDEN_PER_TAAK} bestanden per taak; verwijder er eerst een` }, 409);
+    const r = await bewaarBestand(req, env, taak, body.naam, { van: "ik", uid: wie.uid, lijst });
+    return r.fout ? json({ fout: r.fout }, r.status) : json({ bestand: r.bestand });
+  }
+  if (wat === "link") {
+    if (t.status !== 200 || !t.ids.includes(id)) return json({ fout: "Dit bestand hoort niet (meer) bij een taak die jij kunt zien" }, 403);
+    return json({ url: await bestandUrl(env, new URL(req.url).origin, taak, id, LINK_APP) });
+  }
+  // weg: het bestand hoort bij de taak (en jij kunt hem zien), of de taak is weggegooid uit een lijst waar jij lid van bent
+  // (Firebase zegt dan 404 in plaats van 403)
+  if (!((t.status === 200 && t.ids.includes(id)) || t.status === 404)) return json({ fout: "Je mag dit bestand niet verwijderen" }, 403);
+  await env.BESTANDEN.delete(`taken/${taak}/${id}`);
+  return json({ ok: true });
+}
+/** Agent: POST /ai/<sleutel>/bestand?taak=<id>&naam=<bestandsnaam> */
+async function aiBestand(req, sleutel, f, env) {
+  if (req.method === "OPTIONS") return new Response(null, { headers: aiKop });
+  if (req.method !== "POST") return aiJson({ fout: "Upload een bestand met POST (body = de inhoud van het bestand)" }, 405);
+  if (!env?.BESTANDEN || !env?.TK_SLEUTEL) return aiJson({ fout: "Bestanden staan (nog) niet aan voor deze AI-link" }, 503);
+  const q = new URL(req.url).searchParams, taak = q.get("taak") || "";
+  let inhoud = {}; try { inhoud = JSON.parse(waarde(f.json) || "{}"); } catch {}
+  const zoek = (ts) => { for (const t of Array.isArray(ts) ? ts : []) { if (t?.id === taak) return t; const x = zoek(t?.taken); if (x) return x; } return null; };
+  if (!TAAK_ID.test(taak) || !zoek(inhoud.taken)) return aiJson({ fout: "Veld 'taak' ontbreekt, of die taak staat niet op jouw link" }, 404);
+  const agent = String(inhoud.agent || "AI").slice(0, 60);
+  const r = await bewaarBestand(req, env, taak, q.get("naam"), { van: "ai", door: agent, ai: sleutel.slice(0, 8) });
+  if (r.fout) return aiJson({ fout: r.fout }, r.status);
+  const door = q.get("door") ? String(q.get("door")).slice(0, 60) : agent;
+  const m = await meldingOpslaan(sleutel, { taak, door }, { bestand: { id: r.bestand.id, naam: r.bestand.naam, grootte: r.bestand.grootte, type: r.bestand.type } });
+  if (m.status !== 200) { await env.BESTANDEN.delete(`taken/${taak}/${r.bestand.id}`); return aiJson(m.json, m.status); }
+  return aiJson({ ok: true, bestand: r.bestand, uitleg: "Ontvangen. Het bestand komt bij de taak zodra de eigenaar Tijdkompas open heeft; tot die tijd staat het bij 'wachtend'." });
+}
+
 export default {
   async fetch(req, env, ctx) {
     const ai = new URL(req.url).pathname.match(AI);
@@ -600,14 +767,19 @@ export default {
     // Abonneer-link: agenda-apps sturen geen Origin mee; de lange sleutel is de toegang
     const feed = new URL(req.url).pathname.match(FEED);
     if (feed) return geefFeed(req, feed[1]);
+    // Downloadlink van een bestand: wordt in een browser geopend of door een agent opgehaald (geen Origin); de handtekening is de toegang
+    const bpad = new URL(req.url).pathname.match(BESTAND_PAD);
+    if (bpad) { try { return await geefBestand(req, bpad[1], bpad[2], env); } catch (e) { return new Response("Bestand kon niet worden opgehaald", { status: 502, headers: BESTAND_KOP }); } }
     const origin = req.headers.get("Origin") || "";
     const cors = { "Access-Control-Allow-Origin": HERKOMST.includes(origin) ? origin : HERKOMST[0], "Vary": "Origin",
                    "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" };
     // Alleen vragen vanuit Tijdkompas zelf (een browser stuurt altijd Origin mee bij zo'n verzoek)
     if (!HERKOMST.includes(origin)) return new Response("Niet toegestaan", { status: 403, headers: cors });
-    if (req.method === "OPTIONS") return new Response(null, { headers: { ...cors, "Access-Control-Allow-Methods": "GET, POST", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "600" } });
+    if (req.method === "OPTIONS") return new Response(null, { headers: { ...cors, "Access-Control-Allow-Methods": "GET, POST", "Access-Control-Allow-Headers": "Content-Type, Authorization", "Access-Control-Max-Age": "600" } });
     const gpad = new URL(req.url).pathname.match(/^\/google\/(status|ruil|vernieuw)$/);
     if (gpad) { try { return await geefGoogle(req, gpad[1], env, cors); } catch (e) { return new Response(JSON.stringify({ fout: "Doorgeefluik: " + String(e?.message || e).slice(0, 200) }), { status: 502, headers: { ...cors, "Content-Type": "application/json" } }); } }
+    const bapp = new URL(req.url).pathname.match(/^\/bestand(?:\/(link|weg))?$/);
+    if (bapp) { try { return await appBestand(req, bapp[1] || "upload", env, cors); } catch (e) { return new Response(JSON.stringify({ fout: "Doorgeefluik: " + zonderGeheim(e?.message || e).slice(0, 200) }), { status: 502, headers: { ...cors, "Content-Type": "application/json" } }); } }
     if (new URL(req.url).pathname === "/sein/versleutel") { try { return await seinVersleutel(req, env, cors); } catch (e) { return new Response(JSON.stringify({ fout: "Doorgeefluik: " + zonderGeheim(e?.message || e).slice(0, 200) }), { status: 502, headers: { ...cors, "Content-Type": "application/json" } }); } }
     if (req.method !== "GET") return new Response("Niet toegestaan", { status: 405, headers: cors });
     const ruw = (new URL(req.url).searchParams.get("url") || "").replace(/^webcals?:\/\//i, "https://");

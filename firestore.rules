@@ -189,7 +189,8 @@ service cloud.firestore {
         return (!('titel' in d) || d.titel == null || (d.titel is string && d.titel.size() <= 500))
           && (!('omschrijving' in d) || d.omschrijving == null || (d.omschrijving is string && d.omschrijving.size() <= 20000))
           && (!('notitie' in d) || d.notitie == null || (d.notitie is string && d.notitie.size() <= 100000))
-          && (!('links' in d) || d.links == null || (d.links is list && d.links.size() <= 50));
+          && (!('links' in d) || d.links == null || (d.links is list && d.links.size() <= 50))
+          && (!('bestanden' in d) || d.bestanden == null || (d.bestanden is list && d.bestanden.size() <= 30));
       }
       match /items/{item} {
         allow read:            if lidVan(get(/databases/$(db)/documents/lijsten/$(lijst)));
@@ -292,7 +293,7 @@ service cloud.firestore {
 
       match /meldingen/{m} {
         function meldingOk(x) {
-          return x.keys().hasOnly(['taak', 'status', 'tekst', 'deeltaken', 'door', 'tijd', 'bericht', 'vraag', 'nieuw', 'wacht', 'gebruik'])
+          return x.keys().hasOnly(['taak', 'status', 'tekst', 'deeltaken', 'door', 'tijd', 'bericht', 'vraag', 'nieuw', 'wacht', 'gebruik', 'bestand'])
             && veiligeId(x.taak) && x.tijd is timestamp
             && (!('status' in x) || x.status in ['open', 'bezig', 'beoordelen'])
             && (!('tekst' in x) || (x.tekst is string && x.tekst.size() <= 4000))
@@ -303,7 +304,9 @@ service cloud.firestore {
             && (!('nieuw' in x) || (x.nieuw is string && x.nieuw.size() <= 20000))
             && (!('wacht' in x) || (x.wacht is string && x.wacht.size() <= 1000))
             // gebruik = hoe vol tegoed/limiet van de agent is (JSON, alleen informatie; de app ontsmet het)
-            && (!('gebruik' in x) || (x.gebruik is string && x.gebruik.size() <= 2000));
+            && (!('gebruik' in x) || (x.gebruik is string && x.gebruik.size() <= 2000))
+            // bestand = wat een agent uploadde (JSON: id, naam, grootte, type); zet het doorgeefluik, de app ontsmet het
+            && (!('bestand' in x) || (x.bestand is string && x.bestand.size() <= 1000));
         }
         allow get, list: if aiSleutelOk();
         allow create: if aiSleutelOk() && veiligeId(m) && exists(/databases/$(db)/documents/ai/$(sleutel)) && meldingOk(request.resource.data);

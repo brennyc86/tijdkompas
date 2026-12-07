@@ -39,6 +39,15 @@ jobs:
       - name: Test doorgeefluik — grenzen (centrale sleutel, meldingen, agendalinks)
         working-directory: tests
         run: node worker-grenzen.mjs
+      - name: Test overgang seintje (oud/nieuw doorgeefluik en regels, elke volgorde)
+        working-directory: tests
+        run: node overgang.mjs
+      - name: Test bestanden bij taken (app)
+        working-directory: tests
+        run: node bestanden.mjs
+      - name: Test doorgeefluik — bestanden (R2 nagebootst, zonder uitrollen)
+        working-directory: tests
+        run: node worker-bestanden.mjs
   regels:
     # firestore.rules echt uitvoeren in de Firestore-emulator (Java) en controleren wie wat mag (tests/regels.mjs)
     runs-on: ubuntu-latest
@@ -51,7 +60,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - name: Test firestore.rules met de emulator (basis, T1, T2, T4, T7)
+      - name: Test firestore.rules met de emulator (basis, T1, T2, T4, T7, bestanden)
         working-directory: tests
         run: |
           npm ci --no-audit --no-fund
