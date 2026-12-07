@@ -5,6 +5,7 @@
 // Tijdkompas-tabblad, dat ze uitvoert met precies dezelfde code als de knoppen in de app (zie "Bekijk-tabblad" in app.js).
 import "./kader.js";   // eerst: niet in een frame van een andere site (de knoppen keuren goed)
 import { testlinkVan, veiligeTestlink, insluitbaar } from "./testlink.js";
+import { spraakKnopBij, spraakStart } from "./spraak.js";
 
 const $ = (s) => document.querySelector(s);
 const id = new URLSearchParams(location.search).get("taak") || "";
@@ -122,4 +123,5 @@ $("#terugvak").addEventListener("submit", async (e) => {
   klaar = true; $("#terugvak").hidden = true; $("#goed").disabled = $("#terug").disabled = true;
   const m = meld("↩ " + r.tekst + " ", "goed"); m.append(knop("Tabblad sluiten", () => window.close()));
 });
+spraakKnopBij($("#terugtekst")); spraakStart();   // 🎤 inspreken bij het terugstuurbericht (v167)
 start();
