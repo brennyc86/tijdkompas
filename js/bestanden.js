@@ -1,12 +1,12 @@
 // Tijdkompas — bestanden bij taken (schets, sjabloon, resultaat van een agent).
-// Het bestand zelf staat in een Cloudflare R2-bucket achter het doorgeefluik (worker/agenda-doorgeef.js, "Bestanden bij taken");
+// Het bestand zelf staat in Cloudflare Workers KV achter het doorgeefluik (worker/agenda-doorgeef.js, "Bestanden bij taken");
 // in het taakdocument staan alleen de gegevens (veld 'bestanden': id, naam, grootte, type, van, door, tijd).
 // Toegang regelt Firebase: het doorgeefluik leest de taak met jouw inlog. Wie de taak niet kan zien, kan er ook niets mee.
 import { CONFIG } from "./config.js";
 import { idToken } from "./cloud.js";
 import { GRENS, veiligBestandId } from "./veilig.js";
 
-export const BESTAND_MAX = 25 * 1024 * 1024;
+export const BESTAND_MAX = 20 * 1000 * 1000;   // KV: hooguit 25 MiB per waarde; wij houden marge
 // Zelfde lijst als BESTAND_TYPES in het doorgeefluik (geen html, svg of programma's)
 export const BESTAND_EXT = ["pdf", "png", "jpg", "jpeg", "gif", "webp", "heic", "txt", "md", "csv", "json", "zip", "docx", "dotx", "xlsx", "xltx",
   "pptx", "potx", "doc", "xls", "ppt", "odt", "ods", "odp", "mp3", "m4a", "wav", "mp4", "mov"];
@@ -39,7 +39,7 @@ async function token() {
 export async function bestandUpload(x, file) {
   const naam = String(file?.name || "").trim() || "foto.jpg";
   if (!BESTAND_EXT.includes(extVan(naam))) throw new Error(`„${naam}”: dit soort bestand kan niet (wel: ${BESTAND_EXT.join(", ")})`);
-  if (file.size > BESTAND_MAX) throw new Error(`„${naam}” is te groot (hooguit 25 MB)`);
+  if (file.size > BESTAND_MAX) throw new Error(`„${naam}” is te groot (hooguit 20 MB)`);
   if (!file.size) throw new Error(`„${naam}” is leeg`);
   const t = await token();
   const q = new URLSearchParams({ lijst: x.overzicht, taak: x.id, naam });

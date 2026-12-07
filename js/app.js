@@ -3531,7 +3531,7 @@ const lokaalDT = (x) => { const t = new Date(x); return `${dagStr(t)}T${fmtTijd(
 // Gewerkte tijd: een kaal getal is hier uren ("1,5" = 1u30), anders zoals overal ("45m", "1u15")
 const leesUren = (s) => /^\s*\d+([.,]\d+)?\s*$/.test(String(s || "")) ? Math.round(parseFloat(String(s).replace(",", ".")) * 60) : leesDuur(s);
 
-// ---------- Bestanden bij een taak (js/bestanden.js; het bestand staat in de R2-bucket van het doorgeefluik) ----------
+// ---------- Bestanden bij een taak (js/bestanden.js; het bestand staat in Workers KV achter het doorgeefluik) ----------
 // Alleen bij een taak die al bestaat (dan staat hij in Firebase en kan het doorgeefluik controleren dat jij hem mag zien).
 // De gegevens (naam, grootte, wie) komen meteen in de taak zelf, ook als je het venster daarna annuleert.
 function bestandenBlok(c, item, nieuw) {
@@ -3549,7 +3549,7 @@ function bestandenBlok(c, item, nieuw) {
     ${reden ? `<div class="hint">${esc(reden)}</div>` : `<div class="linkrij bestandkies">
       <label class="knop klein">📎 Bestand toevoegen<input type="file" multiple data-bestandkies accept="${esc(bestandAccept)}" hidden></label>
       <label class="knop klein">📷 Foto<input type="file" accept="image/*" capture="environment" data-bestandkies hidden></label>
-      <span class="hint">hooguit 25 MB per bestand${lijst?.leden?.length > 1 ? "; iedereen in deze lijst (en een agent die de taak heeft) kan ze openen" : "; een agent die de taak heeft kan ze ook openen"}</span></div>`}</div>`;
+      <span class="hint">hooguit 20 MB per bestand${lijst?.leden?.length > 1 ? "; iedereen in deze lijst (en een agent die de taak heeft) kan ze openen" : "; een agent die de taak heeft kan ze ook openen"}</span></div>`}</div>`;
 }
 async function bestandenToevoegen(x, files, klaar) {
   const reden = bestandenKunnen(x, { ingelogd: ingelogd(), lijst: overzicht(x.overzicht) });

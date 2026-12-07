@@ -13,7 +13,7 @@ Gebruikers merken er niets van. Zij klikken alleen in de app op „Inloggen met 
 | **C-Google** | Google Agenda, Google Taken en Google Drive koppelen | Client ID ✅ ingevuld; controleer de rest van stap C-Google |
 | **C-Microsoft** | Outlook-agenda, Microsoft To Do (Outlook-taken) en OneDrive koppelen | ✅ client-ID ingevuld, redirect-URI (SPA) staat |
 | **E** Extra afschermen (aanbevolen) | API-sleutel beperken tot deze site; controleren wie bij het Firebase-project kan | zie [E. Extra afschermen](#e-extra-afschermen-aanbevolen-10-minuten) |
-| **D** Doorgeefluik (Cloudflare) | Outlook-agenda via een link lezen, én de **abonneer-link** waarmee je je blokken in je werkagenda krijgt (D4) | ⚠️ **plak de nieuwe code in het doorgeefluik** (D1 → Bijwerken; 07-12-2026, v153: seintjes versleuteld, `TK_SLEUTEL` nodig, D6 stap 3; v157: grenzen en `OPENAI_UIDS`, D5; v161: **bestanden bij taken** — R2-bucket met binding `BESTANDEN`, D7) |
+| **D** Doorgeefluik (Cloudflare) | Outlook-agenda via een link lezen, én de **abonneer-link** waarmee je je blokken in je werkagenda krijgt (D4) | ⚠️ **plak de nieuwe code in het doorgeefluik** (D1 → Bijwerken; 07-12-2026, v153: seintjes versleuteld, `TK_SLEUTEL` nodig, D6 stap 3; v157: grenzen en `OPENAI_UIDS`, D5; v161: **bestanden bij taken** — KV-namespace met binding `BESTANDEN`, D7) |
 
 **Volgorde bij het uitrollen van v153–v160:** de app mag al live staan; seintjes blijven werken zoals vroeger zolang het
 doorgeefluik en de regels nog oud zijn (v160, overgang). Rol daarna **eerst het doorgeefluik** uit (D, met `TK_SLEUTEL`) en
@@ -341,28 +341,26 @@ bij de koppeling, en alleen het doorgeefluik kan hem openen, en alleen voor deze
 5. **In Tijdkompas:** Instellingen → *Agenda's & accounts* → bij je Google-account op **🔒 Blijvend verbinden**, toestemming geven.
    Daarna staat er *🔒 blijvend verbonden*. Doe dit per Tijdkompas-inlog (privé/werk) waarmee je de koppeling gebruikt.
 
-### D7. Bestanden bij taken (Cloudflare R2, ± 10 minuten)
+### D7. Bestanden bij taken (Cloudflare Workers KV, ± 5 minuten)
 
 Sinds v161 kun je bij een taak bestanden zetten (schets, PowerPoint-sjabloon, foto) en kan een AI-agent er bestanden terugzetten.
-De bestanden staan in een **R2-bucket** (opslag van Cloudflare) achter het doorgeefluik; in de taak staan alleen naam en grootte.
-Zonder deze stap werkt alles gewoon, alleen zonder bestanden (Tijdkompas zegt dan „Bestanden staan nog niet aan”).
+De bestanden staan in **Workers KV** (opslag die bij het gratis Workers-plan hoort) achter het doorgeefluik; in de taak staan alleen
+naam en grootte. Zonder deze stap werkt alles gewoon, alleen zonder bestanden (Tijdkompas zegt dan „Bestanden staan nog niet aan”).
 
-**Eerlijk over kosten:** R2 heeft een gratis deel (10 GB opslag per maand, 1 miljoen uploads en 10 miljoen downloads per maand,
-downloaden kost nooit iets). Cloudflare vraagt bij het aanzetten van R2 wél om een **betaalmethode** (creditcard of PayPal), ook
-als je binnen het gratis deel blijft. Daarboven betaal je per gebruik (ongeveer $0,015 per GB per maand). Tijdkompas begrenst
-het zelf: hooguit 25 MB per bestand en 30 bestanden per taak. Wil je geen betaalgegevens geven, sla deze stap dan over.
+**Kosten:** KV zit in het gratis Workers-plan dat je al gebruikt voor het doorgeefluik; voor zover ik weet is daar **geen betaalmethode**
+voor nodig (anders dan R2). Zie je bij het aanmaken toch een vraag om betaalgegevens, stop dan en meld het: dan is er iets veranderd.
+De gratis grenzen: 1 GB opslag in totaal, hooguit 25 MiB per bestand (Tijdkompas: 20 MB), 100.000 keer lezen en **1000 keer
+schrijven of verwijderen per dag**. Is die daglimiet op, dan zegt Tijdkompas dat netjes en kan het de volgende dag weer; er gaat
+niets mis en er komen geen kosten (op het gratis plan wordt het gewoon geweigerd, niet doorberekend).
 
-1. https://dash.cloudflare.com → links **Storage & Databases** → **R2 Object Storage** (of zoek bovenin op „R2”).
-   Eerste keer: **Purchase R2 Plan** / **Add R2 subscription** → kies het gratis plan en vul de betaalmethode in.
-2. **Create bucket** (Bucket maken) → naam `tijdkompas-bestanden` → *Location*: Automatic → *Default storage class*: Standard → **Create bucket**.
-   Laat *Public access* uit (de bestanden gaan alleen via het doorgeefluik, met een tijdelijke link).
-3. **Workers & Pages** → **tijdkompas-agenda** → **Settings** → **Bindings** → **Add** → **R2 bucket** →
-   *Variable name*: `BESTANDEN` (precies zo, hoofdletters) → *R2 bucket*: `tijdkompas-bestanden` → **Deploy** / **Save**.
+1. https://dash.cloudflare.com → links **Storage & Databases** → **Workers KV** (of: **Workers & Pages** → **KV**; of zoek bovenin op „KV”).
+2. **Create** (Create a namespace) → naam `tijdkompas-bestanden` → **Add** / **Create**.
+3. **Workers & Pages** → **tijdkompas-agenda** → **Settings** → **Bindings** → **Add** → **KV namespace** →
+   *Variable name*: `BESTANDEN` (precies zo, hoofdletters) → *KV namespace*: `tijdkompas-bestanden` → **Deploy** / **Save**.
 4. Controleer bij *Variables and Secrets* dat `TK_SLEUTEL` er is (D6 stap 3); die ondertekent de downloadlinks.
 5. Werk het doorgeefluik bij met de nieuwste `worker/agenda-doorgeef.js` (D1 → Bijwerken).
 6. **Controle:** open in Tijdkompas een bestaande taak in een lijst in de Tijdkompas-cloud → **📎 Bestand toevoegen** → kies een pdf of foto.
    Hij verschijnt in de lijst; tik erop om hem te openen. Een AI-link met taken toont nu `"kan": ["gebruik", "bestand"]`.
-7. Optioneel: Cloudflare → *Manage Account → Billing → Notifications*: een melding als er kosten komen.
 
 ### Beveiligingsregels bijwerken
 

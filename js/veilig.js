@@ -89,7 +89,7 @@ export function veiligGenegeerd(m) {
 }
 
 /**
- * Bestanden bij een taak (alleen de gegevens; het bestand zelf staat in de R2-bucket van het doorgeefluik):
+ * Bestanden bij een taak (alleen de gegevens; het bestand zelf staat in Workers KV achter het doorgeefluik):
  * id = "b" + kleine letters/cijfers (zoals het doorgeefluik ze maakt), naam zonder mappen of stuurtekens, grootte in bytes,
  * type (MIME), van = "ik" of "ai", door = naam van wie hem zette, tijd = ISO. Hooguit GRENS.bestanden per taak.
  */

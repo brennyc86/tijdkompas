@@ -1,8 +1,8 @@
 // Tijdkompas — test van bestanden bij taken in het doorgeefluik (worker/agenda-doorgeef.js), zonder uitrollen. Firestore,
-// Google (sleutels voor het ID-token) en de R2-bucket worden nagebootst; er gaat niets het internet op. Controleert:
-//  - zonder R2-binding staan bestanden uit (503), de rest werkt;
+// Google (sleutels voor het ID-token) en Workers KV worden nagebootst; er gaat niets het internet op. Controleert:
+//  - zonder KV-koppeling staan bestanden uit (503), de rest werkt; de daglimiet van KV geeft een nette 429;
 //  - uploaden vanuit de app alleen ingelogd, vanuit Tijdkompas, en alleen bij een taak die jij volgens Firebase kunt lezen;
-//    naam, type (lijst toegestane extensies), grootte (25 MB) en aantal (30 per taak) begrensd;
+//    naam, type (lijst toegestane extensies), grootte (20 MB) en aantal (30 per taak) begrensd;
 //  - downloadlinks: ondertekend, verlopen, niet te verbouwen naar een ander bestand of een andere taak; altijd met nosniff
 //    en een sandbox-CSP; html/svg kunnen er niet eens in;
 //  - verwijderen: alleen als het bestand bij jouw taak hoort, of de taak is weggegooid uit een lijst waar jij in zit;
@@ -34,14 +34,23 @@ async function token(uid) {
 }
 const uidUit = (auth) => { try { return JSON.parse(Buffer.from(String(auth).replace(/^Bearer /, "").split(".")[1], "base64").toString()).sub; } catch { return ""; } };
 
-// ---------- nagebootste R2-bucket ----------
-function nieuweBucket() {
+// ---------- nagebootste Workers KV (zoals Cloudflare: waarde max. 25 MiB, metadata max. 1024 bytes) ----------
+let kvVol = false;   // daglimiet bereikt
+function nieuweKV() {
   const m = new Map();
   return { m,
-    async put(k, bytes, o = {}) { const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(await new Response(bytes).arrayBuffer()); m.set(k, { bytes: b, httpMetadata: o.httpMetadata || {}, customMetadata: o.customMetadata || {} }); },
-    async get(k) { const x = m.get(k); return x ? { body: x.bytes, size: x.bytes.byteLength, httpMetadata: x.httpMetadata, customMetadata: x.customMetadata } : null; },
-    async delete(k) { m.delete(k); },
-    async list({ prefix = "", limit = 1000 } = {}) { return { objects: [...m.keys()].filter(k => k.startsWith(prefix)).slice(0, limit).map(key => ({ key })) }; },
+    async put(k, v, o = {}) {
+      if (kvVol) throw new Error("KV put() limit exceeded for the day.");
+      const b = v instanceof Uint8Array ? v : new Uint8Array(await new Response(v).arrayBuffer());
+      if (b.byteLength > 25 * 1024 * 1024) throw new Error("Value too large");
+      if (JSON.stringify(o.metadata || {}).length > 1024) throw new Error("Metadata too large");
+      m.set(k, { bytes: b, metadata: structuredClone(o.metadata || null) });
+    },
+    async getWithMetadata(k, o = {}) { const x = m.get(k); if (!x) return { value: null, metadata: null };
+      return { value: o.type === "stream" ? new Response(x.bytes).body : x.bytes, metadata: x.metadata }; },
+    async get(k) { return (await this.getWithMetadata(k)).value; },
+    async delete(k) { if (kvVol) throw new Error("KV delete() limit exceeded for the day."); m.delete(k); },
+    async list({ prefix = "", limit = 1000 } = {}) { return { keys: [...m].filter(([k]) => k.startsWith(prefix)).slice(0, limit).map(([name, x]) => ({ name, metadata: x.metadata })) }; },
   };
 }
 
@@ -73,7 +82,7 @@ globalThis.fetch = async (url, o = {}) => {
   return new Response("{}", { status: 404 });
 };
 
-const R2 = nieuweBucket();
+const R2 = nieuweKV();
 const ENV = { TK_SLEUTEL: "een-lange-geheime-test-zin-voor-het-doorgeefluik-1234", BESTANDEN: R2 };
 const ZONDER = { TK_SLEUTEL: ENV.TK_SLEUTEL };
 const pdf = (n = 1000) => new Uint8Array(n).fill(65);
@@ -89,7 +98,7 @@ const appVraag = async (wat, body, { origin = APP, env = ENV } = {}) => {
 };
 const haal = (url, env = ENV) => worker.fetch(new Request(url), env, {});
 
-// ---------- 1. zonder R2-binding ----------
+// ---------- 1. zonder KV-koppeling ----------
 items.set("L1/T1", { titel: sv("Presentatie") });
 {
   const [r] = await upload({ env: ZONDER });
@@ -103,26 +112,30 @@ let id1 = "";
   if (r.status !== 200 || !/^b[a-z0-9]{8,40}$/.test(j.bestand?.id || "")) fout(`upload: ${r.status} ${JSON.stringify(j)}`);
   id1 = j.bestand?.id || "";
   const o = R2.m.get(`taken/T1/${id1}`);
-  if (!o || o.customMetadata.naam !== "schets.pdf" || o.customMetadata.van !== "ik" || o.customMetadata.uid !== "uidA") fout("upload: niet (goed) in de bucket: " + JSON.stringify(o?.customMetadata));
+  if (!o || o.metadata.naam !== "schets.pdf" || o.metadata.van !== "ik" || o.metadata.uid !== "uidA") fout("upload: niet (goed) in de bucket: " + JSON.stringify(o?.metadata));
   if (j.bestand?.grootte !== 1000 || j.bestand?.type !== "application/pdf") fout("upload: grootte/type klopt niet: " + JSON.stringify(j.bestand));
   if (r.headers.get("Access-Control-Allow-Origin") !== APP) fout("upload: CORS-kop ontbreekt");
   for (const [wat, opt, st] of [
     ["zonder inlog", { uid: "" }, 401], ["onzin-token", { tok: "a.b.c" }, 401], ["geen lid van de lijst", { uid: "uidB" }, 403],
     ["taak bestaat (nog) niet", { taak: "T9" }, 409], ["van een andere site", { origin: "https://kwaad.example" }, 403],
     ["html", { naam: "pagina.html" }, 400], ["svg", { naam: "plaatje.svg" }, 400], ["exe", { naam: "setup.exe" }, 400], ["zonder extensie", { naam: "leesmij" }, 400],
-    ["leeg", { body: new Uint8Array(0) }, 400], ["te groot", { body: new Uint8Array(25 * 1024 * 1024 + 1) }, 413], ["ongeldige taak-id", { taak: "a.b" }, 400],
+    ["leeg", { body: new Uint8Array(0) }, 400], ["te groot", { body: new Uint8Array(20 * 1000 * 1000 + 1) }, 413], ["ongeldige taak-id", { taak: "a.b" }, 400],
   ]) {
     const n0 = R2.m.size, [r2] = await upload(opt);
     if (r2.status !== st) fout(`upload ${wat}: ${r2.status} in plaats van ${st}`);
     if (R2.m.size !== n0) fout(`upload ${wat}: toch iets in de bucket gezet`);
   }
+  // 20 MB (de grens) lukt, en de metadata blijft onder de 1024 bytes van KV, ook met een lange naam met accenten
+  const [rg, jg] = await upload({ body: new Uint8Array(20 * 1000 * 1000), naam: "é".repeat(110) + ".pdf" });
+  if (rg.status !== 200) fout(`upload van 20 MB met lange naam: ${rg.status} ${JSON.stringify(jg)}`);
+  else R2.m.delete(`taken/T1/${jg.bestand.id}`);
   // naam met mappen en rare tekens: alleen de naam zelf blijft over, de sleutel in de bucket is altijd taken/<taak>/<id>
   const [r3, j3] = await upload({ naam: "../../geheim/<script>.pdf" });
   if (r3.status !== 200 || /[\/<>]/.test(j3.bestand?.naam || "/")) fout(`upload rare naam: ${r3.status} ${j3.bestand?.naam}`);
   if ([...R2.m.keys()].some(k => !/^taken\/T1\/b[a-z0-9]+$/.test(k))) fout("bucket-sleutel niet volgens taken/<taak>/<id>: " + [...R2.m.keys()]);
   // hooguit 30 per taak
   items.set("L1/T2", { titel: sv("Vol") });
-  for (let i = 0; i < 30; i++) R2.m.set(`taken/T2/bvol${String(i).padStart(6, "0")}`, { bytes: pdf(1), customMetadata: { naam: "x.pdf" } });
+  for (let i = 0; i < 30; i++) R2.m.set(`taken/T2/bvol${String(i).padStart(6, "0")}`, { bytes: pdf(1), metadata: { naam: "x.pdf" } });
   const [r4] = await upload({ taak: "T2" });
   if (r4.status !== 409) fout(`upload bij 30 bestanden: ${r4.status} in plaats van 409`);
   const [r5] = await (async () => { items.set("L1/T3", { ...bestandenVeld(Array.from({ length: 30 }, (_, i) => "bx" + String(i).padStart(8, "0"))) }); return upload({ taak: "T3" }); })();
@@ -173,11 +186,11 @@ items.set("L1/T1", { titel: sv("Presentatie"), ...bestandenVeld([id1]) });
   const [r1] = await appVraag("weg", { idToken: tok, lijst: "L1", taak: "T1", id: id1 });
   if (r1.status !== 200 || R2.m.has(`taken/T1/${id1}`)) fout(`verwijderen: ${r1.status}`);
   // taak weggegooid (Firebase: 404 voor een lid) → bestanden mogen weg
-  R2.m.set("taken/T7/bweg00000001", { bytes: pdf(1), customMetadata: { naam: "x.pdf" } });
+  R2.m.set("taken/T7/bweg00000001", { bytes: pdf(1), metadata: { naam: "x.pdf" } });
   const [r2] = await appVraag("weg", { idToken: tok, lijst: "L1", taak: "T7", id: "bweg00000001" });
   if (r2.status !== 200 || R2.m.has("taken/T7/bweg00000001")) fout(`verwijderen na weggegooide taak: ${r2.status}`);
   // bestaande taak die het bestand niet (meer) noemt: niet weghalen
-  R2.m.set("taken/T1/bniet0000001", { bytes: pdf(1), customMetadata: { naam: "x.pdf" } });
+  R2.m.set("taken/T1/bniet0000001", { bytes: pdf(1), metadata: { naam: "x.pdf" } });
   const [r3] = await appVraag("weg", { idToken: tok, lijst: "L1", taak: "T1", id: "bniet0000001" });
   if (r3.status !== 403 || !R2.m.has("taken/T1/bniet0000001")) fout(`verwijderen van bestand dat niet bij de taak hoort: ${r3.status}`);
 }
@@ -193,7 +206,7 @@ const aiUpload = async ({ sleutel = SLEUTEL, taak = "T1", naam = "resultaat.pptx
   const [r, j] = await aiUpload();
   if (r.status !== 200 || !j.bestand?.id) fout(`agent-upload: ${r.status} ${JSON.stringify(j)}`);
   const o = R2.m.get(`taken/T1/${j.bestand?.id}`);
-  if (!o || o.customMetadata.van !== "ai" || o.customMetadata.door !== "Claude") fout("agent-upload: metadata klopt niet");
+  if (!o || o.metadata.van !== "ai" || o.metadata.door !== "Claude") fout("agent-upload: metadata klopt niet");
   const m = [...meldingen.values()].at(-1) || {};
   let mb = null; try { mb = JSON.parse(m.bestand?.stringValue || "null"); } catch {}
   if (m.taak?.stringValue !== "T1" || mb?.id !== j.bestand?.id || mb?.naam !== "resultaat.pptx") fout("agent-upload: geen melding met het bestand: " + JSON.stringify(m));
@@ -216,7 +229,7 @@ const aiUpload = async ({ sleutel = SLEUTEL, taak = "T1", naam = "resultaat.pptx
 
 // ---------- 6. de AI-link: downloadlinks bij de bestanden ----------
 {
-  const id = [...R2.m.keys()].find(k => R2.m.get(k).customMetadata.van === "ai").split("/")[2];
+  const id = [...R2.m.keys()].find(k => R2.m.get(k).metadata.van === "ai").split("/")[2];
   kaarten.taken[0].taken[0].bestanden = [{ id, naam: "resultaat.pptx", van: "ai" }];
   aiDocs[SLEUTEL].json = sv(JSON.stringify(kaarten));
   const r = await worker.fetch(new Request(`${HOST}/ai/${SLEUTEL}`, { headers: { "User-Agent": "test" } }), ENV, {});
@@ -233,6 +246,15 @@ const aiUpload = async ({ sleutel = SLEUTEL, taak = "T1", naam = "resultaat.pptx
   if ((j2.kan || []).includes("bestand") || j2.taken?.[0]?.taken?.[0]?.bestanden?.[0]?.url) fout("AI-link zonder bucket: toch bestanden/links");
 }
 
+// ---------- 6b. daglimiet van KV: nette 429, niets half opgeslagen ----------
+{
+  kvVol = true;
+  const n0 = R2.m.size, [r, j] = await upload({ naam: "na-limiet.pdf" });
+  if (r.status !== 429 || !/limiet/.test(j.fout || "") || R2.m.size !== n0) fout(`daglimiet (app): ${r.status} ${j.fout}`);
+  const [ra, ja] = await aiUpload();
+  if (ra.status !== 429 || !/limiet/.test(ja.fout || "")) fout(`daglimiet (agent): ${ra.status} ${ja.fout}`);
+  kvVol = false;
+}
 // ---------- 7. namen ----------
 for (const [in_, uit] of [["rapport.PDF", "rapport.PDF"], ["a/b\\c.docx", "c.docx"], [".verborgen.pdf", null], ["x.pdf.exe", null], ["sjabloon.potx", "sjabloon.potx"]]) {
   const r = W.bestandNaam(in_);
