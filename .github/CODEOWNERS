@@ -1,0 +1,11 @@
+# Tijdkompas — wie wijzigingen goedkeurt. `main` staat meteen live (GitHub Pages) op dezelfde site als alle gebruikersgegevens,
+# dus elke pull request heeft de goedkeuring van de eigenaar nodig (samen met branch protection op `main`).
+# De laatste regel die bij een bestand past, telt; de extra regels hieronder houden de gevoelige delen ook expliciet bij de eigenaar.
+*                   @brennyc86
+
+# Beveiligingsregels van Firestore (wie wat mag lezen en schrijven)
+/firestore.rules    @brennyc86
+# Het doorgeefluik (Cloudflare Worker): AI-link, seintjes, versleutelde sleutels, agenda-doorgifte
+/worker/            @brennyc86
+# Workflows (tests in GitHub Actions) en deze regels zelf
+/.github/           @brennyc86

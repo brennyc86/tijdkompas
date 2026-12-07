@@ -171,6 +171,10 @@ Een boodschappenlijstje waar je alles op kunt zetten, van heel algemeen (`drinke
 
 **Veiligheid**: alles van buiten (gedeelde lijsten, agenda's, bestanden) gaat door `js/veilig.js`, en alles wordt bij het tonen ontsmet.
 Een Content-Security-Policy in `index.html` laat alleen scripts van de app zelf en van Google/Firebase toe. MSAL staat vast in `js/vendor/`, met een SRI-hash.
-`tests/veiligheid.mjs` controleert dit (`cd tests && npm install && node veiligheid.mjs`); dat gebeurt ook bij elke push (GitHub Actions).
+`tests/veiligheid.mjs` controleert dit (`cd tests && npm install && node veiligheid.mjs`); dat gebeurt ook bij elke push en pull request (GitHub Actions).
+
+**Wijzigingen** (ook door AI-agenten) komen via een pull request naar `main`; de eigenaar bekijkt en merget, want `main` staat meteen live.
+`.github/CODEOWNERS` vraagt bij elke wijziging (en in het bijzonder `firestore.rules`, `worker/` en `.github/`) om de goedkeuring van de eigenaar.
+De afspraken voor wie aan de code werkt staan in [`AGENTS.md`](AGENTS.md).
 
 Statische site zonder build-stap: `js/data.js` (model + opslag), `js/plan.js` (dagindeling, inroosteren, .ics), `js/cloud.js` (Firebase: inloggen, Firestore-opslag als verschil-synchronisatie, delen), `js/koppeling.js` + `js/sync.js` (Google Agenda / Outlook), `js/schijf.js` (lijsten in eigen Drive/OneDrive, 3-wegs samenvoegen), `js/app.js` (UI), `js/boodschappen.js` + `js/prijzen.js` (boodschappenlijst en prijsvergelijking). Beveiligingsregels: `firestore.rules`.

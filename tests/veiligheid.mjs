@@ -59,6 +59,12 @@ if (!/const FEED = \/\^\\\/feed\\\/\(\[A-Za-z0-9_-\]\{32,64\}\)\\\.ics\$\//.test
 const wkRuw = fs.readFileSync(ROOT + "/worker/agenda-doorgeef.js", "utf8");
 if (!/fetch\(url[^)]*\)/.test(wkRuw) || !/const url = `https:\/\/firestore\.googleapis\.com\/v1\/projects\/\$\{FIREBASE_PROJECT\}\/databases\/\(default\)\/documents\/feeds\/\$\{sleutel\}`/.test(wkRuw)) fout("doorgeefluik: feed komt niet (alleen) uit Firestore");
 
+// Werkwijze (T3): elke wijziging via een pull request met goedkeuring van de eigenaar; gevoelige delen expliciet
+const co = fs.existsSync(ROOT + "/.github/CODEOWNERS") ? fs.readFileSync(ROOT + "/.github/CODEOWNERS", "utf8") : "";
+if (!/^\*\s+@brennyc86\s*$/m.test(co)) fout(".github/CODEOWNERS: geen eigenaar voor alle bestanden");
+for (const pad of ["/firestore.rules", "/worker/", "/.github/"]) if (!new RegExp("^" + pad.replace(/[.*/]/g, "\\$&") + "\\s+@brennyc86\\s*$", "m").test(co)) fout(`.github/CODEOWNERS: ${pad} niet bij de eigenaar`);
+if (/push naar `main`|Commit en push naar/.test(fs.readFileSync(ROOT + "/AGENTS.md", "utf8"))) fout("AGENTS.md: zegt nog dat agenten zelf naar main pushen");
+
 // ---------- 2. dynamisch ----------
 const P = `"'><xss-x data-xss="1" onmouseover="alert(1)">`;
 const API_GEHEIM = "AIzaSyGEHEIMgeheimGEHEIMgeheim12345", SEIN_GEHEIM = "https://tijdkompas-agenda.example.workers.dev/ai/" + "y".repeat(40) + "/auto?ai=gemini&sleutel=" + API_GEHEIM;
