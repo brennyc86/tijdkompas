@@ -156,7 +156,7 @@ export function leesVoor(teksten, sleutel = "", klaar = null) {
   markeer(true);
   delen.forEach((d, i) => {
     const u = new window.SpeechSynthesisUtterance(d);
-    u.lang = stem?.lang?.replace("_", "-") || "nl-NL"; if (stem) u.voice = stem; u.rate = 1;
+    u.lang = stem?.lang?.replace("_", "-") || "nl-NL"; if (stem) try { u.voice = stem; } catch {} u.rate = 1;
     if (i === delen.length - 1) u.onend = () => { if (leest !== sleutel) return; leest = null; markeer(false); try { klaar?.(); } catch {} };
     u.onerror = () => { if (leest === sleutel && i === delen.length - 1) { leest = null; markeer(false); } };
     s.speak(u);

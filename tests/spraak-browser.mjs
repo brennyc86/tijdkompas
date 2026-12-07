@@ -1,0 +1,137 @@
+// Tijdkompas — browsertest (lokaal, niet in Actions) van 🎤 inspreken en 🔊 voorlezen (v167), desktop en 390 px.
+// Serveert de repo zelf via page.route (geen webserver nodig). Web Speech wordt nagebootst (headless heeft geen microfoon/stem).
+// Draai met:  cd tests && node spraak-browser.mjs   (schermafdrukken in TK_SHOTS, standaard /tmp)
+import { createRequire } from "module";
+import fs from "fs";
+import path from "path";
+const require = createRequire(import.meta.url);
+const ROOT = new URL("..", import.meta.url).pathname;
+const URL0 = "https://tk.test/";
+const pw = require(process.env.TK_PLAYWRIGHT || "/mnt/claude-data/home-data/node-test/node_modules/playwright-core");
+const chrome = process.env.TK_CHROME || "/home/claude/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell";
+const SHOTS = process.env.TK_SHOTS || "/tmp";
+const fouten = [], fout = (x) => { fouten.push(x); console.log("  ✗ " + x); };
+const TYPE = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+
+const browser = await pw.chromium.launch({ executablePath: chrome });
+async function context(breed, nep = true) {
+  const ctx = await browser.newContext({ serviceWorkers: "block", viewport: { width: breed, height: breed < 500 ? 800 : 900 }, ...(breed < 500 ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
+  await ctx.route("**/*", (r) => {
+    const u = new URL(r.request().url());
+    if (u.host !== "tk.test") return r.abort();
+    const p = path.join(ROOT, decodeURIComponent(u.pathname === "/" ? "/index.html" : u.pathname));
+    if (!p.startsWith(ROOT) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) return r.fulfill({ status: 404, body: "" });
+    r.fulfill({ status: 200, contentType: TYPE[path.extname(p)] || "application/octet-stream", body: fs.readFileSync(p) });
+  });
+  if (nep) await ctx.addInitScript(() => {
+    window.__spraak = { rec: [], gezegd: [] };
+    class Nep { constructor() { window.__spraak.rec.push(this); } start() { this.gestart = true; } stop() { this.gestopt = true; setTimeout(() => this.onend?.(), 0); } abort() {}
+      zeg(t, f) { this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: t }], { isFinal: f })] }); } }
+    window.webkitSpeechRecognition = Nep; window.SpeechRecognition = undefined;
+    window.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
+    const synth = { speaking: false, getVoices: () => [{ name: "Engels", lang: "en-US" }, { name: "Xander", lang: "nl-NL" }], speak(u) { window.__spraak.gezegd.push({ tekst: u.text, stem: u.voice?.name, lang: u.lang }); },
+      cancel() { window.__spraak.gezegd.length = 0; }, resume() {}, addEventListener() {} };
+    Object.defineProperty(window, "speechSynthesis", { value: synth, configurable: true });
+  });
+  return ctx;
+}
+async function zetData(page) {
+  await page.evaluate(async () => {
+    const m = await import("/js/data.js");
+    m.opslag.demo();
+    const d = m.opslag.d, lijst = d.overzichten[0].id, nu = Date.now();
+    d.aiToegang = [{ aid: "a-claude", naam: "Claude" }];
+    const iso = (min) => new Date(nu - min * 6e4).toISOString();
+    const t = (id, titel, ai) => ({ id, type: "taak", titel, overzicht: lijst, status: "open", notitie: "", urgent: false, belangrijk: true, deadline: "", streef: "", schatting: 30, werkelijk: 0, links: [], gedeeldMet: [], gemaakt: iso(600),
+      ai: { aan: true, agent: "a-claude", status: "bezig", deeltaken: [], chat: [], log: [], opmerking: "", ...ai } });
+    d.taken.push(
+      t("v1", "Logo kiezen", { chat: [{ id: "c1", t: iso(30), van: "ai", naam: "Claude", vraag: true, tekst: "Welke kleur wil je voor het logo?" }] }),
+      t("v2", "Contactpagina", { chat: [{ id: "c2", t: iso(20), van: "ai", naam: "Claude", vraag: true, tekst: "Mag het telefoonnummer erop?" }] }),
+      t("k1", "Kop vernieuwen", { status: "beoordelen", log: [{ id: "l1", t: iso(10), door: "Claude", tekst: "Status: Ter beoordeling — Nieuwe kop gebouwd." }] }));
+    m.bewaar();
+  });
+}
+
+for (const breed of [1280, 390]) {
+  console.log(`— ${breed}px`);
+  const ctx = await context(breed), app = await ctx.newPage();
+  const consoleFout = []; app.on("pageerror", e => consoleFout.push(e.message));
+  await app.goto(URL0 + "#ai"); await app.waitForTimeout(800);
+  await zetData(app); await app.reload(); await app.waitForTimeout(1200);
+  const vragen = app.locator(".aivragen");
+  if (!(await vragen.count())) { fout("blok 'Vragen van je agenten' niet getekend"); await ctx.close(); continue; }
+  if (!(await vragen.locator('[data-voorlees="alle"]').count())) fout("knop 'Lees alle vragen voor' ontbreekt");
+  if ((await vragen.locator(".airij [data-voorlees]").count()) !== 2) fout("niet bij elke vraag een 🔊");
+  if ((await vragen.locator(".airij [data-inspreek]").count()) !== 2) fout("niet bij elk antwoordvak een 🎤");
+  if (!(await app.locator('.aiklaar [data-voorlees^="k:"]').count())) fout("🔊 bij de beoordelingskaart ontbreekt");
+  await app.screenshot({ path: `${SHOTS}/tk-spraak-ai-${breed}.png` });
+  // 🎤 knop binnen het tekstvak, niet buiten beeld, raakt de verstuurknop niet
+  const mic = vragen.locator(".airij").first().locator("[data-inspreek]"), vak = vragen.locator(".airij").first().locator("textarea");
+  const rm = await mic.boundingBox(), rv = await vak.boundingBox(), rs = await vragen.locator(".airij").first().locator("[data-aiantwoordstuur]").boundingBox();
+  if (!rm || !rv || rm.x < rv.x || rm.x + rm.width > rv.x + rv.width + 1 || rm.y < rv.y - 1 || rm.y + rm.height > rv.y + rv.height + 1) fout(`🎤 staat niet in het tekstvak: ${JSON.stringify({ rm, rv })}`);
+  if (rm && rs && rm.x + rm.width > rs.x && rm.x < rs.x + rs.width && rm.y + rm.height > rs.y && rm.y < rs.y + rs.height) fout("🎤 overlapt de verstuurknop");
+  if (rm && rm.x + rm.width > breed) fout("🎤 buiten beeld");
+  // inspreken: tekst achteraan, luistert-status, stoppen
+  await vak.fill("Blauw.");
+  await mic.click();
+  if (!(await app.locator(".spraakvak.luistert .spraakstatus").isVisible())) fout("geen zichtbare 'luistert…'-status");
+  await app.screenshot({ path: `${SHOTS}/tk-spraak-luistert-${breed}.png` });
+  await app.evaluate(() => window.__spraak.rec.at(-1).zeg("en een beetje groen", true));
+  if ((await vak.inputValue()) !== "Blauw. En een beetje groen") fout(`ingesproken tekst niet achteraan: "${await vak.inputValue()}"`);
+  if ((await app.evaluate(() => window.__spraak.rec.at(-1).lang)) !== "nl-NL") fout("herkenning niet in nl-NL");
+  await mic.click(); await app.waitForTimeout(100);
+  if (await app.locator(".spraakvak.luistert").count()) fout("nogmaals tikken stopt niet");
+  // voorlezen
+  await vragen.locator('[data-voorlees="alle"]').click();
+  const gezegd = await app.evaluate(() => window.__spraak.gezegd);
+  const alles = gezegd.map(g => g.tekst).join(" ");
+  if (!/Logo kiezen.*Welke kleur.*Contactpagina.*telefoonnummer/.test(alles)) fout(`'Lees alle vragen voor' leest: "${alles}"`);
+  if (!gezegd.length || gezegd.some(g => g.stem !== "Xander")) fout(`geen Nederlandse stem: ${JSON.stringify(gezegd[0])}`);
+  if (!(await vragen.locator('[data-voorlees="alle"].spreekt').count())) fout("'Lees alle vragen voor' toont niet dat hij leest");
+  await vragen.locator('[data-voorlees="alle"]').click();
+  if (await app.locator(".spreekt").count()) fout("nogmaals tikken stopt het voorlezen niet");
+  // taakvenster: 🎤 bij omschrijving/opdracht, notitie en antwoordvak; 🔊 bij de vraag
+  await app.goto(URL0 + "#taken"); await app.waitForTimeout(600);
+  await app.locator('.item[data-id="v1"]').first().click(); await app.waitForTimeout(500);
+  const dlg = app.locator("#dlg");
+  if (process.env.TK_DEBUG) console.log(await app.evaluate(() => ({ open: document.querySelector("#dlg")?.open, actie: document.querySelectorAll("#dlg .aiactie").length, html: document.querySelector("#dlg .aiactie")?.outerHTML?.slice(0, 600) })));
+  for (const [sel, naam] of [['.spraakvak:has(textarea[name="notitie"])', "notitie"], [".spraakvak:has(textarea[name=omschrijving])", "opdracht"], [".aiactie .spraakvak", "antwoord in het taakvenster"], [".aigesprek .spraakvak", "berichtvak naar de agent"]])
+    if (!(await dlg.locator(`${sel} [data-inspreek]`).count())) fout(`🎤 bij ${naam} ontbreekt`);
+  if (!(await dlg.locator('.aiactie [data-voorlees^="tv:"]').count())) fout("🔊 bij de vraag in het taakvenster ontbreekt");
+  const not = dlg.locator('textarea[name="notitie"]');
+  await not.scrollIntoViewIfNeeded(); await dlg.locator('.spraakvak:has(textarea[name="notitie"]) [data-inspreek]').click();
+  await app.evaluate(() => window.__spraak.rec.at(-1).zeg("bellen met de gemeente", true));
+  if ((await not.inputValue()) !== "Bellen met de gemeente") fout(`notitie: "${await not.inputValue()}"`);
+  await app.screenshot({ path: `${SHOTS}/tk-spraak-taak-${breed}.png` });
+  if (consoleFout.length) fout("fouten in de pagina: " + consoleFout.join(" | "));
+  await ctx.close();
+}
+// zonder Web Speech (zoals sommige browsers): geen 🎤/🔊, pagina werkt
+{
+  console.log("— zonder Web Speech");
+  const ctx = await context(390, false), app = await ctx.newPage();
+  await app.addInitScript(() => { delete window.webkitSpeechRecognition; delete window.SpeechRecognition; Object.defineProperty(window, "speechSynthesis", { value: undefined, configurable: true }); });
+  await app.goto(URL0 + "#ai"); await app.waitForTimeout(600); await zetData(app); await app.reload(); await app.waitForTimeout(1000);
+  if (!(await app.locator(".aivragen").count())) fout("zonder Web Speech: vragenblok weg");
+  if (await app.locator("[data-inspreek],[data-voorlees]").count()) fout("zonder Web Speech toch spraakknoppen");
+  await ctx.close();
+}
+// bekijk-tabblad: 🎤 bij het terugstuurbericht
+{
+  const ctx = await context(390), app = await ctx.newPage();
+  const pf = []; app.on("pageerror", e => pf.push(e.message));
+  await app.goto(URL0 + "bekijk.html?taak=b1"); await app.waitForTimeout(600);
+  if (!(await app.locator("#terugvak .spraakvak #terugtekst + [data-inspreek]").count())) fout("bekijk-tabblad: 🎤 bij het terugstuurbericht ontbreekt");
+  if (pf.length) fout("bekijk-tabblad: fouten " + pf.join(" | "));
+  await ctx.close();
+}
+// echte headless Chromium: wat kent hij zelf?
+{
+  const ctx = await context(1280, false), app = await ctx.newPage();
+  await app.goto(URL0 + "#ai"); await app.waitForTimeout(500);
+  console.log("  (echte Chromium: SpeechRecognition = " + await app.evaluate(() => !!(window.SpeechRecognition || window.webkitSpeechRecognition)) + ", speechSynthesis = " + await app.evaluate(() => !!window.speechSynthesis) + ")");
+  await ctx.close();
+}
+await browser.close();
+console.log(fouten.length ? "✗ spraak-browsertest MISLUKT (" + fouten.length + ")" : "✓ spraak-browsertest geslaagd");
+process.exit(fouten.length ? 1 : 0);
