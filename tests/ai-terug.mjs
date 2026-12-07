@@ -409,6 +409,12 @@ if (T("toud").ai.status !== "beoordelen" || aandacht("toud").length) fout(`oude 
   if (x.bestanden.length !== 2) fout(`bestanden na dubbele/vijandige meldingen: ${JSON.stringify(x.bestanden)}`);
   const v = x.bestanden[1] || {};
   if (v.naam?.includes("/") || v.grootte !== 0 || v.van !== "ai") fout(`vijandig bestand niet ontsmet: ${JSON.stringify(v)}`);
+  // ook bij een afgeronde taak (v163): het bestand komt erbij, de taak blijft afgerond en de AI-status blijft gelijk
+  x.status = "klaar"; x.klaarOp = new Date().toISOString(); const aiVoor = x.ai.status;
+  await aiVerwerk(bron([mld({ bestand: JSON.stringify({ id: "bnaafrond01", naam: "na-afronden.pdf", grootte: 10, type: "application/pdf" }) })]));
+  if (!x.bestanden.some(y => y.id === "bnaafrond01")) fout("bestand bij een afgeronde taak niet bijgezet");
+  if (x.status !== "klaar" || x.ai.status !== aiVoor) fout(`afgeronde taak veranderd door een bestand: ${x.status}/${x.ai.status}`);
+  x.status = "open"; delete x.klaarOp; x.bestanden = x.bestanden.filter(y => y.id !== "bnaafrond01");
   // in het taakvenster: de bestanden met de naam van de agent; niet ingelogd → uitleg in plaats van de knop
   location.hash = "#taken"; bewaar();
   klik(main.querySelector('.item[data-id="tbst"]'), "taak met bestanden");

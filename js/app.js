@@ -1206,7 +1206,8 @@ export async function aiVerwerk(bron = null) {
         const nieuwTekst = typeof m.nieuw === "string" ? aiNieuw(t, m) : "";
         if (nieuwTekst) iets = true;
         const x = taak(m.taak) || project(m.taak);
-        const naAf = x && x.status === "klaar" && typeof m.bericht === "string" && m.bericht.trim();   // na goedkeuren: alleen het bericht, status blijft
+        // na goedkeuren: alleen een bericht of een bestand van de agent komt nog bij de taak; de status blijft (afgerond)
+        const naAf = x && x.status === "klaar" && ((typeof m.bericht === "string" && m.bericht.trim()) || typeof m.bestand === "string");
         // verwerkt = deze melding is hier toegepast (of was dat al); anders laten liggen voor een venster/account dat de taak wél kan zien
         let verwerkt = alleenGebruik || typeof m.wacht === "string" || m.taak === "algemeen" || !!(x && (x.ai?.log || []).some(l => l.id === m.id)) || (x && x.status === "klaar" && !naAf);
         if (!alleenGebruik && x && isAi(x) && aiMag(t, x.id) && (x.status !== "klaar" || naAf) && !(x.ai?.log || []).some(l => l.id === m.id)) {
@@ -1215,6 +1216,7 @@ export async function aiVerwerk(bron = null) {
           if (naAf) { m.status = null; delete m.deeltaken; }
           if (m.status && AISTATUS[m.status]) ai.status = m.status;
           else if (ai.status === "open" && (typeof m.deeltaken === "string" || (m.tekst && !m.vraag) || (m.bericht && !m.vraag))) ai.status = "bezig";   // meldt voortgang → opgepakt (ook als de AI vergat 'bezig' te zetten)
+          if (naAf) ai.status = aiStatus(x);   // afgeronde taak: AI-status blijft zoals hij was
           if (typeof m.deeltaken === "string") { try { const dl = JSON.parse(m.deeltaken);
             if (Array.isArray(dl)) ai.deeltaken = dl.filter(y => y && typeof y.titel === "string" && y.titel.trim()).slice(0, 50).map((y, i) => ({ id: "d" + i, titel: y.titel.trim().slice(0, 200), klaar: !!y.klaar })); } catch {} }
           if (typeof m.bericht === "string" && m.bericht.trim()) {
