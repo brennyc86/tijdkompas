@@ -158,11 +158,15 @@ for (const breed of [1280, 390]) {
     await app.locator("[data-stemproef]").click();
     const g = await app.evaluate(() => window.__spraak.gezegd);
     if (!g.length || g[0].stem !== "Microsoft Colette" || Math.abs(g[0].rate - 1.2) > 0.01) fout("proef gebruikt gekozen stem/snelheid niet: " + JSON.stringify(g[0]));
-    const inst = await app.evaluate(() => JSON.parse(localStorage.getItem("tk_voorlezen") || "{}"));
+    const inst = await app.evaluate(() => JSON.parse(localStorage.getItem("tk_voorlezen2") || "{}"));
     if (inst.stem !== "Microsoft Colette" || inst.snelheid !== 1.2) fout("instelling niet lokaal bewaard: " + JSON.stringify(inst));
+    // v172: ook als voorkeur in je instellingen (account), zodat hij meegaat naar je andere apparaten
+    const vk = await app.evaluate(async () => (await import("/js/data.js")).opslag.d.instellingen?.voorlezen);
+    if (vk?.stem !== "Microsoft Colette" || vk?.snelheid !== 1.2 || vk?.taal !== "nl-nl") fout("voorkeur niet in je instellingen (account): " + JSON.stringify(vk));
+    if (!/alleen in Edge/.test(await app.locator(".stemtip").textContent())) fout("tip dat Dena alleen in Edge bestaat ontbreekt");
     if (!(await app.locator("[data-stemsnelheidtekst]").textContent()).includes("1,20")) fout("snelheid niet zichtbaar bijgewerkt");
     await app.locator(".voorleesinst").screenshot({ path: `${SHOTS}/tk-spraak-inst-${breed}.png` });
-    await app.evaluate(() => localStorage.removeItem("tk_voorlezen"));
+    await app.evaluate(async () => { localStorage.removeItem("tk_voorlezen2"); const m = await import("/js/data.js"); delete m.opslag.d.instellingen.voorlezen; m.bewaar(); });
   }
   if (consoleFout.length) fout("fouten in de pagina: " + consoleFout.join(" | "));
   await ctx.close();

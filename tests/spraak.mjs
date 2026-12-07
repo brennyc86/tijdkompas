@@ -175,11 +175,53 @@ ok(gesproken[0]?.voice?.name === "Ellen" && gesproken[0]?.rate === 1.25, `gekoze
 S.stopVoorlezen();
 S.zetVoorleesInst({ stem: "Bestaat niet op dit apparaat" });
 ok(S.nlStem()?.name === "Google Nederlands", "gekozen stem die hier niet bestaat: geen terugval op de beste");
-mem.tk_voorlezen = '{"snelheid": 9, "stem": 5}';
-ok(S.voorleesInst().snelheid === 1 && S.voorleesInst().stem === "", "ongeldige instelling niet genegeerd");
-mem.tk_voorlezen = "kapot{";
-ok(S.voorleesInst().snelheid === 1, "kapotte instelling geeft een fout");
+mem.tk_voorlezen2 = '{"snelheid": 9, "stem": 5}';
+ok(S.voorleesInst().snelheid === 1.1 && S.voorleesInst().stem === "", "ongeldige instelling niet genegeerd (standaard 1,10)");
+mem.tk_voorlezen2 = "kapot{";
+ok(S.voorleesInst().snelheid === 1.1, "kapotte instelling geeft een fout");
+delete mem.tk_voorlezen2;
+// v172: oude instelling (v170–v171): de stem gaat mee, de snelheid niet (die stond daar altijd op 1)
+mem.tk_voorlezen = '{"stem": "Ellen", "snelheid": 1}';
+ok(S.voorleesInst().stem === "Ellen" && S.voorleesInst().snelheid === 1.1, "oude instelling niet goed overgenomen: " + JSON.stringify(S.voorleesInst()));
 delete mem.tk_voorlezen;
+// v172: standaard Dena (Edge, Belgisch, natuurlijk) als die er is, met snelheid 1,10
+const EDGE = [{ name: "Microsoft Fenna Online (Natural) - Dutch (Netherlands)", lang: "nl-NL", localService: false }, { name: "Microsoft Dena Online (Natural) - Dutch (Belgium)", lang: "nl-BE", localService: false },
+  { name: "Microsoft Arnaud Online (Natural) - Dutch (Belgium)", lang: "nl-BE", localService: false }, { name: "Microsoft Frank - Dutch (Netherlands)", lang: "nl-NL", localService: true }];
+const CHROME = [{ name: "Microsoft Frank - Dutch (Netherlands)", lang: "nl-NL", localService: true }, { name: "Google Nederlands", lang: "nl-NL", localService: false }, { name: "Google US English", lang: "en-US" }];
+window.speechSynthesis.stemmen = EDGE;
+ok(/Dena/.test(S.nlStem()?.name), `Edge zonder keuze: niet Dena (${S.nlStem()?.name})`);
+S.leesVoor(["Test."], "d"); ok(gesproken[0]?.rate === 1.1, "standaardsnelheid niet 1,10"); S.stopVoorlezen();
+window.speechSynthesis.stemmen = CHROME;
+ok(S.nlStem()?.name === "Google Nederlands", `Chrome zonder keuze: niet Google Nederlands (${S.nlStem()?.name})`);
+// voorkeur in je account (nagebootst): op Edge Dena 1,10 gekozen → op Chrome de meest gelijkende met 1,10
+const account = { instellingen: {} };
+S.voorleesBron({ lees: () => account.instellingen.voorlezen, zet: (v) => { account.instellingen.voorlezen = v; } });
+window.speechSynthesis.stemmen = EDGE;
+S.zetVoorleesInst({ stem: "Microsoft Dena Online (Natural) - Dutch (Belgium)" }); S.zetVoorleesInst({ snelheid: 1.1 });
+ok(account.instellingen.voorlezen?.stem === "Microsoft Dena Online (Natural) - Dutch (Belgium)" && account.instellingen.voorlezen?.taal === "nl-be" && account.instellingen.voorlezen?.snelheid === 1.1,
+  "voorkeur niet in je account bewaard: " + JSON.stringify(account.instellingen.voorlezen));
+delete mem.tk_voorlezen2;   // 'ander apparaat': niets lokaal gekozen
+window.speechSynthesis.stemmen = CHROME;
+ok(S.nlStem()?.name === "Google Nederlands", `Chrome met voorkeur Dena: niet Google Nederlands (${S.nlStem()?.name})`);
+window.speechSynthesis.stemmen = [...CHROME, { name: "Ellen", lang: "nl-BE" }, { name: "Xander (Enhanced)", lang: "nl-NL" }];
+ok(S.nlStem()?.name === "Ellen", `met een Belgische vrouwenstem: niet die gekozen als meest gelijkend op Dena (${S.nlStem()?.name})`);
+account.instellingen.voorlezen.snelheid = 1.25;
+S.leesVoor(["Test."], "d"); ok(gesproken[0]?.rate === 1.25, "snelheid uit je account niet gebruikt op een ander apparaat"); S.stopVoorlezen();
+// wat je op dit apparaat zelf koos, gaat voor (stemmen verschillen per apparaat)
+mem.tk_voorlezen2 = JSON.stringify({ stem: "Xander (Enhanced)" });
+ok(S.nlStem()?.name === "Xander (Enhanced)", "keuze op dit apparaat gaat niet voor de voorkeur uit je account");
+// 'Automatisch' kiezen laat je voorkeur in je account staan
+S.zetVoorleesInst({ stem: "" });
+ok(account.instellingen.voorlezen.stem.includes("Dena") && S.nlStem()?.name === "Ellen", "'Automatisch' wist je voorkeur of kiest niet de gelijkende");
+S.voorleesBron(null); delete mem.tk_voorlezen2;
+// ontsmetten van de voorkeur uit de cloud (veilig.js)
+{ const { ontsmet } = await import(ROOT + "/js/veilig.js"), { opslag } = await import(ROOT + "/js/data.js");
+  const basis = JSON.parse(JSON.stringify(opslag.d || {}));
+  for (const [inv, verwacht] of [[{ stem: "<img src=x onerror=alert(1)>".repeat(40), taal: "nl-BE\"><x>", snelheid: 99 }, (v) => v.stem.length <= 200 && v.taal === "" && v.snelheid === 1.1],
+                                 [{ stem: "Dena", taal: "nl-BE", snelheid: "1.1" }, (v) => v.stem === "Dena" && v.taal === "nl-be" && v.snelheid === 1.1], ["kapot", (v) => v === undefined], [[1, 2], (v) => v === undefined]]) {
+    try { const n = ontsmet({ ...JSON.parse(JSON.stringify(basis)), instellingen: { ...(basis.instellingen || {}), voorlezen: inv } }); ok(verwacht(n.instellingen.voorlezen), "ontsmetten voorlezen: " + JSON.stringify(n.instellingen.voorlezen)); }
+    catch (e) { fout("ontsmetten voorlezen gooit: " + e.message); }
+  } }
 // keuzelijst: automatisch, dan Nederlands (beste eerst), dan andere talen; namen als tekst (geen HTML)
 window.speechSynthesis.stemmen = [{ name: "Samantha", lang: "en-US" }, { name: "<b>Ellen</b>", lang: "nl-BE" }, { name: "Google Nederlands", lang: "nl-NL", localService: false }];
 main.innerHTML = S.voorleesInstelling();
@@ -201,11 +243,13 @@ keuze.querySelectorAll("option").forEach(o => o.toggleAttribute("selected", o.ge
 if (keuze.value !== "<b>Ellen</b>") Object.defineProperty(keuze, "value", { value: "<b>Ellen</b>", configurable: true });
 keuze.dispatchEvent(new window.Event("change", { bubbles: true }));
 ok(S.voorleesInst().stem === "<b>Ellen</b>", "keuze in de lijst niet bewaard");
-const sn = main.querySelector("input[data-stemsnelheid]"); sn.value = "1.1"; sn.dispatchEvent(new window.Event("input", { bubbles: true }));
-ok(S.voorleesInst().snelheid === 1.1 && /1,10/.test(main.querySelector("[data-stemsnelheidtekst]").textContent), "snelheid niet bewaard/getoond");
+const sn = main.querySelector("input[data-stemsnelheid]"); sn.value = "1.2"; sn.dispatchEvent(new window.Event("input", { bubbles: true }));
+ok(/1,20/.test(main.querySelector("[data-stemsnelheidtekst]").textContent), "snelheid tijdens het schuiven niet getoond");
+sn.dispatchEvent(new window.Event("change", { bubbles: true }));
+ok(S.voorleesInst().snelheid === 1.2, "snelheid na loslaten niet bewaard");
 klik(main.querySelector("[data-stemproef]"));
-ok(gesproken.length === 1 && gesproken[0].voice?.name === "<b>Ellen</b>" && gesproken[0].rate === 1.1, "proef gebruikt de keuze niet");
-S.stopVoorlezen(); delete mem.tk_voorlezen;
+ok(gesproken.length === 1 && gesproken[0].voice?.name === "<b>Ellen</b>" && gesproken[0].rate === 1.2, "proef gebruikt de keuze niet");
+S.stopVoorlezen(); delete mem.tk_voorlezen2;
 // de knop hangt niet af van al geladen stemmen (Chrome laadt ze later)
 window.speechSynthesis.stemmen = [];
 ok(S.voorleesKnop("v:z").includes("data-voorlees"), "zonder geladen stemmen geen 🔊");

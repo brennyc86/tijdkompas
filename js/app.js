@@ -16,7 +16,7 @@ import { boodschappenWeergave, initBoodschappen, focusInvoer, winkelVelden, wink
 import { veiligeUrl, veiligeFoto, veiligGebruik, GRENS, veiligeBestanden } from "./veilig.js";
 import { initAdresZoeker } from "./adres.js";
 import { testlinkVan } from "./testlink.js";
-import { spraakVak, voorleesKnop, spraakStart, spraakMelding, voorleesInstelling, vulStemKeuzes } from "./spraak.js";
+import { spraakVak, voorleesKnop, spraakStart, spraakMelding, voorleesInstelling, vulStemKeuzes, voorleesBron } from "./spraak.js";
 import { bestandenKunnen, bestandUpload, bestandLink, bestandWeg, bestandAccept, grootteTekst, bestandIcoon } from "./bestanden.js";
 import { VERVOER, vervoer, bron as routeBron, routeStand, mapsSleutel, routesAan, opRoute, wisRoutes, isFysiek, routeUitleg, reistijdenLijst, reistijdWeg, reistijdZelf, isKamer, reistijd as routeReistijd } from "./route.js";
 import { familieSchrijfAgendas, verzoekenVoorMij, verzoekGedaan, idToken } from "./cloud.js";
@@ -1438,6 +1438,8 @@ setInterval(() => {
 setTimeout(() => aiVerwerk().catch(() => {}), 6000);
 // 🎤 inspreken en 🔊 voorlezen (v167): één luisteraar voor alle knoppen; meldingen als toast
 spraakMelding((t) => toast(t)); spraakStart();
+// v172: je voorkeur voor voorlezen (stem, snelheid) staat in je instellingen, dus in je account: mee naar je andere apparaten
+voorleesBron({ lees: () => d().instellingen?.voorlezen, zet: (v) => { d().instellingen = { ...(d().instellingen || {}), voorlezen: v }; bewaar(); } });
 
 function omschrijvingVeld(c, agent = "") {
   const proj = c.type === "project";

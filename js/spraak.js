@@ -123,15 +123,56 @@ export const spraakActief = () => !!actief;
 let leest = null;   // sleutel van wat er nu voorgelezen wordt
 let stemmen = [];
 function laadStemmen() { try { stemmen = window.speechSynthesis.getVoices() || []; } catch { stemmen = []; } return stemmen; }
-// Instelling per apparaat (de stemmen verschillen per apparaat): { stem: naam, snelheid: 0.8–1.4 }
-const INST = "tk_voorlezen";
-export function voorleesInst() {
-  try { const x = JSON.parse(localStorage.getItem(INST) || "{}") || {}; const r = Number(x.snelheid);
-    return { stem: typeof x.stem === "string" ? x.stem.slice(0, 200) : "", snelheid: r >= 0.8 && r <= 1.4 ? r : 1 }; }
-  catch { return { stem: "", snelheid: 1 }; }
+// v172: twee lagen.
+//  - Je voorkeur in je account (meeneembaar tussen apparaten): { stem, taal, snelheid } in instellingen.voorlezen (via voorleesBron).
+//  - Per apparaat de stem die je daar zelf koos (localStorage tk_voorlezen2), want elk apparaat heeft andere stemmen.
+// Snelheid: je voorkeur uit je account, anders die van dit apparaat, anders 1,10. Stem: die van dit apparaat (als hij er is),
+// anders je voorkeur (of de meest gelijkende: zelfde taal en man/vrouw), anders Dena (Edge, Belgisch, natuurlijk), anders de prettigste.
+export const STANDAARD_SNELHEID = 1.1;
+const INST = "tk_voorlezen2", OUD = "tk_voorlezen";   // OUD (v170–v171): alleen de stem nemen we over (de snelheid stond daar altijd op 1)
+let bron = null;
+/** Waar je voorkeur in je account staat: { lees: () => object|null, zet: (voorkeur) => void } (app.js: instellingen.voorlezen) */
+export function voorleesBron(b) { bron = b && typeof b.lees === "function" ? b : null; }
+const snelheidOf = (r) => { r = Number(r); return r >= 0.8 && r <= 1.4 ? Math.round(r * 100) / 100 : null; };
+const naam200 = (x) => typeof x === "string" ? x.slice(0, 200) : "";
+function lokaal() {
+  try {
+    const x = JSON.parse(localStorage.getItem(INST) || "null");
+    if (x && typeof x === "object") return { stem: naam200(x.stem), snelheid: snelheidOf(x.snelheid) };
+    const o = JSON.parse(localStorage.getItem(OUD) || "null") || {};
+    return { stem: naam200(o.stem), snelheid: null };
+  } catch { return { stem: "", snelheid: null }; }
 }
-export function zetVoorleesInst(w) { try { localStorage.setItem(INST, JSON.stringify({ ...voorleesInst(), ...w })); } catch {} }
+function wolk() {
+  try { const x = bron?.lees(); return x && typeof x === "object" ? { stem: naam200(x.stem), taal: naam200(x.taal).slice(0, 10), snelheid: snelheidOf(x.snelheid) } : { stem: "", taal: "", snelheid: null }; }
+  catch { return { stem: "", taal: "", snelheid: null }; }
+}
+export function voorleesInst() {
+  const l = lokaal(), w = wolk();
+  return { stem: l.stem, snelheid: w.snelheid ?? l.snelheid ?? STANDAARD_SNELHEID, voorkeur: w.stem, voorkeurTaal: w.taal };
+}
+/** Wijzigen vanuit de instellingen: { stem } en/of { snelheid }; gaat naar dit apparaat én naar je voorkeur in je account */
+export function zetVoorleesInst(w) {
+  const l = lokaal(), n = { stem: l.stem, ...(l.snelheid != null ? { snelheid: l.snelheid } : {}) };
+  if ("stem" in w) n.stem = naam200(w.stem);
+  if ("snelheid" in w && snelheidOf(w.snelheid) != null) n.snelheid = snelheidOf(w.snelheid);
+  try { localStorage.setItem(INST, JSON.stringify(n)); } catch {}
+  if (!bron?.zet) return;
+  const c = wolk(), v = { stem: c.stem, taal: c.taal, snelheid: c.snelheid ?? n.snelheid ?? STANDAARD_SNELHEID };
+  if ("stem" in w && n.stem) { v.stem = n.stem; v.taal = taalVan(laadStemmen().find(x => x.name === n.stem)); }   // 'Automatisch' laat je voorkeur staan
+  if ("snelheid" in w && n.snelheid != null) v.snelheid = n.snelheid;
+  try { bron.zet(v); } catch {}
+}
 const taalVan = (v) => String(v?.lang || "").replace("_", "-").toLowerCase();
+// Man of vrouw (de browser zegt het niet; op naam van bekende Nederlandse stemmen) — voor de 'meest gelijkende' stem
+const VROUW = /\b(dena|colette|fenna|ellen|claire|lotte|hanna|ilse|femke|laura|sanne|google nederlands)\b/i, MAN = /\b(arnaud|maarten|frank|xander|ruben|bart|willem|guus)\b/i;
+const geslacht = (n) => VROUW.test(n || "") ? "v" : MAN.test(n || "") ? "m" : "";
+/** De stem die het meest lijkt op je voorkeur (die hier niet bestaat): zelfde taal én man/vrouw, dan man/vrouw, dan de prettigste */
+function gelijkend(naam, taal, lijst) {
+  const g = geslacht(naam), t = String(taal || (/belgi/i.test(naam) ? "nl-be" : "")).toLowerCase();
+  const punten = (v) => (g && geslacht(v.name) === g ? (t && taalVan(v) === t ? 1000 : 100) : 0) + stemScore(v);
+  return [...lijst].sort((a, b) => punten(b) - punten(a))[0] || null;
+}
 /** Hoe prettig een stem is (hoger = beter): Google Nederlands (online, natuurlijk) > Premium/Enhanced/Natural > overige nl-NL > nl-BE.
  *  De lokale Windows-stemmen (Microsoft Frank/Colette) klinken robotachtig: die komen pas daarna. */
 export function stemScore(v) {
@@ -149,8 +190,11 @@ export const nlStemmen = () => laadStemmen().filter(v => stemScore(v) > 0).sort(
 /** De stem om mee voor te lezen: die je zelf koos (als hij op dit apparaat bestaat), anders de prettigste Nederlandse;
  *  geen (stemmen nog niet geladen) = de browser kiest op lang = nl-NL */
 export function nlStem() {
-  const l = laadStemmen(), keuze = voorleesInst().stem;
-  return (keuze && l.find(v => v.name === keuze)) || nlStemmen()[0] || null;
+  const l = laadStemmen(), inst = voorleesInst(), beste = nlStemmen();
+  const hier = inst.stem && l.find(v => v.name === inst.stem);
+  if (hier) return hier;
+  if (inst.voorkeur) return l.find(v => v.name === inst.voorkeur) || gelijkend(inst.voorkeur, inst.voorkeurTaal, beste);
+  return beste.find(v => /\bdena\b/i.test(v.name)) || beste[0] || null;   // standaard: Dena (Edge), anders de prettigste
 }
 /** Instellingenblok '🔊 Voorlezen' (HTML zonder gegevens van buiten; de stemmen vult vulStemKeuzes() met DOM-methodes) */
 export function voorleesInstelling() {
@@ -162,13 +206,13 @@ export function voorleesInstelling() {
     <details class="hint stemtip"><summary>Meer of betere Nederlandse stemmen?</summary>
       <p>Je ziet alleen de stemmen die je apparaat en browser hebben. Zo krijg je er meer:</p>
       <ul>
-        <li><b>Windows:</b> open Tijdkompas in <b>Microsoft Edge</b>: daar zitten gratis natuurlijke online stemmen in (Fenna, Colette, Maarten, en Belgisch Arnaud en Dena) die veel beter klinken dan Frank. Of: Windows-instellingen → Tijd en taal → Spraak → Stemmen toevoegen (niet elke stem verschijnt dan ook in Chrome).</li>
+        <li><b>Windows:</b> open Tijdkompas in <b>Microsoft Edge</b>: daar zitten gratis natuurlijke online stemmen in (Fenna, Colette, Maarten, en Belgisch Arnaud en Dena) die veel beter klinken dan Frank. <b>Dena bestaat alleen in Edge</b>: Chrome en Safari kunnen die stem niet laden, daar kiest Tijdkompas de meest gelijkende. Of: Windows-instellingen → Tijd en taal → Spraak → Stemmen toevoegen (niet elke stem verschijnt dan ook in Chrome).</li>
         <li><b>iPhone/iPad:</b> Instellingen → Toegankelijkheid → Gesproken materiaal → Stemmen → Nederlands → download een stem met „Verbeterd” of „Premium”. Daarna Tijdkompas opnieuw openen.</li>
         <li><b>Android:</b> Instellingen → Toegankelijkheid → Tekst-naar-spraak → Spraakservices van Google → Nederlands, en een stem downloaden.</li>
       </ul></details>
     <label class="veld">Snelheid <span data-stemsnelheidtekst>${r.toFixed(2).replace(".", ",")}×</span><input type="range" min="0.8" max="1.4" step="0.05" value="${r}" data-stemsnelheid></label>
     <div><button type="button" class="knop klein" data-stemproef>🔊 Proef</button></div>
-    <div class="hint">Geldt alleen voor dit apparaat: elk apparaat heeft andere stemmen. Stemmen met „Google”, „Premium”, „Enhanced” of „Natural” klinken meestal het natuurlijkst.</div>
+    <div class="hint">Je keuze (stem en snelheid) wordt ook in je account bewaard. Elk apparaat heeft andere stemmen: heeft een apparaat jouw stem niet, dan neemt Tijdkompas daar de meest gelijkende (zelfde taal en man/vrouw), met jouw snelheid. Stemmen met „Natural”, „Online”, „Google”, „Premium” of „Enhanced” klinken meestal het natuurlijkst.</div>
   </div>`;
 }
 /** Keuzelijsten met stemmen vullen (de browser laadt de stemmen pas later: opnieuw bij 'voiceschanged') */
@@ -180,7 +224,9 @@ export function vulStemKeuzes(root = typeof document !== "undefined" ? document 
     const anders = !!sel.closest(".voorleesinst")?.querySelector("input[data-stemanders]")?.checked || alleRest.some(v => v.name === keuze);
     const rest = anders ? alleRest : [];
     const optie = (v) => { const o = document.createElement("option"); o.value = v.name; o.textContent = `${v.name} (${v.lang}${v.localService === false ? ", online" : ""})`; o.selected = v.name === keuze; return o; };
-    const auto = document.createElement("option"); auto.value = ""; auto.textContent = "Automatisch" + (nl[0] ? ` — nu: ${nl[0].name}` : " (prettigste Nederlandse stem)");
+    const nu = keuze && laadStemmen().some(v => v.name === keuze) ? null : nlStem(), vk = voorleesInst().voorkeur;
+    const auto = document.createElement("option"); auto.value = "";
+    auto.textContent = "Automatisch" + (vk && nu && nu.name !== vk ? ` — jouw voorkeur ${vk} is er hier niet; nu: ${nu.name}` : nu ? ` — nu: ${nu.name}` : keuze ? "" : " (prettigste Nederlandse stem)");
     const groep = (label, l) => { const g = document.createElement("optgroup"); g.label = label; g.append(...l.map(optie)); return g; };
     sel.replaceChildren(auto, ...(nl.length ? [groep("Nederlands", nl)] : []), ...(rest.length ? [groep("Andere talen", rest)] : []));
   }
@@ -245,9 +291,13 @@ export function spraakStart() {
   document.addEventListener("input", (e) => {
     const r = e.target.closest?.("input[data-stemsnelheid]");
     if (!r) return;
-    const w = Math.min(1.4, Math.max(0.8, Number(r.value) || 1));
-    zetVoorleesInst({ snelheid: w });
+    const w = Math.min(1.4, Math.max(0.8, Number(r.value) || STANDAARD_SNELHEID));
     const t = r.closest(".voorleesinst")?.querySelector("[data-stemsnelheidtekst]"); if (t) t.textContent = w.toFixed(2).replace(".", ",") + "×";
+  });
+  // pas bij loslaten bewaren (bewaren tekent de pagina opnieuw: tijdens het schuiven zou je de schuif kwijtraken)
+  document.addEventListener("change", (e) => {
+    const r = e.target.closest?.("input[data-stemsnelheid]");
+    if (r) zetVoorleesInst({ snelheid: Math.min(1.4, Math.max(0.8, Number(r.value) || STANDAARD_SNELHEID)) });
   });
   document.addEventListener("click", (e) => {
     const mic = e.target.closest?.("[data-inspreek]");

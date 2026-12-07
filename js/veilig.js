@@ -227,6 +227,12 @@ export function ontsmet(n) {
     if (!["auto", "fiets", "ov", "lopen"].includes(n.instellingen.vervoer)) delete n.instellingen.vervoer;
     if (typeof n.instellingen.mapsSleutel !== "string" || !/^[A-Za-z0-9_-]{0,80}$/.test(n.instellingen.mapsSleutel)) delete n.instellingen.mapsSleutel;
     if (n.instellingen.routes != null) n.instellingen.routes = n.instellingen.routes !== false;
+    // v172: voorkeur voorlezen (meeneembaar tussen apparaten): stemnaam als tekst, taalcode, snelheid 0,8–1,4
+    if (n.instellingen.voorlezen != null) {
+      const v = n.instellingen.voorlezen, r = Number(v?.snelheid);
+      if (v && typeof v === "object" && !Array.isArray(v)) n.instellingen.voorlezen = { stem: tekst(v.stem, 200), taal: /^[a-z]{2}(-[a-z]{2})?$/i.test(String(v.taal || "")) ? String(v.taal).toLowerCase() : "", snelheid: r >= 0.8 && r <= 1.4 ? Math.round(r * 100) / 100 : 1.1 };
+      else delete n.instellingen.voorlezen;
+    }
   }
   // afwijkingen per datum (vakantie, cursus, geruilde dag…): alleen geldige datums, soorten en tijden; oud spul (> 1 jaar) valt weg
   const datum = (k) => /^\d{4}-\d{2}-\d{2}$/.test(k), grens = new Date(Date.now() - 366 * 864e5).toISOString().slice(0, 10);
