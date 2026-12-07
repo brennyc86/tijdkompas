@@ -1037,6 +1037,8 @@ dialog.mdlg{width:min(520px,calc(100vw - 16px));padding:14px;overflow:auto}
   .navteller{right:2px}
   .airij{flex-wrap:wrap}
   .airij .ibody{flex-basis:100%}
+  .aiklaar .aiknoppen{margin-top:4px}
+  .aiklaar .aiknoppen .knop{flex:1 1 auto;justify-content:center;min-height:40px}
 }
 /* v139: toegang per AI-agent */
 .aitoegangen{border:0;padding:0;margin:8px 0}
@@ -1128,6 +1130,7 @@ body.bekijk{display:flex;flex-direction:column;height:100vh;height:100dvh;min-he
 .bmelding{padding:6px 12px;font-size:14px;background:var(--paneel);border-bottom:1px solid var(--rand);flex:none;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .bmelding.fout{border-left:3px solid var(--oranje)}
 .bmelding.goed{border-left:3px solid var(--groen)}
+.bekijk [hidden]{display:none!important}
 .bkader{flex:1;min-height:0;display:flex;background:#fff}
 .bkader iframe{flex:1;width:100%;height:100%;border:0}
 @media (max-width:700px){

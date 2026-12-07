@@ -1443,7 +1443,7 @@ function aiActieBlok(c) {
       <div class="aiinvoer"><textarea data-aichattekst rows="2" placeholder="Reageren (hoeft niet)…"></textarea><button type="button" class="knop klein" data-aichatstuur="${c.id}" data-aitype="${c.type}">${aiStuurKnop(c, "Reageren", true)}</button></div>
       <a href="#" class="hint" data-naargesprek>Hele gesprek bekijken ↓</a></div>`; })() : "";
   if (!a || a === "bericht") return ber;
-  return ber + aiActieBlok2(c, a);
+  return (a === "beoordelen" ? "" : ber) + aiActieBlok2(c, a);   // v166: ter beoordeling = één paneel met het bericht erin
 }
 function aiActieBlok2(c, a) {
   const naam = esc(agentNaam(aiAgent(c)));
@@ -1452,9 +1452,8 @@ function aiActieBlok2(c, a) {
       <div class="aitekst">${esc(v.tekst)}</div>
       <div class="aiinvoer"><textarea data-aichattekst rows="3" placeholder="Je antwoord aan ${naam}…"></textarea><button type="button" class="knop klein prim" data-aichatstuur="${c.id}" data-aitype="${c.type}">${aiStuurKnop(c, "Antwoorden", true)}</button></div>
       <a href="#" class="hint" data-naargesprek>Hele gesprek bekijken ↓</a></div>`; }
-  const laatste = (c.ai?.log || []).at(-1);
   return `<div class="paneel aiactie"><b>👀 ${naam} is klaar — ter beoordeling</b>
-    ${laatste ? `<div class="aitekst">${tekstMetLinks(laatste.tekst)}</div>` : ""}
+    ${aiKlaarTekst(c).map(v => `<div class="aitekst">${tekstMetLinks(v.tekst)}</div>`).join("")}
     ${aiKlaarKnoppen(c, "✓ Goedkeuren en afvinken")}</div>`;
 }
 function aiGesprek(c) {
@@ -5610,6 +5609,7 @@ function kiesBestand(accept) {
 // ---------- event-delegatie in hoofdvenster ----------
 async function hoofdKlik(e) {
   if (e.target.closest(".bspagina")) return;            // boodschappen: eigen afhandeling (boodschappen.js)
+  if (e.target.closest(".aiklaar a[target=_blank], .aitekst a[target=_blank]")) return;   // v166: link/Bekijken opent een tabblad, niet ook de taak
   if (e.target.closest("[data-beschikbaarwissel]")) {
     const W = beschikbaarWeergave(actieveOverzichten()), nieuw = W.werk ? "prive" : "werk";
     voorkeur.zet(beschikbaarSleutel(), nieuw === (W.auto ? "werk" : "prive") ? "" : nieuw);   // terug naar wat automatisch al zo is: niets onthouden

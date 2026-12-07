@@ -31,6 +31,15 @@ if (/https:\/\/accounts\.google\.com(?!\/gsi\/client)(\s|;|$)/.test(scriptSrc)) 
   if (!/window\.top !== window\.self/.test(kader) || !/throw new Error/.test(kader) || !/target = "_top"/.test(kader)) fout("kader.js: framecontrole of link naar een eigen venster ontbreekt");
   if (!fs.readFileSync(ROOT + "/sw.js", "utf8").includes('"js/kader.js"')) fout("sw.js: kader.js niet in de schil (offline)"); }
 if (/<script(?![^>]*\bsrc=)[^>]*>/i.test(html)) fout("index.html: inline <script>");
+// Bekijk-tabblad (v166): eigen CSP zonder netwerk, geen inline scripts, niet in een frame van een andere site, frame in een sandbox zonder referrer
+{ const bh = fs.readFileSync(ROOT + "/bekijk.html", "utf8"), bcsp = bh.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1] || "";
+  const bjs = fs.readFileSync(ROOT + "/js/bekijk.js", "utf8");
+  if (!/script-src 'self';/.test(bcsp) || !/connect-src 'self';/.test(bcsp) || !/object-src 'none'/.test(bcsp) || !/frame-src https:;/.test(bcsp)) fout("bekijk.html: CSP te ruim of onvolledig: " + bcsp);
+  if (/<script(?![^>]*\bsrc=)[^>]*>/i.test(bh)) fout("bekijk.html: inline <script>");
+  if (bjs.match(/^import [^;]*;/m)?.[0] !== 'import "./kader.js";') fout("bekijk.js: kader.js (framecontrole) is niet de eerste import");
+  if (!/sandbox="[^"]*allow-scripts/.test(bh) || /allow-top-navigation/.test(bh) || !/referrerpolicy="no-referrer"/.test(bh)) fout("bekijk.html: frame zonder sandbox/no-referrer of met top-navigatie");
+  if (/innerHTML|insertAdjacentHTML|outerHTML/.test(bjs)) fout("bekijk.js: gebruikt innerHTML (tekst van buiten hoort er als tekst in)");
+  if (/initializeApp|firestore|cloud\.js|bewaar\(/.test(bjs)) fout("bekijk.js: eigen cloudverbinding of opslag (moet via het open Tijdkompas-tabblad)"); }
 for (const f of fs.readdirSync(ROOT + "/js").filter(f => f.endsWith(".js"))) {
   const s = fs.readFileSync(ROOT + "/js/" + f, "utf8");
   const m = s.match(/<[a-z][^<>`]*\son[a-z]+=["'\\$]/i);
