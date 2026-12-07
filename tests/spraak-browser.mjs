@@ -45,9 +45,12 @@ async function zetData(page) {
     const t = (id, titel, ai) => ({ id, type: "taak", titel, overzicht: lijst, status: "open", notitie: "", urgent: false, belangrijk: true, deadline: "", streef: "", schatting: 30, werkelijk: 0, links: [], gedeeldMet: [], gemaakt: iso(600),
       ai: { aan: true, agent: "a-claude", status: "bezig", deeltaken: [], chat: [], log: [], opmerking: "", ...ai } });
     d.taken.push(
-      t("v1", "Logo kiezen", { chat: [{ id: "c1", t: iso(30), van: "ai", naam: "Claude", vraag: true, tekst: "Welke kleur wil je voor het logo?" }] }),
+      t("v1", "Logo kiezen", { log: [{ id: "l0", t: iso(50), door: "Claude", tekst: "Status: Bezig — Drie logo-ontwerpen gemaakt." }],
+        chat: [{ id: "c0", t: iso(45), van: "ai", naam: "Claude", tekst: "Ik heb drie ontwerpen gemaakt, ze staan bij de bestanden." }, { id: "c0b", t: iso(40), van: "ik", tekst: "Mooi" },
+               { id: "c1", t: iso(30), van: "ai", naam: "Claude", vraag: true, tekst: "Welke kleur wil je voor het logo?" }] }),
       t("v2", "Contactpagina", { chat: [{ id: "c2", t: iso(20), van: "ai", naam: "Claude", vraag: true, tekst: "Mag het telefoonnummer erop?" }] }),
-      t("k1", "Kop vernieuwen", { status: "beoordelen", log: [{ id: "l1", t: iso(10), door: "Claude", tekst: "Status: Ter beoordeling — Nieuwe kop gebouwd." }] }));
+      t("k1", "Kop vernieuwen", { status: "beoordelen", log: [{ id: "l1", t: iso(10), door: "Claude", tekst: "Status: Ter beoordeling — Nieuwe kop gebouwd." }] }),
+      t("k2", "Zonder toelichting", { status: "beoordelen", log: [{ id: "l2", t: iso(8), door: "Claude", tekst: "Status: Ter beoordeling" }] }));
     m.bewaar();
   });
 }
@@ -63,7 +66,7 @@ for (const breed of [1280, 390]) {
   if (!(await vragen.locator('[data-voorlees="alle"]').count())) fout("knop 'Lees alle vragen voor' ontbreekt");
   if ((await vragen.locator(".airij [data-voorlees]").count()) !== 2) fout("niet bij elke vraag een 🔊");
   if ((await vragen.locator(".airij [data-inspreek]").count()) !== 2) fout("niet bij elk antwoordvak een 🎤");
-  if (!(await app.locator('.aiklaar [data-voorlees^="k:"]').count())) fout("🔊 bij de beoordelingskaart ontbreekt");
+  if ((await app.locator('.aiklaar [data-voorlees^="k:"]').count()) !== (await app.locator(".aiklaar").count())) fout("niet bij elke beoordelingskaart een 🔊 (ook zonder toelichting)");
   await app.screenshot({ path: `${SHOTS}/tk-spraak-ai-${breed}.png` });
   // 🎤 knop binnen het tekstvak, niet buiten beeld, raakt de verstuurknop niet
   const mic = vragen.locator(".airij").first().locator("[data-inspreek]"), vak = vragen.locator(".airij").first().locator("textarea");
@@ -98,6 +101,17 @@ for (const breed of [1280, 390]) {
   for (const [sel, naam] of [['.spraakvak:has(textarea[name="notitie"])', "notitie"], [".spraakvak:has(textarea[name=omschrijving])", "opdracht"], [".aiactie .spraakvak", "antwoord in het taakvenster"], [".aigesprek .spraakvak", "berichtvak naar de agent"]])
     if (!(await dlg.locator(`${sel} [data-inspreek]`).count())) fout(`🎤 bij ${naam} ontbreekt`);
   if (!(await dlg.locator('.aiactie [data-voorlees^="tv:"]').count())) fout("🔊 bij de vraag in het taakvenster ontbreekt");
+  if ((await dlg.locator(".aigesprek .aibericht.vanai [data-voorlees]").count()) !== 2) fout("niet bij elk agentbericht in het gesprek een 🔊");
+  if (await dlg.locator(".aigesprek .aibericht.vanmij [data-voorlees]").count()) fout("🔊 bij je eigen bericht (hoeft niet)");
+  if (!(await dlg.locator(".aistatus [data-voorlees]").count())) fout("🔊 bij de status/laatste melding ontbreekt");
+  if (!(await dlg.locator(".ailogregel [data-voorlees]").count())) fout("🔊 bij de logboekregel van de agent ontbreekt");
+  await dlg.locator(".aigesprek .aibericht.vanai [data-voorlees]").first().click();
+  { const g = (await app.evaluate(() => window.__spraak.gezegd)).map(x => x.tekst).join(" ");
+    if (!/drie ontwerpen gemaakt/.test(g) || /Welke kleur/.test(g)) fout(`🔊 bij een gespreksbericht leest: "${g}"`); }
+  await dlg.locator(".aistatus [data-voorlees]").click();
+  { const g = (await app.evaluate(() => window.__spraak.gezegd)).map(x => x.tekst).join(" ");
+    if (!/Status: .*Laatste melding van Claude: .*Drie logo-ontwerpen/.test(g)) fout(`🔊 bij de status leest: "${g}"`); }
+  await dlg.locator(".aistatus [data-voorlees]").click();
   const not = dlg.locator('textarea[name="notitie"]');
   await not.scrollIntoViewIfNeeded(); await dlg.locator('.spraakvak:has(textarea[name="notitie"]) [data-inspreek]').click();
   await app.evaluate(() => window.__spraak.rec.at(-1).zeg("bellen met de gemeente", true));
@@ -128,8 +142,11 @@ for (const breed of [1280, 390]) {
 // echte headless Chromium: wat kent hij zelf?
 {
   const ctx = await context(1280, false), app = await ctx.newPage();
-  await app.goto(URL0 + "#ai"); await app.waitForTimeout(500);
-  console.log("  (echte Chromium: SpeechRecognition = " + await app.evaluate(() => !!(window.SpeechRecognition || window.webkitSpeechRecognition)) + ", speechSynthesis = " + await app.evaluate(() => !!window.speechSynthesis) + ")");
+  await app.goto(URL0 + "#ai"); await app.waitForTimeout(500); await zetData(app); await app.reload(); await app.waitForTimeout(1000);
+  // echte speechSynthesis (stemmen nog niet of niet geladen): de 🔊-knoppen moeten er toch staan
+  const st = await app.evaluate(() => speechSynthesis.getVoices().length);
+  if (!(await app.locator(".aiklaar [data-voorlees]").count()) || !(await app.locator('.aivragen [data-voorlees="alle"]').count())) fout(`echte Chromium (${st} stemmen geladen): 🔊 ontbreekt`);
+  console.log("  (echte Chromium: stemmen geladen = " + st + ", SpeechRecognition = " + await app.evaluate(() => !!(window.SpeechRecognition || window.webkitSpeechRecognition)) + ", speechSynthesis = " + await app.evaluate(() => !!window.speechSynthesis) + ")");
   await ctx.close();
 }
 await browser.close();

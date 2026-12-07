@@ -25,11 +25,12 @@ export function spraakKnopBij(vak) {
   b.title = "Inspreken (Nederlands) — nogmaals tikken = stoppen. " + PRIVACY; b.setAttribute("aria-label", "Inspreken");
   vak.replaceWith(w); w.append(vak, b);
 }
-/** 🔊-knop; sleutel "alle" = alle vragen in het blok 'Vragen van je agenten' */
-export function voorleesKnop(sleutel = "", tekst = "") {
+/** 🔊-knop; sleutel "alle" = alle vragen in het blok 'Vragen van je agenten'. leestekst: wat er voorgelezen wordt
+ *  (anders: de tekst(en) van de agent in hetzelfde blok). Hangt niet af van geladen stemmen (Chrome laadt die later). */
+export function voorleesKnop(sleutel = "", tekst = "", leestekst = "") {
   if (!kanVoorlezen()) return "";
   const alle = sleutel === "alle";
-  return `<button type="button" class="${alle ? "knop klein" : "spraaklees"}" data-voorlees="${esc(sleutel)}" title="${alle ? "Lees alle vragen voor (taak en vraag)" : "Voorlezen"} — nogmaals tikken = stoppen" aria-label="${alle ? "Lees alle vragen voor" : "Voorlezen"}">🔊${tekst ? " " + esc(tekst) : ""}</button>`;
+  return `<button type="button" class="${alle ? "knop klein" : "spraaklees"}" data-voorlees="${esc(sleutel)}"${leestekst ? ` data-leestekst="${esc(String(leestekst).slice(0, 4000))}"` : ""} title="${alle ? "Lees alle vragen voor (taak en vraag)" : "Voorlezen"} — nogmaals tikken = stoppen" aria-label="${alle ? "Lees alle vragen voor" : "Voorlezen"}">🔊${tekst ? " " + esc(tekst) : ""}</button>`;
 }
 
 // ---------- inspreken ----------
@@ -202,9 +203,10 @@ export function spraakStart() {
       leesVoor(teksten, sleutel);
       return;
     }
-    const blok = lb.closest(".airij,.aiactie,.aibericht,.paneel");
+    const blok = lb.closest(".ailogregel,.aibericht,.airij,.aiactie,.paneel");
     const inLijst = !!lb.closest(".airij");
-    leesVoor(tekstVan(blok, inLijst), sleutel, () => {
+    const eigen = lb.dataset.leestekst;
+    leesVoor(eigen ? [eigen] : tekstVan(blok, inLijst), sleutel, () => {
       // daarna het antwoordvak klaarzetten (alleen met muis/toetsenbord: op een telefoon zou het toetsenbord opspringen)
       try { if (window.matchMedia?.("(pointer: fine)").matches) blok?.querySelector(".aiinvoer textarea")?.focus({ preventScroll: true }); } catch {}
     });

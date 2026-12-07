@@ -1084,7 +1084,7 @@ function aiKlaarKnoppen(x, goedTekst = "✓ Goedkeuren") {
 /** Eén kaart per taak ter beoordeling: titel, agent, wat hij schreef (volledig, met enters en links) en de knoppen */
 function aiKlaarKaart(x) {
   const naam = agentNaam(aiAgent(x)), delen = aiKlaarTekst(x), test = testlinkVan(x);
-  return `<div class="airij aiklaar" data-id="${x.id}" data-type="${x.type}"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">${aiLogo(naam, 13)} ${esc(naam)}${delen.at(-1)?.t ? " · " + esc(fmtTijd(delen.at(-1).t)) : ""}${test ? " · 🔍 staat in een testomgeving" : ""}</small> ${delen.length ? voorleesKnop("k:" + x.id) : ""}
+  return `<div class="airij aiklaar" data-id="${x.id}" data-type="${x.type}"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">${aiLogo(naam, 13)} ${esc(naam)}${delen.at(-1)?.t ? " · " + esc(fmtTijd(delen.at(-1).t)) : ""}${test ? " · 🔍 staat in een testomgeving" : ""}</small> ${voorleesKnop("k:" + x.id, "", delen.length ? "" : `${x.titel}: ${naam} is klaar, ter beoordeling.`)}
     ${delen.map(v => `<div class="aitekst">${tekstMetLinks(v.tekst)}</div>`).join("")}
     ${aiKlaarKnoppen(x)}</div></div>`;
 }
@@ -1478,7 +1478,7 @@ function aiActieBlok2(c, a) {
       <div class="aitekst">${esc(v.tekst)}</div>
       <div class="aiinvoer">${spraakVak(`<textarea data-aichattekst rows="3" placeholder="Je antwoord aan ${naam}…"></textarea>`)}<button type="button" class="knop klein prim" data-aichatstuur="${c.id}" data-aitype="${c.type}">${aiStuurKnop(c, "Antwoorden", true)}</button></div>
       <a href="#" class="hint" data-naargesprek>Hele gesprek bekijken ↓</a></div>`; }
-  return `<div class="paneel aiactie"><b>👀 ${naam} is klaar — ter beoordeling</b> ${aiKlaarTekst(c).length ? voorleesKnop("tk:" + c.id) : ""}
+  return `<div class="paneel aiactie"><b>👀 ${naam} is klaar — ter beoordeling</b> ${voorleesKnop("tk:" + c.id, "", aiKlaarTekst(c).length ? "" : `${agentNaam(aiAgent(c))} is klaar, ter beoordeling.`)}
     ${aiKlaarTekst(c).map(v => `<div class="aitekst">${tekstMetLinks(v.tekst)}</div>`).join("")}
     ${aiKlaarKnoppen(c, "✓ Goedkeuren en afvinken")}</div>`;
 }
@@ -1486,8 +1486,8 @@ function aiGesprek(c) {
   const chat = c.ai?.chat || [], naam = agentNaam(aiAgent(c)), terug = aiTerugBijBericht(c);
   const tijd = (t) => t ? new Date(t).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
   return `<div class="aigesprek${terug ? " terug" : ""}"><div class="veld" style="font-size:13px;color:var(--meta)">💬 Gesprek met ${esc(naam)} <small class="hint">— vragen en antwoorden over de opdracht hierboven; er is geen haast</small></div>
-    <div class="aichat" data-aichatlijst>${chat.map(m => `<div class="aibericht ${m.van === "ai" ? "vanai" : "vanmij"}${m.vraag ? " vraag" : ""}">
-        <div class="aiwie">${m.van === "ai" ? "🤖 " + esc(m.naam || naam) + (m.vraag ? " · ❓ vraag" : "") : m.uid && !isIk(m.uid) ? "👤 " + esc(overzicht(c.overzicht)?.ledenInfo?.[m.uid]?.naam || "Medelid") + " <small class=\"hint\">(geen opdracht voor de agent)</small>" : "Jij"} <small>${esc(tijd(m.t))}</small></div><div class="aitekst">${esc(m.tekst)}</div></div>`).join("")
+    <div class="aichat" data-aichatlijst>${chat.map((m, i) => `<div class="aibericht ${m.van === "ai" ? "vanai" : "vanmij"}${m.vraag ? " vraag" : ""}">
+        <div class="aiwie">${m.van === "ai" ? "🤖 " + esc(m.naam || naam) + (m.vraag ? " · ❓ vraag" : "") + " " + voorleesKnop(`g:${c.id}:${i}`) : m.uid && !isIk(m.uid) ? "👤 " + esc(overzicht(c.overzicht)?.ledenInfo?.[m.uid]?.naam || "Medelid") + " <small class=\"hint\">(geen opdracht voor de agent)</small>" : "Jij"} <small>${esc(tijd(m.t))}</small></div><div class="aitekst">${esc(m.tekst)}</div></div>`).join("")
       || `<div class="hint">Nog geen berichten. Heeft ${esc(naam)} een vraag, dan verschijnt die hier; jij kunt ook zelf iets toelichten.</div>`}</div>
     ${terug ? `<div class="hint aiterughint">👀 ${esc(naam)} meldde dit klaar. Klopt er iets niet of moet er meer gebeuren? Schrijf het hier: versturen stuurt de taak terug naar ${esc(naam)}, met jouw bericht erbij. Is het goed, gebruik dan ✓ Goedkeuren bovenaan.</div>` : ""}
     <div class="aiinvoer">${spraakVak(`<textarea data-aichattekst rows="${terug ? 4 : 2}" placeholder="${terug ? "Wat moet " + esc(naam) + " nog doen of anders doen?" : aiVraagOpen(c) ? "Je antwoord aan " + esc(naam) + "…" : "Bericht of extra toelichting voor " + esc(naam) + "…"}"></textarea>`)}
@@ -1510,13 +1510,19 @@ function aiStuur(x, tekst) {
 }
 function aiVoortgang(c) {
   if (c.status === "klaar") return `<div class="aistatus">Status: <b>✓ ${c.ai?.log?.some(l => l.door === "jij" && /^Goedgekeurd/.test(l.tekst || "")) ? "goedgekeurd en afgerond" : "afgerond"}</b>${c.klaarOp ? ` <small class="hint">${esc(fmtDatum(dagStr(new Date(c.klaarOp))) + " " + fmtTijd(c.klaarOp))}</small>` : ""}</div>${aiVoortgangRest(c)}`;
-  return `<div class="aistatus">Status: <b>${aiStatus(c) === "bezig" ? esc(agentNaam(aiAgent(c))) + " is bezig" : AISTATUS[aiStatus(c)]}</b>${c.ai?.opmerking ? ` · jouw opmerking: <i>${esc(c.ai.opmerking)}</i>` : ""}</div>${aiVoortgangRest(c)}`;
+  return `<div class="aistatus">Status: <b>${aiStatus(c) === "bezig" ? esc(agentNaam(aiAgent(c))) + " is bezig" : AISTATUS[aiStatus(c)]}</b>${c.ai?.opmerking ? ` · jouw opmerking: <i>${esc(c.ai.opmerking)}</i>` : ""} ${aiStatusVoorlees(c)}</div>${aiVoortgangRest(c)}`;
+}
+/** 🔊 bij de status: status + de laatste melding van de agent (logboek), zodat je die ook kunt laten voorlezen */
+function aiStatusVoorlees(c) {
+  const l = [...(c.ai?.log || [])].reverse().find(x => x.door && x.door !== "jij"), st = aiStatus(c);
+  const status = st === "bezig" ? agentNaam(aiAgent(c)) + " is bezig" : String(AISTATUS[st] || "").replace(/<[^>]*>/g, "");
+  return voorleesKnop("s:" + c.id, "", `Status: ${status}.` + (l ? ` Laatste melding van ${l.door}: ${String(l.tekst || "")}` : ""));
 }
 /** Deeltaken en logboek van de agent (ook bij een afgeronde taak: alles blijft na te lezen) */
 function aiVoortgangRest(c) {
   const dl = c.ai?.deeltaken || [], log = (c.ai?.log || []).slice().reverse();   // het hele logboek (max. 30), nieuwste eerst
   return `${dl.length ? `<div class="hint" style="margin-top:6px">Deeltaken van de AI <small>(hoef jij niet af te vinken)</small></div><ul class="aideel">${dl.map(y => `<li class="${y.klaar ? "klaar" : ""}">${y.klaar ? "✓" : "○"} ${esc(y.titel)}</li>`).join("")}</ul>` : ""}
-    ${log.length ? `<details class="ailog"><summary>Logboek (${(c.ai?.log || []).length})</summary>${log.map(l => `<div><small class="hint">${esc(l.t ? new Date(l.t).toLocaleString("nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "")} · ${esc(l.door || "")}</small><div class="aitekst">${esc(l.tekst)}</div></div>`).join("")}</details>` : ""}`;
+    ${log.length ? `<details class="ailog"><summary>Logboek (${(c.ai?.log || []).length})</summary>${log.map((l, i) => `<div class="ailogregel"><small class="hint">${esc(l.t ? new Date(l.t).toLocaleString("nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "")} · ${esc(l.door || "")}</small>${l.door && l.door !== "jij" ? " " + voorleesKnop(`l:${c.id}:${i}`) : ""}<div class="aitekst">${esc(l.tekst)}</div></div>`).join("")}</details>` : ""}`;
 }
 
 function koersVandaag() {

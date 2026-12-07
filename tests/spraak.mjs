@@ -146,6 +146,15 @@ klik(main.querySelector("[data-inspreek]"));
 ok(geannuleerd > v2 && !S.leestVoor(), "inspreken starten stopt het voorlezen niet");
 klik(main.querySelector("[data-inspreek]"));
 await new Promise(r => echteTimeout(r, 10));
+// eigen leestekst (status/laatste melding, kaart zonder toelichting)
+main.innerHTML = `<div class="aistatus">Status ${S.voorleesKnop("s:x", "", 'Status: bezig. Laatste melding: "klaar" <b>')}</div>`;
+klik(main.querySelector('[data-voorlees="s:x"]'));
+ok(gesproken.map(u => u.text).join(" ") === 'Status: bezig. Laatste melding: "klaar" <b>', `leestekst niet letterlijk voorgelezen: "${gesproken.map(u => u.text).join(" ")}"`);
+ok(!main.querySelector("b"), "leestekst komt als HTML in de pagina");
+S.stopVoorlezen();
+// de knop hangt niet af van al geladen stemmen (Chrome laadt ze later)
+window.speechSynthesis.stemmen = [];
+ok(S.voorleesKnop("v:z").includes("data-voorlees"), "zonder geladen stemmen geen 🔊");
 // lange tekst in stukken (Chrome breekt lange stukken af)
 S.leesVoor(["Zin. ".repeat(120)], "lang");
 ok(gesproken.length > 1 && gesproken.every(u => u.text.length <= 220), "lange tekst niet in stukken");
