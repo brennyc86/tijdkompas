@@ -491,6 +491,11 @@ if (T("toud").ai.status !== "beoordelen" || aandacht("toud").length) fout(`oude 
   if (testlinkVan({ ai: { log: [{ t: iso(5), door: "jij", tekst: "Testlink: https://jij.nl/" }], chat: [{ t: iso(9), van: "ik", tekst: "Testlink: https://ik.nl/" }] } })) fout("testlink van de eigenaar telt mee");
   if (testlinkVan({ ai: { log: [{ t: iso(9), door: "C", tekst: "testlink: https://oud.nl/" }], chat: [{ t: iso(2), van: "ai", tekst: "Testlink: https://nieuw.nl/" }] } }) !== "https://nieuw.nl/") fout("niet de nieuwste testlink");
   if (insluitbaar("https://github.com/a/b/pull/1") || !insluitbaar("https://brennyc86.github.io/x/")) fout("insluitbaar() klopt niet");
+  // v173: sites met inlog en adressen die op een app/inlog lijken: niet in een frame (daar zie je een inlog- of foutpagina)
+  for (const u of ["https://autiuit.nl/?aut=bon&a=1909", "https://www.autiuit.nl/bon/", "https://brendan.koster.cc/test/", "https://site.nl/wp-admin/post.php", "https://site.nl/mijn/bon", "https://site.nl/login", "https://site.nl/x?id=3"])
+    if (insluitbaar(u)) fout("insluitbaar() zou dit in een frame zetten: " + u);
+  for (const u of ["https://brennyc86.github.io/tijdkompas-test/", "https://voorbeeld.pages.dev/kop/", "https://site.nl/pagina/?utm_source=x", "https://site.nl/apple-taart/"])
+    if (!insluitbaar(u)) fout("insluitbaar() weigert onnodig: " + u);
 
   scherm("#ai");
   const kaart = (id) => main.querySelector(`.aiklaar[data-id="${id}"]`);

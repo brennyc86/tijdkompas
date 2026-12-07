@@ -15,7 +15,7 @@ import { kiesEmoji, voorstellen } from "./emoji.js";
 import { boodschappenWeergave, initBoodschappen, focusInvoer, winkelVelden, winkelOpen, boodschappenVandaag } from "./boodschappen.js";
 import { veiligeUrl, veiligeFoto, veiligGebruik, GRENS, veiligeBestanden } from "./veilig.js";
 import { initAdresZoeker } from "./adres.js";
-import { testlinkVan } from "./testlink.js";
+import { testlinkVan, insluitbaar } from "./testlink.js";
 import { spraakVak, voorleesKnop, spraakStart, spraakMelding, voorleesInstelling, vulStemKeuzes, voorleesBron } from "./spraak.js";
 import { bestandenKunnen, bestandUpload, bestandLink, bestandWeg, bestandAccept, grootteTekst, bestandIcoon } from "./bestanden.js";
 import { VERVOER, vervoer, bron as routeBron, routeStand, mapsSleutel, routesAan, opRoute, wisRoutes, isFysiek, routeUitleg, reistijdenLijst, reistijdWeg, reistijdZelf, isKamer, reistijd as routeReistijd } from "./route.js";
@@ -1103,7 +1103,12 @@ function aiKlaarTekst(x) {
 /** v172: de knop naar de testomgeving — overal precies dezelfde (ter beoordeling, vragen, berichten; AI-scherm, Vandaag, taakvenster),
  *  altijd als eerste knop. Alleen als de agent een testlink meldde. */
 function aiBekijkKnop(x) {
-  return testlinkVan(x) ? `<a class="knop klein aibekijk" href="bekijk.html?taak=${encodeURIComponent(x.id)}" target="_blank" rel="noopener" title="Opent in een nieuw tabblad: de testomgeving met bovenin de knoppen ${aiTerBeoordeling(x) ? "goedkeuren en terugsturen" : "om te reageren"}">🔍 Bekijken en testen</a>` : "";
+  const url = testlinkVan(x);
+  if (!url) return "";
+  // v173: kan de site niet in een frame (weigert insluiten of heeft een inlog nodig), dan opent de knop de testomgeving zelf in een
+  // nieuw tabblad — daar ben je ingelogd en zie je echt wat er gebeurd is. De knoppen blijven dan hier in Tijdkompas.
+  if (!insluitbaar(url)) return `<a class="knop klein aibekijk" data-extern href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="Opent de testomgeving in een nieuw tabblad (daar ben je ingelogd). ${aiTerBeoordeling(x) ? "Goedkeuren of terugsturen" : "Reageren"} doe je daarna hier in Tijdkompas.">🔍 Bekijken en testen</a>`;
+  return `<a class="knop klein aibekijk" href="bekijk.html?taak=${encodeURIComponent(x.id)}" target="_blank" rel="noopener" title="Opent in een nieuw tabblad: de testomgeving met bovenin de knoppen ${aiTerBeoordeling(x) ? "goedkeuren en terugsturen" : "om te reageren"}">🔍 Bekijken en testen</a>`;
 }
 /** Reageervak (vraag/bericht) met de knoppen; met testlink staat 🔍 vooraan in de knoppenrij en krijgt het tekstvak de hele breedte */
 function aiInvoer(x, vak, knoppen) {

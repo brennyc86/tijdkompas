@@ -30,6 +30,10 @@ async function context(breed) {
   });
   // nagebootste testomgeving (https, mag in een frame)
   await ctx.route("https://test.voorbeeld.nl/**", r => r.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>Test</title><h1 id=t>Testomgeving werkt</h1>" }));
+  // v173: een site die insluiten weigert (X-Frame-Options: DENY), een site met inlog (zoals AutiUit), en een die niet antwoordt
+  await ctx.route("https://dicht.voorbeeld.nl/**", r => r.fulfill({ status: 200, contentType: "text/html", headers: { "X-Frame-Options": "DENY" }, body: "<!doctype html><h1 id=t>Dichte site</h1>" }));
+  await ctx.route("https://autiuit.nl/**", r => r.fulfill({ status: 200, contentType: "text/html", headers: { "X-Frame-Options": "DENY" }, body: "<!doctype html><h1 id=t>AutiUit bon 1909 (ingelogd)</h1>" }));
+  await ctx.route("https://traag.voorbeeld.nl/**", () => {});   // antwoordt nooit
   return ctx;
 }
 async function zetData(page) {
@@ -51,6 +55,9 @@ async function zetData(page) {
       // v172: een vraag en een nieuw bericht mét testlink: daar hoort dezelfde 🔍-knop bij
       t("b5", "Kleur van de knoppen", { status: "bezig", log: [{ id: "l5", t: iso(9), door: "Claude", tekst: "Status: Bezig — Testlink: https://test.voorbeeld.nl/kleur/" }],
         chat: [{ id: "c5", t: iso(8), van: "ai", naam: "Claude", vraag: true, tekst: "Welke van de twee kleuren vind je mooier?" }] }),
+      t("b7", "Rekening op AutiUit", { status: "beoordelen", log: [{ id: "l7", t: iso(4), door: "Claude", tekst: "Status: Ter beoordeling — Testlink: https://autiuit.nl/?aut=bon&a=1909" }] }),
+      t("b8", "Dichte site", { status: "beoordelen", log: [{ id: "l8", t: iso(3), door: "Claude", tekst: "Status: Ter beoordeling — Testlink: https://dicht.voorbeeld.nl/pagina/" }] }),
+      t("b9", "Trage site", { status: "beoordelen", log: [{ id: "l9", t: iso(2), door: "Claude", tekst: "Status: Ter beoordeling — Testlink: https://traag.voorbeeld.nl/pagina/" }] }),
       t("b6", "Nieuwe footer", { status: "bezig", chat: [{ id: "c6", t: iso(7), van: "ai", naam: "Claude", tekst: "De footer staat erop, kijk maar. Testlink: https://test.voorbeeld.nl/footer/" }] }));
     m.bewaar();
   });
@@ -113,13 +120,38 @@ for (const breed of [1280, 390]) {
   if (!/Teruggestuurd/.test(await bek2.locator("#melding").innerText())) fout("bekijk: geen melding na terugsturen");
   if (await kaart(app, "b4").count()) fout("bekijk: kaart b4 nog op het AI-scherm na terugsturen");
   await bek2.close();
-  // 3. site die zich niet laat insluiten
-  const [bek3] = await Promise.all([ctx.waitForEvent("page"), kaart(app, "b3").locator("a[href^='bekijk']").click()]);
-  await bek3.waitForLoadState(); await bek3.waitForTimeout(1200);
-  if (!/laat zich niet insluiten/.test(await bek3.locator("#melding").innerText()) || await bek3.locator("#kader").isVisible()) fout("bekijk: github.com niet als 'niet insluitbaar' getoond");
-  if (!(await bek3.locator("#melding a[href^='https://github.com/']").count()) || !(await bek3.locator("#apart").isVisible())) fout("bekijk: geen link om apart te openen");
+  // 3. v173: site die zich niet laat insluiten of een inlog nodig heeft: 🔍 opent de site zelf in een nieuw tabblad (daar ben je
+  //    ingelogd); de knoppen blijven in Tijdkompas. Zelfde knop (tekst en stijl).
+  for (const [id, begin] of [["b3", "https://github.com/"], ["b7", "https://autiuit.nl/?aut=bon&a=1909"]]) {
+    const a = kaart(app, id).locator("a.aibekijk");
+    const h = await a.evaluate(x => ({ href: x.getAttribute("href"), doel: x.target, tekst: x.textContent, extern: x.hasAttribute("data-extern") })).catch(() => null);
+    if (!h || !h.href.startsWith(begin) || h.doel !== "_blank" || !h.extern || h.tekst !== "🔍 Bekijken en testen") fout(`${id}: 🔍 opent de site niet direct: ${JSON.stringify(h)}`);
+    if (!(await kaart(app, id).locator("[data-aigoedlive], [data-aigoed]").count()) || !(await kaart(app, id).locator("[data-aiterug]").count())) fout(`${id}: knoppen niet meer in Tijdkompas`);
+  }
+  { const [site] = await Promise.all([ctx.waitForEvent("page"), kaart(app, "b7").locator("a.aibekijk").click()]);
+    await site.waitForLoadState(); await site.waitForTimeout(300);
+    if (!/AutiUit bon 1909/.test(await site.locator("#t").innerText().catch(() => ""))) fout("b7: de echte site opent niet in een nieuw tabblad: " + site.url());
+    await site.close(); }
+  // een oud bekijk-tabblad (link van vóór v173) bij zo'n site: geen frame, wel een grote knop om hem apart te openen + de knoppen bovenin
+  const bek3 = await ctx.newPage(); await bek3.goto(URL0 + "bekijk.html?taak=b7"); await bek3.waitForTimeout(1200);
+  if (await bek3.locator("#kader").isVisible() || !(await bek3.locator("#apartGroot[href^='https://autiuit.nl/']").isVisible())) fout("bekijk (AutiUit): geen grote knop om apart te openen, of toch een frame");
+  if (!(await bek3.locator("#goed").isVisible()) || !(await bek3.locator("#terug").isVisible())) fout("bekijk (AutiUit): bedieningsknoppen weg");
   await bek3.screenshot({ path: `${SHOTS}/tk-bekijk-niet-insluitbaar-${breed}.png` });
   await bek3.close();
+  // site die insluiten weigert (X-Frame-Options: DENY) terwijl hij er gewoon uitziet: niet te detecteren → altijd een duidelijke uitweg
+  { const [bek8] = await Promise.all([ctx.waitForEvent("page"), kaart(app, "b8").locator("a[href^='bekijk']").click()]);
+    await bek8.waitForLoadState(); await bek8.waitForTimeout(1500);
+    const fr8 = bek8.frames().find(f => f.url().startsWith("https://dicht.voorbeeld.nl/"));
+    if (fr8 && /Dichte site/.test(await fr8.locator("#t").innerText().catch(() => ""))) fout("bekijk: X-Frame-Options DENY werd toch getoond (test klopt niet)");
+    if (!/foutmelding, een lege pagina of een inlogscherm/.test(await bek8.locator("#melding").innerText()) || !(await bek8.locator("#melding a[href^='https://dicht.voorbeeld.nl/']").count()))
+      fout("bekijk (DENY): geen duidelijke knop om apart te openen");
+    await bek8.screenshot({ path: `${SHOTS}/tk-bekijk-dicht-${breed}.png` });
+    await bek8.close(); }
+  // site die niet antwoordt: na 10 s de grote knop
+  if (breed > 500) { const [bek9] = await Promise.all([ctx.waitForEvent("page"), kaart(app, "b9").locator("a[href^='bekijk']").click()]);
+    await bek9.waitForLoadState(); await bek9.waitForTimeout(11500);
+    if (!/laadt hier niet/.test(await bek9.locator("#melding").innerText()) || !(await bek9.locator("#apartGroot").isVisible())) fout("bekijk (traag): na 10 s geen melding met knop: " + await bek9.locator("#melding").innerText());
+    await bek9.close(); }
   // 6. v172: vraag en nieuw bericht met testlink: dezelfde 🔍-knop (zelfde tekst en stijl) als bij ter beoordeling, vooraan bij Reageren/Gelezen
   {
     const ref = await kaart(app, "b3").locator("a.aibekijk").evaluate(a => ({ tekst: a.textContent, klas: a.className }));

@@ -82,10 +82,26 @@ function toon() {
   if (!url) { meld("Bij deze taak staat (nog) geen testlink. Vraag de agent om in zijn melding 'Testlink: https://…' te zetten.", "fout"); return; }
   const a = $("#apart"); a.href = url; a.hidden = false;
   const f = $("#kader");
-  if (!f.src) {
-    if (insluitbaar(url)) { f.src = url; f.hidden = false; }
-    else { const m = meld("Deze site laat zich niet insluiten — open hem hier: "); m.append(link("↗ " + new URL(url).hostname, url)); }
+  if (!f.src && !apartGetoond) {
+    if (insluitbaar(url)) {
+      // Of het in het frame lukt, kan deze pagina niet zien (een andere site is niet uit te lezen). Daarom altijd een duidelijke
+      // uitweg, en na 10 s zonder 'load' een melding.
+      f.src = url; f.hidden = false;
+      const hint = () => { const m = meld("Zie je hieronder een foutmelding, een lege pagina of een inlogscherm? Open de testomgeving dan apart: "); m.append(link("↗ Testomgeving openen in een nieuw tabblad", url)); };
+      let geladen = false;
+      f.addEventListener("load", () => { geladen = true; if (!klaar && !apartGetoond) hint(); }, { once: true });
+      setTimeout(() => { if (!geladen && !klaar) toonApart(url, "De testomgeving laadt hier niet (na 10 seconden nog niets)."); }, 10000);
+    } else toonApart(url, "Deze testomgeving laat zich niet in dit tabblad tonen (de site weigert dat of heeft een inlog nodig).");
   }
+}
+/** Testomgeving kan niet in het frame: grote knop om hem apart te openen; dit tabblad blijft de bediening (knoppen bovenin) */
+let apartGetoond = false;
+function toonApart(url, waarom) {
+  apartGetoond = true;
+  $("#sub").textContent = $("#sub").textContent.replace(" — bekijk en test het hieronder", " — open de testomgeving hieronder in een nieuw tabblad").replace(" — bekijk het hieronder en reageer", " — open de testomgeving hieronder in een nieuw tabblad en reageer");
+  const f = $("#kader"); f.hidden = true; f.removeAttribute("src");
+  const m = meld(waarom + " Open hem in een nieuw tabblad — daar ben je ingelogd en zie je echt wat er gebeurd is. Kom daarna hier (of in Tijdkompas) terug voor de knoppen bovenin. ", "fout");
+  const a = link("↗ Testomgeving openen in een nieuw tabblad", url); a.classList.add("prim"); a.id = "apartGroot"; m.append(a);
 }
 async function start() {
   if (!/^[A-Za-z0-9_-]{1,100}$/.test(id)) { $("#sub").textContent = ""; meld("Deze link klopt niet (geen taak).", "fout"); return; }
