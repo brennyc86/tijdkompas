@@ -253,17 +253,19 @@ async function aangemeld(u) {
   // Hoort deze inlog bij het Tijdkompas van een ander (hoofd)account? Alleen als dat hoofd hem ook echt heeft toegevoegd.
   const hoofd = eigen.exists() ? eigen.data().hoofd : null;
   if (hoofd && hoofd !== u.uid) {
+    // Gelinkt zijn is wederzijds (firestore.rules, familie()): het hoofd-document is pas te lezen als het hoofd ook in míjn
+    // aliassen staat. Dus eerst het hoofd bij mij zetten, dán lezen. Veilig: het hoofd moet mij nog steeds zelf in zijn aliassen hebben.
+    if (!(eigen.data().aliassen || []).includes(hoofd)) await F.setDoc(ref, { aliassen: F.arrayUnion(hoofd) }, { merge: true }).catch(() => {});
     try {
       const h = await F.getDoc(F.doc(db, "gebruikers", hoofd));
       if (h.exists() && (h.data().aliassen || []).includes(u.uid)) {
         cloud.hoofdUid = hoofd; sessie.familie = [hoofd, ...h.data().aliassen]; cloud.familie = [...sessie.familie];
-        // het hoofd mag ook mijn agenda en planning zien
-        if (!(eigen.data().aliassen || []).includes(hoofd)) await F.setDoc(ref, { aliassen: F.arrayUnion(hoofd) }, { merge: true }).catch(() => {});
       } else if (h.exists()) await F.setDoc(ref, { hoofd: F.deleteField(), aliassen: [] }, { merge: true }).catch(() => {});   // niet meer gelinkt
     } catch (e) {
-      // mag het hoofd-Tijdkompas niet lezen: meestal staan de nieuwste beveiligingsregels nog niet in Firebase
-      cloud.melding = "Dit account is toegevoegd aan een ander Tijdkompas, maar Firebase laat dat nog niet toe. " +
-        "Waarschijnlijk staan de nieuwste beveiligingsregels er nog niet in (SETUP.md → Beveiligingsregels bijwerken).";
+      // mag het hoofd-Tijdkompas niet lezen: het hoofd heeft dit account losgekoppeld, of de beveiligingsregels zijn verouderd.
+      // Niets automatisch weghalen: de gebruiker kan zelf loskoppelen (Instellingen → accounts).
+      cloud.melding = "Dit account wijst naar een ander Tijdkompas, maar mag dat niet (meer) lezen: het is daar losgekoppeld, of de " +
+        "beveiligingsregels in Firebase zijn verouderd. Losgekoppeld? Kies dan bij je account „Loskoppelen van het hoofdaccount”.";
       console.warn("Hoofd-Tijdkompas niet leesbaar", e);
     }
   }
@@ -551,6 +553,10 @@ export async function verwijderInlog(uid) {
   if (!isHoofd()) throw new Error("Dit kan alleen vanuit het hoofdaccount.");
   exFamilie.add(uid);
   await F.updateDoc(F.doc(db, "gebruikers", sessie.ik), { aliassen: F.arrayRemove(uid), [`aliasInfo.${uid}`]: F.deleteField() });
+  // ook aan zijn kant: mezelf uit zijn aliassen en zijn 'hoofd' leeg, zodat geen van beide nog bij de ander kan (T4).
+  // Kan mislukken met oude beveiligingsregels: dan ruimt dat account het zelf op als het weer inlogt.
+  await F.updateDoc(F.doc(db, "gebruikers", uid), { aliassen: F.arrayRemove(sessie.ik), hoofd: F.deleteField() })
+    .catch(e => console.warn("Andere kant niet bijgewerkt (oude regels?)", e));
   // mijn lijsten: hij eruit; zijn eigen lijsten: wij eruit (die neemt hij weer mee)
   const wij = familie().filter(u => u !== uid);
   for (const [soort, docs] of [["lijsten", lijstDocs], ["mappen", mapDocs]])
@@ -559,6 +565,34 @@ export async function verwijderInlog(uid) {
       else if ((x.leden || []).includes(uid)) await F.updateDoc(F.doc(db, soort, id), { leden: F.arrayRemove(uid), [`ledenInfo.${uid}`]: F.deleteField() }).catch(() => {});
     }
   opnieuw();   // alles opnieuw laden: zijn lijsten zijn niet meer van ons, de onze niet meer van hem
+}
+
+/** Kan dit account zichzelf loskoppelen van een hoofdaccount? (ook als het hoofd het al losliet en we het niet meer kunnen lezen) */
+export const losVanHoofdMogelijk = () => !!cloud.gebruiker && (!!cloud.hoofdUid || (!!gebruikerDoc?.hoofd && gebruikerDoc.hoofd !== sessie.ik));
+export const hoofdVanMij = () => cloud.hoofdUid || (gebruikerDoc?.hoofd !== sessie.ik ? gebruikerDoc?.hoofd : "") || "";
+/**
+ * Gelinkt account: zelf loskoppelen van het hoofd. Haalt het hoofd uit je eigen aliassen en 'hoofd', jezelf uit de aliassen
+ * (en aliasInfo) van het hoofd, en jezelf uit de lijsten en mappen van het hoofd(account en zijn gelinkte accounts); uit je eigen
+ * lijsten gaan zij eruit. Er wordt niets weggegooid: alle lijsten en taken blijven bestaan bij hun eigenaar.
+ */
+export async function losVanHoofd() {
+  const h = hoofdVanMij(); if (!h) throw new Error("Dit account is niet gelinkt aan een ander account.");
+  const ik = sessie.ik, wij = familie().filter(u => u !== ik);
+  // 1. eigen document (altijd toegestaan)
+  await F.updateDoc(F.doc(db, "gebruikers", ik), { aliassen: F.arrayRemove(h), hoofd: F.deleteField() });
+  // 2. mezelf bij het hoofd weghalen (nieuw pad in de regels; met oude regels mislukt het, dan doet het hoofd het zelf)
+  let daar = true;
+  await F.updateDoc(F.doc(db, "gebruikers", h), { aliassen: F.arrayRemove(ik), [`aliasInfo.${ik}`]: F.deleteField() })
+    .catch(e => { daar = false; console.warn("Hoofd niet bijgewerkt", e); });
+  // 3. lijsten en mappen: uit die van de anderen haal ik mezelf, uit de mijne haal ik hen
+  for (const [soort, docs] of [["lijsten", lijstDocs], ["mappen", mapDocs]])
+    for (const [id, x] of docs) {
+      if (x.eigenaar === ik) { const weg = (x.leden || []).filter(u => wij.includes(u));
+        if (weg.length) await F.updateDoc(F.doc(db, soort, id), { leden: F.arrayRemove(...weg), ...Object.fromEntries(weg.map(u => [`ledenInfo.${u}`, F.deleteField()])) }).catch(() => {}); }
+      else if (wij.includes(x.eigenaar) && (x.leden || []).includes(ik)) await F.updateDoc(F.doc(db, soort, id), { leden: F.arrayRemove(ik), [`ledenInfo.${ik}`]: F.deleteField() }).catch(() => {});
+    }
+  opnieuw();
+  return { hoofd: emailVan(h) || "het hoofdaccount", daar };
 }
 
 // ---------- van Firestore naar het geheugen ----------

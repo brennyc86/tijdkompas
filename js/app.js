@@ -16,7 +16,7 @@ import { veiligeUrl, veiligeFoto, veiligGebruik } from "./veilig.js";
 import { initAdresZoeker } from "./adres.js";
 import { VERVOER, vervoer, bron as routeBron, routeStand, mapsSleutel, routesAan, opRoute, wisRoutes, isFysiek, routeUitleg, reistijdenLijst, reistijdWeg, reistijdZelf, isKamer, reistijd as routeReistijd } from "./route.js";
 import { familieSchrijfAgendas, verzoekenVoorMij, verzoekGedaan, idToken } from "./cloud.js";
-import { appStaat, laadFouten, allesEchtGeladen, alleAgenten, aiSein, seinVastleggen, aiLijstMag, aiGedeeldAan, lijstAlleenFamilie, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink,
+import { appStaat, laadFouten, allesEchtGeladen, alleAgenten, aiSein, seinVastleggen, aiLijstMag, aiGedeeldAan, lijstAlleenFamilie, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, losVanHoofd, losVanHoofdMogelijk, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink,
          koppel as koppelStaat, vraagKoppelcode, gebruikKoppelcode, beantwoordKoppel, stopKoppelcode, stuurBevestiging, controleerBevestiging } from "./cloud.js";
 familieHaak.agenda = familieAgenda;
 familieHaak.instVan = (o) => (ingelogd() && gelinkteInfo(o)?.inst) || null;
@@ -2878,7 +2878,9 @@ function familieBlok() {
       <button type="button" class="knop klein" data-actie="inlogBij" data-w="microsoft">${msLogo} ＋ Microsoft-account toevoegen</button>
       <button type="button" class="knop klein" data-actie="mailKoppel">✉️ ＋ E-mailadres toevoegen</button></div>
       <div class="hint" style="margin-top:4px">Deze knoppen werken als je het andere account <i>op dit apparaat</i> kunt inloggen. Anders: gebruik een koppelcode.</div>`
-    : `<p class="hint">Accounts toevoegen of loskoppelen doe je als je inlogt met het hoofdaccount (${esc(hoofd.email)}).</p>`}
+    : `<p class="hint">Accounts toevoegen of andere accounts loskoppelen doe je als je inlogt met het hoofdaccount (${esc(hoofd.email)}).</p>`}
+    ${losVanHoofdMogelijk() ? `<div style="margin-top:8px"><button type="button" class="knop klein gevaar" data-actie="losVanHoofd">Loskoppelen van ${esc(isHoofd() ? "het hoofdaccount" : hoofd.email)}</button>
+      <div class="hint" style="margin-top:4px">Dit account wordt weer een eigen, apart Tijdkompas. Je ziet de lijsten, agenda en planning van ${esc(isHoofd() ? "het hoofdaccount" : hoofd.email)} niet meer, en het ziet de jouwe niet meer. Er wordt niets weggegooid.</div></div>` : ""}
     ${koppelBlok()}`;
 }
 // Linken met een koppelcode: B vraagt een code aan, A (het hoofd) vult e-mail + code in, B bevestigt
@@ -2968,6 +2970,10 @@ function accountActie(a, w, klaar) {
     const x = cloud.aliasInfo?.[w];
     if (confirm(`${x?.email || "Dit account"} loskoppelen?\nInloggen met dat account geeft dan weer een eigen, apart Tijdkompas. Alle lijsten blijven gewoon hier staan.`))
       verwijderInlog(w).then(() => { toast("Losgekoppeld"); render(); if (dlg.open) $("#accountKnop").click(); }).catch(e => toast(foutTekst(e)));
+  } else if (a === "losVanHoofd") {
+    if (confirm("Dit account loskoppelen van het hoofdaccount?\nDaarna is dit weer een eigen, apart Tijdkompas en kunnen jullie elkaars lijsten, agenda en planning niet meer zien. Er wordt niets weggegooid; opnieuw linken kan altijd."))
+      losVanHoofd().then(r => { toast(r.daar ? `Losgekoppeld van ${r.hoofd}` : `Losgekoppeld. Bij ${r.hoofd} kon dit account niet worden weggehaald (al losgekoppeld, of verouderde beveiligingsregels); daar kan het nog in de lijst staan tot het ook daar wordt losgekoppeld.`); render(); if (dlg.open) $("#accountKnop").click(); })
+        .catch(e => toast(foutTekst(e)));
   } else if (a === "koppelAccount") {
     koppelAccount(w).then(() => { toast("Gekoppeld — je kunt nu met beide accounts inloggen"); location.reload(); }).catch(e => toast(foutTekst(e)));
   } else if (a === "mailBevestig") {

@@ -8,7 +8,7 @@ Gebruikers merken er niets van. Zij klikken alleen in de app op „Inloggen met 
 
 | Stap | Waarvoor | Status |
 |---|---|---|
-| **A** Firebase | inloggen met Google of met een link per e-mail (2b), online opslag, delen | ⚠️ **plak de nieuwste `firestore.rules` opnieuw** (07-12-2026, v153: seintje van een agent alleen versleuteld; ná het doorgeefluik) |
+| **A** Firebase | inloggen met Google of met een link per e-mail (2b), online opslag, delen | ⚠️ **plak de nieuwste `firestore.rules` opnieuw** (07-12-2026, v153–v156: seintje alleen versleuteld, AI alleen voor je eigen Tijdkompas, loskoppelen aan beide kanten; zie de volgorde per pull request) |
 | **B** Microsoft-omgeving + app | inloggen met Microsoft (B0: eenmalig een gratis eigen omgeving) | ✅ gedaan — maak het geheim (B2) opnieuw aan als het ooit in een chat of mail heeft gestaan |
 | **C-Google** | Google Agenda, Google Taken en Google Drive koppelen | Client ID ✅ ingevuld; controleer de rest van stap C-Google |
 | **C-Microsoft** | Outlook-agenda, Microsoft To Do (Outlook-taken) en OneDrive koppelen | ✅ client-ID ingevuld, redirect-URI (SPA) staat |

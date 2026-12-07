@@ -30,6 +30,7 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
 | `tests/ai-terug.mjs` | test terugsturen/antwoorden/goedkeuren van AI-taken en de 'aandacht' (seintje) op de AI-link, het versleuteld vastleggen van het seintje, en dat alleen je eigen Tijdkompas een agent aanstuurt (gedeelde lijsten, `ai.door`, berichten van een medelid) (ook in Actions) |
 | `tests/worker-gebruik.mjs` | test van het doorgeefluik zonder uitrollen (Firestore en AI nagebootst): het veld `gebruik` in meldingen (ontsmetten, niet bij `wachtend`, telt niet voor de daglimiet) en het meten van limieten/tokens/tegoed in de automatische routes (ook in Actions) |
 | `tests/worker-sein.mjs` | test van het doorgeefluik zonder uitrollen: het seintje van een agent staat bij de AI-link alleen versleuteld (`/sein/versleutel` alleen met geldig ID-token, blob alleen voor die ene AI-link, nooit een API-sleutel of webhook-adres in antwoorden of meldingen) (ook in Actions) |
+| `tests/ontkoppel.mjs` | test gelinkte accounts (Firestore nagebootst): aanmelden leest het hoofd pas als het in je eigen aliassen staat, loskoppelen haalt beide kanten weg, niets wordt automatisch weggehaald; plus vormcontrole van de regels (`familie()` wederzijds, `mezelfEraf()`) (ook in Actions) |
 | `tests/netwerk.mjs` | test dat een netwerkstoring (offline, net wakker: "Failed to fetch") geen foutmelding geeft maar als `NetwerkFout` terugkomt (ook in Actions) |
 | `tests/mobiel-nav.mjs` | browsertest (Playwright, lokaal; niet in Actions): op telefoonformaat elk menu-item onderin aantikken met rijke data, controleren dat niets over de onderbalk ligt (ook geen weggegane melding), tikvlakken ≥ 44 px en dat de juiste pagina opent |
 
@@ -39,7 +40,7 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
 3. Veiligheidstest: `cd tests && npm install && node veiligheid.mjs > log.txt 2>&1`, en lees het log:
    de laatste regel moet `✓ veiligheidstest geslaagd` zijn en er mag geen `ONVEILIG` of `Error` in staan.
    Gebruik géén `| tail` in een `&&`-keten (dan lijkt een falende test geslaagd).
-   Draai ook `node ai-terug.mjs`, `node netwerk.mjs`, `node worker-gebruik.mjs` en `node worker-sein.mjs` (zelfde manier van lezen).
+   Draai ook `node ai-terug.mjs`, `node netwerk.mjs`, `node worker-gebruik.mjs`, `node worker-sein.mjs` en `node ontkoppel.mjs` (zelfde manier van lezen).
 4. Commit op een eigen tak (`agent/<naam>/<korte-omschrijving>`), open een pull request naar `main` en zet de taak op
    'beoordelen'. De eigenaar merget; nooit zelf naar `main`. Schrijf in de pull request wat er veranderde, wat je testte en wat
    niet, met een duidelijke Nederlandse omschrijving en je eigen naam als co-auteur in de commits. Bouwt je tak voort op een

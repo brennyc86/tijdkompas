@@ -134,7 +134,8 @@ Eenmalige setup door de eigenaar: zie [SETUP.md](SETUP.md).
   vul op het hoofdaccount het e-mailadres van dat account en de code in, en bevestig daarna op het andere account. Weigeren kan ook.
 - Daarna zie je met elk account ook de lijsten (en taken) van de ander, en hun agenda en planning gedimd op de achtergrond.
   De planner plant om alles heen; lijsten van het andere account plant dat account zelf in, in zijn eigen agenda.
-- Loskoppelen kan altijd: ieder houdt zijn eigen lijsten.
+- Loskoppelen kan altijd, vanaf het hoofdaccount én vanaf het gelinkte account („Loskoppelen van …”): ieder houdt zijn eigen lijsten.
+  Linken is wederzijds; is één kant losgekoppeld, dan kan geen van beide nog bij de gegevens van de ander.
 
 ## Boodschappen 🛒
 

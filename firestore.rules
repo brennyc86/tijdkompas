@@ -101,7 +101,25 @@ service cloud.firestore {
     }
 
     match /gebruikers/{uid} {
-      function familie() { return resource != null && request.auth.uid in resource.data.get('aliassen', []); }
+      // Wederzijds (T4): ik sta in zijn aliassen én hij in de mijne. Haalt één kant de ander weg, dan kan geen van beide nog bij de ander.
+      function familie() {
+        return resource != null && request.auth.uid in resource.data.get('aliassen', [])
+          && uid in gebr(request.auth.uid).get('aliassen', []);
+      }
+      // Jezelf uit de aliassen van een ander document halen (loskoppelen vanaf jouw kant), met je eigen regel in aliasInfo,
+      // en 'hoofd' leegmaken als dat naar jou wees. Niets anders veranderen, niemand anders weghalen of toevoegen.
+      function mezelfEraf() {
+        let voor = resource.data.get('aliassen', []);
+        let na = request.resource.data.get('aliassen', []);
+        return request.auth.uid in voor
+          && wijziging().hasOnly(['aliassen', 'hoofd', 'aliasInfo'])
+          && voor.removeAll(na).hasOnly([request.auth.uid])
+          && na.removeAll(voor).size() == 0
+          && request.resource.data.get('aliasInfo', {}).diff(resource.data.get('aliasInfo', {})).affectedKeys().hasOnly([request.auth.uid])
+          && !(request.auth.uid in request.resource.data.get('aliasInfo', {}))
+          && (request.resource.data.get('hoofd', '') == resource.data.get('hoofd', '')
+              || (resource.data.get('hoofd', '') == request.auth.uid && request.resource.data.get('hoofd', '') == ''));
+      }
       // Twee gelinkte accounts van hetzelfde hoofd (bijv. werk en hobby onder privé) mogen elkaars agenda en planning
       // ook zien — maar alleen als alle drie het eens zijn: beide staan in de aliassen van het hoofd én wijzen zelf naar dat hoofd.
       function zelfdeFamilie() {
@@ -121,6 +139,7 @@ service cloud.firestore {
       allow create, delete: if ingelogd() && request.auth.uid == uid;
       allow update: if ingelogd() && (request.auth.uid == uid
                     || (familie() && request.resource.data.get('aliassen', []) == resource.data.get('aliassen', []))
+                    || mezelfEraf()
                     || (resource.data.get('hoofd', '') == ''
                         && wijziging().hasOnly(['aliassen', 'aliasInfo', 'koppelcode'])
                         && request.resource.data.get('aliassen', []).removeAll(resource.data.get('aliassen', [])).hasOnly([request.auth.uid])
