@@ -107,11 +107,19 @@ async function meldingOpslaan(sleutel, b) {
   // gebruik: hoe vol het tegoed/de limiet is (Claude-abonnement, OpenAI/Grok-limieten, OpenRouter-tegoed); alleen informatie
   if (b.gebruik != null) { const g = schoonGebruik(b.gebruik); if (g) velden.gebruik = { stringValue: JSON.stringify(g).slice(0, 2000) }; }
   if (!INHOUD.some(k => k in velden)) return { json: { fout: "Geef minstens status, tekst, deeltaken, vraag, bericht, nieuw, wacht of gebruik mee" }, status: 400 };
+  // Niet onbeperkt: staan er al MAX_WACHTEND onverwerkte meldingen (ook die met alleen 'gebruik'), dan eerst wachten tot de
+  // eigenaar Tijdkompas opent en ze verwerkt. Zo kan niemand met de AI-link de database volschrijven.
+  const lijst = await fsGet(`ai/${sleutel}/meldingen?pageSize=${MAX_WACHTEND}`).catch(() => null);
+  if (lijst?.ok) {
+    const n = ((await lijst.json().catch(() => ({}))).documents || []).length;
+    if (n >= MAX_WACHTEND) return { json: { fout: "Te veel onverwerkte meldingen; wacht tot de eigenaar Tijdkompas opent" }, status: 429 };
+  }
   const id = "m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const r = await fetch(`${FS}/ai/${sleutel}/meldingen?documentId=${id}`, { method: "POST", headers: { "Content-Type": "application/json", "User-Agent": "Tijdkompas-ai" }, body: JSON.stringify({ fields: velden }) });
   if (!r.ok) return { json: { fout: `Melding niet opgeslagen (${r.status})` }, status: 502 };
   return { json: { ok: true, id, uitleg: "Ontvangen. Wordt verwerkt zodra de eigenaar Tijdkompas open heeft; tot die tijd staat hij bij 'wachtend'.", ...(velden.gebruik ? { gebruik: true } : {}) }, status: 200 };
 }
+const MAX_WACHTEND = 100;
 // Velden die een melding inhoud geven ('door' alleen is geen melding)
 const INHOUD = ["status", "tekst", "deeltaken", "bericht", "nieuw", "wacht", "gebruik"];
 /** Firestore-velden van een melding met alléén gebruik (geen status, tekst, vraag, wacht …): telt nergens mee als activiteit */
@@ -248,16 +256,34 @@ Antwoord UITSLUITEND met JSON in deze vorm (geen uitleg eromheen):
 Laat velden weg die je niet nodig hebt. Gebruik alleen taak-id's die in de taken staan.`;
 function autoAlle(ts, ouder = null, uit = []) { for (const t of ts || []) { uit.push({ ...t, _ouder: ouder }); autoAlle(t.taken, t, uit); } return uit; }
 const vandaagStr = () => new Date(Date.now() + 36e5).toISOString().slice(0, 10);   // ± Nederlandse dag
+/** Centrale OpenAI-sleutel alleen als de beheerder hem aanzette én de eigenaar van deze AI-link in OPENAI_UIDS staat */
+function centraleSleutel(naam, f, env) {
+  if (naam !== "openai" || String(env?.OPENAI_VOOR_IEDEREEN || "").toLowerCase() !== "ja" || !env?.OPENAI_API_KEY) return "";
+  const uids = String(env?.OPENAI_UIDS || "").split(",").map(x => x.trim()).filter(Boolean);
+  const eigenaar = waarde(f?.eigenaar) || "";
+  return eigenaar && uids.includes(eigenaar) ? env.OPENAI_API_KEY : "";
+}
+/** Modellen die met de centrale sleutel mogen (OPENAI_MODELLEN, kommagescheiden; standaard het model en de reserve van openai) */
+function openaiModellen(env) {
+  const l = String(env?.OPENAI_MODELLEN || "").split(",").map(x => x.trim()).filter(x => /^[A-Za-z0-9._:\/-]{1,80}$/.test(x));
+  return l.length ? l : [AANBIEDERS.openai.model, ...(AANBIEDERS.openai.reserve || [])];
+}
 async function autoAi(sleutel, f, params, env) {
   const naam = (params.get("ai") || "gemini").toLowerCase(), a = AANBIEDERS[naam];
   if (!a) return { status: 400, json: { fout: "Onbekende AI; kies gemini, openai, openrouter of grok" } };
   const eigen = params.get("sleutel") || "", eigenOk = /^[A-Za-z0-9_.-]{20,200}$/.test(eigen) || /^xai-[A-Za-z0-9]{20,}$/.test(eigen);
-  // eigen sleutel van de agent; alleen voor OpenAI kan de beheerder een centrale sleutel voor iedereen aanzetten
-  // (Cloudflare: secret OPENAI_API_KEY + variabele OPENAI_VOOR_IEDEREEN = ja). Standaard uit.
-  const centraal = naam === "openai" && String(env?.OPENAI_VOOR_IEDEREEN || "").toLowerCase() === "ja" ? (env?.OPENAI_API_KEY || "") : "";
-  const apisleutel = eigenOk ? eigen : centraal;
+  // eigen sleutel van de agent; alleen voor OpenAI kan de beheerder een centrale sleutel aanzetten (Cloudflare: secret
+  // OPENAI_API_KEY + variabele OPENAI_VOOR_IEDEREEN = ja), en dan alleen voor de Tijdkompas-accounts in OPENAI_UIDS
+  // (kommagescheiden Firebase-uid's; leeg = voor niemand). Standaard uit.
+  const centraal = centraleSleutel(naam, f, env);
+  const viaCentraal = !eigenOk && !!centraal, apisleutel = eigenOk ? eigen : centraal;
   const geldig = (x) => /^[A-Za-z0-9._:\/-]{1,80}$/.test(x || "");
-  const model = geldig(params.get("model")) ? params.get("model") : (naam === "openai" && geldig(env?.OPENAI_MODEL) ? env.OPENAI_MODEL : a.model);
+  // Met de centrale sleutel: '&model=' telt niet, alleen de modellen uit OPENAI_MODELLEN (standaard: model + reserve hieronder)
+  const centraalModellen = viaCentraal ? openaiModellen(env) : null;
+  const eigenModel = !viaCentraal && geldig(params.get("model"));
+  const model = viaCentraal ? (centraalModellen.includes(env?.OPENAI_MODEL) ? env.OPENAI_MODEL : centraalModellen[0])
+    : eigenModel ? params.get("model") : (naam === "openai" && geldig(env?.OPENAI_MODEL) ? env.OPENAI_MODEL : a.model);
+  const reserves = viaCentraal ? centraalModellen.filter(m => m !== model) : eigenModel ? [] : (a.reserve || []);
   let inhoud = {}; try { inhoud = JSON.parse(waarde(f.json) || "{}"); } catch {}
   const agent = String(inhoud.agent || waarde(f.naam) || "AI").slice(0, 60);
   const aandacht = Array.isArray(inhoud.aandacht) ? inhoud.aandacht : [];
@@ -287,7 +313,7 @@ async function autoAi(sleutel, f, params, env) {
   const invoer = JSON.stringify({ agent, aandacht: open, taken: relevant.length ? relevant : (inhoud.taken || []) }).slice(0, 60000);
   const meter = {};   // limieten en tokens die we onderweg zien (zie meldGebruik)
   if (naam === "openai") {
-    const r = await autoOpenAi({ sleutel, agent, apisleutel, model, reserve: params.get("model") ? [] : (a.reserve || []), invoer, ids, open, wachtend, vanMij, url: a.url, meter });
+    const r = await autoOpenAi({ sleutel, agent, apisleutel, model, reserve: reserves, invoer, ids, open, wachtend, vanMij, url: a.url, meter });
     await meldGebruik(sleutel, agent, naam, r.json?.model || model, meter); return r;
   }
   let gebruikt = model;
@@ -304,7 +330,7 @@ async function autoAi(sleutel, f, params, env) {
   let r = await vraag({ response_format: { type: "json_object" }, ...(naam === "gemini" ? { reasoning_effort: "none" } : {}) });
   if (r.status === 400) r = await vraag({});   // oudere/andere modellen kennen die opties niet
   // model bestaat niet (meer) of is niet beschikbaar voor deze sleutel: de reservemodellen proberen
-  for (const res of (params.get("model") ? [] : (a.reserve || []))) {
+  for (const res of reserves) {
     if (r.ok || ![400, 403, 404].includes(r.status)) break;
     gebruikt = res; r = await vraag({ response_format: { type: "json_object" } }, res);
     if (r.status === 400) r = await vraag({}, res);
@@ -548,6 +574,25 @@ async function seinVersleutel(req, env, cors) {
   return json({ blob });
 }
 
+// ---------- grenzen voor de agenda-doorgifte ----------
+const ICS_MAX_DOOR = 3, ICS_MAX_BYTES = 5 * 1024 * 1024;
+/** Leest een antwoord als tekst, maar stopt (null) zodra het groter wordt dan max bytes */
+async function leesBegrensd(r, max) {
+  if (!r.body) { const t = await r.text(); return new TextEncoder().encode(t).length > max ? null : t; }
+  const lezer = r.body.getReader(), delen = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await lezer.read();
+    if (done) break;
+    n += value.byteLength;
+    if (n > max) { try { await lezer.cancel(); } catch {} return null; }
+    delen.push(value);
+  }
+  const alles = new Uint8Array(n); let p = 0;
+  for (const d of delen) { alles.set(d, p); p += d.byteLength; }
+  return new TextDecoder().decode(alles);
+}
+
 export default {
   async fetch(req, env, ctx) {
     const ai = new URL(req.url).pathname.match(AI);
@@ -573,11 +618,25 @@ export default {
     // Geen cache bij Cloudflare: de agenda gaat alleen door, wordt nergens bewaard
     // (cache: "no-store" werkt bij Workers met een compatibiliteitsdatum vanaf 11-11-2024; anders zonder cache-opties:
     //  .ics-bestanden komen dan standaard ook niet in de Cloudflare-cache. Nooit cacheTtl gebruiken: dat zet de cache juist aan.)
-    const opties = { headers: { "User-Agent": "Tijdkompas-agenda" }, redirect: "follow" };
+    // Doorverwijzingen volgen we zelf (hooguit ICS_MAX_DOOR), en bij elke stap opnieuw: alleen https en alleen bekende agendadiensten.
+    const opties = { headers: { "User-Agent": "Tijdkompas-agenda" }, redirect: "manual" };
     let r;
-    try { r = await fetch(doel.toString(), { ...opties, cache: "no-store" }); }
-    catch (e) { if (!/cache/i.test(String(e?.message || e))) throw e; r = await fetch(doel.toString(), opties); }
-    const tekst = await r.text();
+    for (let stap = 0; ; stap++) {
+      try { r = await fetch(doel.toString(), { ...opties, cache: "no-store" }); }
+      catch (e) { if (!/cache/i.test(String(e?.message || e))) throw e; r = await fetch(doel.toString(), opties); }
+      if (![301, 302, 303, 307, 308].includes(r.status)) break;
+      if (stap >= ICS_MAX_DOOR) return new Response("Te veel doorverwijzingen", { status: 502, headers: cors });
+      let volgende;
+      try { volgende = new URL(r.headers.get("Location") || "", doel); } catch { return new Response("Ongeldige doorverwijzing", { status: 502, headers: cors }); }
+      if (volgende.protocol !== "https:" || !TOEGESTAAN.some(t => t.test(volgende.hostname)))
+        return new Response("De agendalink verwijst door naar een adres dat niet wordt doorgegeven", { status: 403, headers: cors });
+      try { await r.body?.cancel(); } catch {}
+      doel = volgende;
+    }
+    // Niet groter dan ICS_MAX_BYTES: eerst Content-Length, daarna tellen tijdens het lezen
+    if (+(r.headers.get("Content-Length") || 0) > ICS_MAX_BYTES) { try { await r.body?.cancel(); } catch {} return new Response("Agenda is te groot (meer dan 5 MB)", { status: 413, headers: cors }); }
+    const tekst = await leesBegrensd(r, ICS_MAX_BYTES);
+    if (tekst === null) return new Response("Agenda is te groot (meer dan 5 MB)", { status: 413, headers: cors });
     if (!r.ok || !tekst.includes("BEGIN:VCALENDAR"))
       return new Response(`Geen agenda gevonden op die link (${r.status})`, { status: 502, headers: cors });
     return new Response(tekst, { headers: { ...cors, "Content-Type": "text/calendar; charset=utf-8" } });

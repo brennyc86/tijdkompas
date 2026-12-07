@@ -36,3 +36,6 @@ jobs:
       - name: Test gelinkte accounts — loskoppelen aan beide kanten
         working-directory: tests
         run: node ontkoppel.mjs
+      - name: Test doorgeefluik — grenzen (centrale sleutel, meldingen, agendalinks)
+        working-directory: tests
+        run: node worker-grenzen.mjs

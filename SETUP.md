@@ -13,7 +13,7 @@ Gebruikers merken er niets van. Zij klikken alleen in de app op „Inloggen met 
 | **C-Google** | Google Agenda, Google Taken en Google Drive koppelen | Client ID ✅ ingevuld; controleer de rest van stap C-Google |
 | **C-Microsoft** | Outlook-agenda, Microsoft To Do (Outlook-taken) en OneDrive koppelen | ✅ client-ID ingevuld, redirect-URI (SPA) staat |
 | **E** Extra afschermen (aanbevolen) | API-sleutel beperken tot deze site; controleren wie bij het Firebase-project kan | zie [E. Extra afschermen](#e-extra-afschermen-aanbevolen-10-minuten) |
-| **D** Doorgeefluik (Cloudflare) | Outlook-agenda via een link lezen, én de **abonneer-link** waarmee je je blokken in je werkagenda krijgt (D4) | ⚠️ **plak de nieuwe code in het doorgeefluik** (D1 → Bijwerken; 07-12-2026, v153: seintjes versleuteld, `TK_SLEUTEL` nodig, D6 stap 3) |
+| **D** Doorgeefluik (Cloudflare) | Outlook-agenda via een link lezen, én de **abonneer-link** waarmee je je blokken in je werkagenda krijgt (D4) | ⚠️ **plak de nieuwe code in het doorgeefluik** (D1 → Bijwerken; 07-12-2026, v153: seintjes versleuteld, `TK_SLEUTEL` nodig, D6 stap 3; v157: grenzen en `OPENAI_UIDS`, D5) |
 
 **Over de knoppen in deze handleiding:** de Firebase-console is altijd Engels. Google Cloud en Microsoft tonen soms Nederlands, afhankelijk van je instellingen.
 Daarom staat elke knop er zo: **English label** (Nederlandse vertaling). Kijk dus naar wat jouw scherm toont.
@@ -299,6 +299,21 @@ Eenmalig: plak de nieuwste `firestore.rules` (zie hieronder) en werk het doorgee
 Wat de agent kan: alleen de taken zien die aan hém zijn gegeven, status (open / bezig / beoordelen), eigen deeltaken en een toelichting melden.
 Wat hij niet kan: afvinken, wissen, wijzigen of andere taken zien. Meldingen verwerkt Tijdkompas zodra je de app open hebt (ingelogd).
 Link uitgelekt? **🔄 Nieuwe link** (de agent en zijn taken blijven, alleen de sleutel verandert).
+
+**Centrale OpenAI-sleutel (optioneel, standaard uit).** Normaal plakt iedereen zijn eigen API-sleutel bij de agent. Wil je voor
+bepaalde accounts je eigen OpenAI-sleutel laten gebruiken (op jouw kosten), zet dan in Cloudflare → Workers & Pages →
+*tijdkompas-agenda* → *Settings → Variables and Secrets*:
+- secret `OPENAI_API_KEY` = je OpenAI-sleutel;
+- variabele `OPENAI_VOOR_IEDEREEN` = `ja`;
+- variabele `OPENAI_UIDS` = de Firebase-uid's (kommagescheiden) van de accounts die hem mogen gebruiken. **Leeg = voor niemand.**
+  De uid van een account vind je in Firebase → Authentication → Users (kolom *User UID*). Het telt voor de agenten die bij dat account horen;
+- optioneel `OPENAI_MODELLEN` = toegestane modellen (kommagescheiden, bijv. `gpt-4.1-mini,gpt-4o-mini`); standaard `gpt-4.1-mini`
+  met reserve `gpt-4o-mini`. Met de centrale sleutel telt `&model=` niet; `OPENAI_MODEL` alleen als dat in deze lijst staat.
+Zet je `OPENAI_VOOR_IEDEREEN` uit of laat je `OPENAI_UIDS` leeg, dan gebruikt niemand je sleutel.
+
+**Grenzen in het doorgeefluik.** Per AI-link staan er hooguit 100 onverwerkte meldingen; daarna krijgt de agent "Te veel onverwerkte
+meldingen" tot jij Tijdkompas opent. Agendalinks: hooguit 3 doorverwijzingen (elke stap alleen naar Outlook/Google/iCloud via https)
+en hooguit 5 MB.
 
 ### D6. Blijvende Google-koppeling (geen 'opnieuw verbinden' meer)
 
