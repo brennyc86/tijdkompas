@@ -17,6 +17,8 @@ export function veiligeUrl(u) {
 }
 /** Profielfoto: alleen van Google (lh3.googleusercontent.com e.d.), zodat een ander geen eigen server kan laten meekijken */
 export const veiligeFoto = (u) => { const v = veiligeUrl(u); try { return v.startsWith("https:") && new URL(v).hostname.endsWith(".googleusercontent.com") ? v : ""; } catch { return ""; } };
+/** Maxima die ook in firestore.rules staan (T7). Pas je hier iets aan, pas dan ook de regels aan (de veiligheidstest controleert dat). */
+export const GRENS = { titel: 500, omschrijving: 20000, notitie: 100000, links: 50, koersTitel: 300, mensen: 50, uitgenodigd: 20 };
 const tekst = (x, max = 2000) => (typeof x === "string" ? x : x == null ? "" : String(x)).slice(0, max);
 
 // Boodschappenlijst: tekst blijft tekst (wordt bij tonen ge-escaped); soorten en supermarkten alleen als korte id
@@ -149,7 +151,8 @@ export function ontsmet(n) {
   for (const soort of ["taken", "projecten"]) {
     n[soort] = (n[soort] || []).filter(x => x && veiligId(x.id) && veiligId(x.overzicht || "x"));
     for (const x of n[soort]) {
-      x.titel = tekst(x.titel, 500);
+      x.titel = tekst(x.titel, GRENS.titel);
+      if (x.notitie != null) x.notitie = tekst(x.notitie, GRENS.notitie);
       if (x.icoon != null) x.icoon = x.icoon ? veiligIcoon(x.icoon, "") : "";
       if (x.kort != null) x.kort = tekst(x.kort, 40).trim();
       if (x.looptijd != null && !["kort", "lang"].includes(x.looptijd)) x.looptijd = "kort";
@@ -162,7 +165,7 @@ export function ontsmet(n) {
       if (x.ai != null) x.ai = veiligeAi(x.ai);
       // voorAf = waar een AI-taak stond vóór het afronden/goedkeuren (zodat heropenen hem daar terugzet)
       if (x.voorAf != null) { const v = obj(x.voorAf); if (["open", "bezig", "beoordelen"].includes(v.ai)) x.voorAf = { ai: v.ai, ...(v.opmerking ? { opmerking: tekst(v.opmerking, 2000) } : {}) }; else delete x.voorAf; }
-      if (x.omschrijving != null) x.omschrijving = tekst(x.omschrijving, 20000);
+      if (x.omschrijving != null) x.omschrijving = tekst(x.omschrijving, GRENS.omschrijving);
       if (Array.isArray(x.wie)) x.wie = x.wie.filter(w => typeof w === "string" && (veiligId(w) || w === "ik" || /^~[^<>"'&`]{1,100}$/.test(w)));
       for (const k of ["deadline", "streef"]) if (x[k] && !/^\d{4}-\d{2}-\d{2}(T[\d:.]+Z?)?$/.test(String(x[k]))) delete x[k];
       for (const k of ["schatting", "werkelijk"]) if (x[k] != null && !Number.isFinite(+x[k])) delete x[k]; else if (x[k] != null) x[k] = +x[k];
@@ -171,7 +174,7 @@ export function ontsmet(n) {
   }
   n.koers = (n.koers || []).filter(a => a && veiligId(a.id));
   for (const a of n.koers) {
-    a.titel = tekst(a.titel, 300); a.taken = idLijst(a.taken); a.nee = idLijst(a.nee);
+    a.titel = tekst(a.titel, GRENS.koersTitel); a.taken = idLijst(a.taken); a.nee = idLijst(a.nee);
     if (!KSTATUS.includes(a.status)) a.status = "loopt";
     if (a.doel && (!["lijst", "map", ""].includes(a.doel.soort) || (a.doel.id && !veiligId(a.doel.id)))) a.doel = { soort: "", id: "" };
     if (Array.isArray(a.wie)) a.wie = a.wie.filter(w => typeof w === "string" && (veiligId(w) || /^~[^<>"'&`]{1,100}$/.test(w)));

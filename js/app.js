@@ -13,7 +13,7 @@ import { verversAgendas, zetNaarAgendas, verversLinks, linkBron, doelAgendaVan, 
 import { syncTaken, takenVerbindingen, koppelTakenlijst, takenlijstVan, takenVerbindingVan, takenBesluit, dubbelDaar, dubbelDaarUitvoeren } from "./takensync.js";
 import { kiesEmoji, voorstellen } from "./emoji.js";
 import { boodschappenWeergave, initBoodschappen, focusInvoer, winkelVelden, winkelOpen, boodschappenVandaag } from "./boodschappen.js";
-import { veiligeUrl, veiligeFoto, veiligGebruik } from "./veilig.js";
+import { veiligeUrl, veiligeFoto, veiligGebruik, GRENS } from "./veilig.js";
 import { initAdresZoeker } from "./adres.js";
 import { VERVOER, vervoer, bron as routeBron, routeStand, mapsSleutel, routesAan, opRoute, wisRoutes, isFysiek, routeUitleg, reistijdenLijst, reistijdWeg, reistijdZelf, isKamer, reistijd as routeReistijd } from "./route.js";
 import { familieSchrijfAgendas, verzoekenVoorMij, verzoekGedaan, idToken } from "./cloud.js";
@@ -1226,7 +1226,7 @@ export async function aiVerwerk(bron = null) {
           x.ai = ai; iets = true;
           // links die de agent noemt (resultaat, voorbeeld, pull request…) komen bij de taak te staan, zodat je ze daar terugvindt
           const urls = [...new Set(String((m.tekst || "") + " " + (m.bericht || "")).match(/https:\/\/[^\s<>"'()]+/g) || [])].map(u => u.replace(/[.,;:!?]+$/, "")).filter(veiligeUrl).slice(0, 10);
-          if (urls.length) { x.links ||= []; for (const u of urls) if (!x.links.some(l => l.url === u)) x.links.push({ url: u, label: `${t.naam}: ${linkInfo(u).label || "link"}` }); }
+          if (urls.length) { x.links ||= []; for (const u of urls) if (x.links.length < GRENS.links && !x.links.some(l => l.url === u)) x.links.push({ url: u, label: `${t.naam}: ${linkInfo(u).label || "link"}` }); }
           if (m.status === "beoordelen") toast(`🤖 „${x.titel}” staat ter beoordeling`);
         }
         const leeftijd = Date.now() - (m.tijd?.toDate?.()?.getTime?.() || Date.now());
@@ -1250,7 +1250,7 @@ setTimeout(() => aiVerwerk().catch(() => {}), 6000);
 function omschrijvingVeld(c, agent = "") {
   const proj = c.type === "project";
   return `<label class="veld">📝 ${agent ? `Opdracht voor ${esc(agent)}` : "Omschrijving"} <small class="hint">— ${agent ? "hier begint het gesprek: wat moet er gebeuren, waarom, wanneer is het goed, waar staat wat. Rustig uitschrijven mag." : "wat moet er gebeuren, waarom, wat is het resultaat, waar staat wat. Zo uitgebreid als je wilt; ook wat een AI-agent als opdracht leest."}</small>
-    <textarea name="omschrijving" class="omschrijving" placeholder="${proj ? "Doel en achtergrond van het project, wat er af moet zijn, randvoorwaarden, bronnen…" : "Opdracht: wat moet er precies gebeuren, wanneer is het goed, waar vind je wat…"}">${esc(c.omschrijving || "")}</textarea></label>`;
+    <textarea name="omschrijving" maxlength="${GRENS.omschrijving}" class="omschrijving" placeholder="${proj ? "Doel en achtergrond van het project, wat er af moet zijn, randvoorwaarden, bronnen…" : "Opdracht: wat moet er precies gebeuren, wanneer is het goed, waar vind je wat…"}">${esc(c.omschrijving || "")}</textarea></label>`;
 }
 function aiEditorBlok(c, item, nieuw) {
   const proj = aiProject(c), aan = !!c.ai?.aan, o = overzicht(c.overzicht), agenten = agentHaak.alle();
@@ -1967,7 +1967,7 @@ function openAfspraak(a, voorDoel) {
     return `<option value="${v}" ${c.doel?.soort + ":" + c.doel?.id === v ? "selected" : ""}>${" ".repeat(r.diepte)}${esc(r.x.icoon)} ${esc(r.x.naam)}${r.soort === "map" ? " (hele map)" : ""}</option>`; }).join("");
   dlg.innerHTML = `<form method="dialog" id="afspraakForm"><div class="dkop"><span class="soort">🎯 Koersafspraak <span class="kzicht ${c.gedeeld ? "gedeeld" : "prive"}" id="kzichtKop">${c.gedeeld ? "👥 Gedeeld" : "🔒 Privé"}</span></span><button type="button" class="sluit" data-sluit aria-label="Sluiten">×</button></div>
     <div class="dlijf">
-      <input class="grootTitel" type="text" name="titel" value="${esc(c.titel)}" placeholder="Wat wil je bereiken? bv. Zelfstandig klantdemo's geven" required autofocus>
+      <input class="grootTitel" type="text" name="titel" maxlength="${GRENS.koersTitel}" value="${esc(c.titel)}" placeholder="Wat wil je bereiken? bv. Zelfstandig klantdemo's geven" required autofocus>
       <label class="veld">Toelichting — waaraan merk je dat het gelukt is?<textarea name="toelichting" placeholder="Concreet en meetbaar, zoals afgesproken">${esc(c.toelichting)}</textarea></label>
       <label class="veld">Trefwoorden <small class="hint">(helpen bij het voorstellen van taken)</small><input type="text" name="trefwoorden" value="${esc(c.trefwoorden)}" placeholder="bv. presentatie demo klant"></label>
       <div class="rij"><label class="veld">Van<input type="date" name="van" value="${c.van || ""}"></label><label class="veld">Tot<input type="date" name="tot" value="${c.tot || ""}"></label>
@@ -2172,7 +2172,8 @@ function deelVan(mapId) {
 function erfDelen(x, m) {
   x.leden = [...new Set([...(x.leden?.length ? x.leden : [sessie.ik]), ...(m.leden || [])])];
   x.ledenInfo = { ...(m.ledenInfo || {}), ...(x.ledenInfo || {}) };
-  x.uitgenodigd = [...new Set([...(x.uitgenodigd || []), ...(m.uitgenodigd || [])])];
+  // hooguit GRENS.uitgenodigd openstaande uitnodigingen (Firebase-regels); de eigen uitnodigingen van de lijst gaan voor
+  x.uitgenodigd = [...new Set([...(x.uitgenodigd || []), ...(m.uitgenodigd || [])])].slice(0, Math.max(GRENS.uitgenodigd, (x.uitgenodigd || []).length));
 }
 const VERDELING = {
   samen: ["🙌 Samen", "Alles wordt bij iedereen ingepland, behalve wat uitdrukkelijk van een ander is. Handig voor privé of in het begin."],
@@ -3242,7 +3243,7 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
       <button type="button" class="sluit" data-sluit aria-label="Sluiten">×</button></div>
     <div class="dlijf">
       ${isProj ? `<div class="titelrij"><button type="button" class="emojiknop" data-emoji="project" data-pemoji title="Icoon van het project (komt ook in je agenda)" aria-label="Icoon kiezen">${pIcoon(c)}</button>` : ""}
-      <input class="grootTitel" type="text" name="titel" value="${esc(c.titel)}" placeholder="${isProj ? "Naam van het project" : "Wat moet er gebeuren?"}" required ${!nieuw && aiActie(c) ? "" : "autofocus"}>
+      <input class="grootTitel" type="text" name="titel" maxlength="${GRENS.titel}" value="${esc(c.titel)}" placeholder="${isProj ? "Naam van het project" : "Wat moet er gebeuren?"}" required ${!nieuw && aiActie(c) ? "" : "autofocus"}>
       ${nieuw ? "" : aiActieBlok(c)}
       ${isProj ? `${c.icoon ? `<button type="button" class="x" data-pemojiweg title="Terug naar de ruit">✕</button>` : ""}</div>
       <label class="veld">Korte naam voor in de agenda <small class="hint">(mag leeg; dan de hele naam)</small><input type="text" name="kort" value="${esc(c.kort || "")}" maxlength="40" placeholder="bv. Camper"></label>
@@ -3279,7 +3280,7 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
       ${isProj ? "" : afhBlok(c, item)}
       ${isProj ? "" : koersBlok(c, item)}
       ${v && v.schatTaken ? `<div class="vergelijk">Som van de taken: ${fmtDuur(v.schatTaken)} geschat · ${fmtDuur(v.werkelijk) || "0"} besteed · ${v.klaar}/${v.totaal} klaar</div>` : ""}
-      <label class="veld">Notitie<textarea name="notitie" placeholder="Context, afspraken, volgende stap…">${esc(c.notitie)}</textarea></label>
+      <label class="veld">Notitie<textarea name="notitie" maxlength="${GRENS.notitie}" placeholder="Context, afspraken, volgende stap…">${esc(c.notitie)}</textarea></label>
 
       <div><div class="veld" style="font-size:13px;color:var(--meta);margin-bottom:6px">Mails &amp; links</div>
         <div class="lijst" id="links">${(c.links || []).map((l, i) => { const inf = linkInfo(l.url); return `<div class="linkrij"><span>${esc(inf.icoon)}</span><a href="${esc(veiligeUrl(l.url) || "#")}" target="_blank" rel="noopener noreferrer">${esc(l.label || inf.label)}</a><span class="hint">${esc(inf.label)}</span><button type="button" class="x" data-linkweg="${i}" aria-label="Verwijderen">✕</button></div>`; }).join("")}
@@ -3407,6 +3408,7 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
     if (b.dataset.actie === "persoonBij") {
       const o = overzicht($("#editForm").overzicht.value), n = prompt(`Naam van iemand zonder Tijdkompas, toe te voegen aan „${o.naam}”:`, "")?.trim();
       if (!n) return; lees();
+      if ((o.mensen || []).length >= GRENS.mensen && !(o.mensen || []).includes(n)) { toast(`Hooguit ${GRENS.mensen} mensen zonder Tijdkompas per lijst`); return; }
       if (!(o.mensen || []).includes(n)) { o.mensen = [...(o.mensen || []), n]; bewaar(); }
       c.wie = [...c.wie.filter(x => x !== "~" + n), "~" + n]; teken(); return;
     }
@@ -3452,7 +3454,8 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
       const url = $("#nieuweLink").value.trim(); if (!url) return;
       const veilig = veiligeUrl(/^[a-z][a-z0-9+.-]*:/i.test(url) ? url : "https://" + url);
       if (!veilig) { toast("Alleen gewone webadressen (https://…) of mailto:-links"); return; }
-      lees(); c.links = [...(c.links || []), { url: veilig, label: $("#nieuwLabel").value.trim() }]; teken();
+      if ((c.links || []).length >= GRENS.links) { toast(`Hooguit ${GRENS.links} links per taak`); return; }
+      lees(); c.links = [...(c.links || []), { url: veilig, label: $("#nieuwLabel").value.trim().slice(0, 200) }]; teken();
     } else if (b.dataset.linkweg != null) { lees(); c.links.splice(+b.dataset.linkweg, 1); teken(); }
     else if (a === "deelBij") {
       const m = $("#deelMail").value.trim(); if (!/^\S+@\S+\.\S+$/.test(m)) { toast("Vul een geldig e-mailadres in"); return; }
@@ -5255,8 +5258,9 @@ function verwerkSnel(tekst) {
       // onbekend in deze lijst: iemand zonder Tijdkompas erbij zetten (bekende naam uit een andere lijst, anders zoals getypt)
       const elders = d().overzichten.flatMap(x => x.mensen || []).find(m => m.toLowerCase().startsWith(n));
       const naam = elders || n[0].toUpperCase() + n.slice(1);
+      if ((o.mensen || []).length >= GRENS.mensen) return null;   // lijst zit vol (Firebase-regels): niet toevoegen
       o.mensen = [...(o.mensen || []), naam]; nieuw.push(naam); return "~" + naam;
-    }))];
+    }).filter(Boolean))];
     if (nieuw.length) setTimeout(() => toast(`${nieuw.join(", ")} toegevoegd aan „${o.naam}”`), 2700);
   }
   if (!v.titel) return null;
@@ -5593,7 +5597,8 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
     else if (a === "ovBij") nieuweLijst();
     else if (a === "mensBij") {
       const o = overzicht(el.closest("[data-ov]").dataset.ov), n = prompt(`Naam van iemand zonder Tijdkompas (bv. een collega) voor „${o.naam}”:`, "")?.trim();
-      if (n && !(o.mensen || []).includes(n)) { o.mensen = [...(o.mensen || []), n]; bewaar(); }
+      if (n && (o.mensen || []).length >= GRENS.mensen && !(o.mensen || []).includes(n)) toast(`Hooguit ${GRENS.mensen} mensen zonder Tijdkompas per lijst`);
+      else if (n && !(o.mensen || []).includes(n)) { o.mensen = [...(o.mensen || []), n]; bewaar(); }
     }
     else if (a === "mensWeg") {
       const o = overzicht(el.closest("[data-ov]").dataset.ov), n = d().taken.filter(t => t.overzicht === o.id && wie(t).includes("~" + w)).length;
@@ -5714,6 +5719,8 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
       const m = prompt(`${dd.isMap ? "Map" : "Lijst"} „${o.naam}” delen met (e-mailadres van hun Google- of Microsoft-account):${dd.isMap ? "\nAlles in deze map gaat mee, ook wat je er later in zet." : ""}`, "");
       if (m && /^\S+@\S+\.\S+$/.test(m.trim())) {
         const mail = m.trim().toLowerCase(), overgeslagen = [];
+        const vol = deelBereik(dd).filter(x => !x.opslag && !(x.uitgenodigd || []).includes(mail) && (x.uitgenodigd || []).length >= GRENS.uitgenodigd);
+        if (vol.length) { toast(`Er staan al ${GRENS.uitgenodigd} uitnodigingen open bij „${vol[0].naam}”. Haal er eerst een paar weg.`); return; }
         for (const x of deelBereik(dd)) { if (x.opslag) { overgeslagen.push(x.naam); continue; } x.uitgenodigd = [...new Set([...(x.uitgenodigd || []), mail])]; }
         bewaar();
         toast(`Uitgenodigd — ${m.trim()} ziet de uitnodiging zodra die inlogt op ${location.host + location.pathname}${overgeslagen.length ? `. Niet gedeeld (staat in je eigen schijf): ${overgeslagen.join(", ")}` : ""}`);

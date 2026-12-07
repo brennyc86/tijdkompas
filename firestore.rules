@@ -61,12 +61,20 @@ service cloud.firestore {
       return x is map && x.keys().hasOnly(['naam', 'email', 'foto']) && x.get('naam', '') is string && x.get('naam', '').size() <= 200
         && x.get('email', '') == request.auth.token.get('email', '').lower() && x.get('foto', '') is string;
     }
-    // naam, kleur en icoon: geen tekens waarmee iemand code in andermans scherm kan zetten
+    // naam, kleur en icoon: geen tekens waarmee iemand code in andermans scherm kan zetten;
+    // uitnodigingen (hooguit 20) en mensen zonder Tijdkompas (hooguit 50) begrensd, zoals GRENS in js/veilig.js
     function inhoudOk(d) {
       return d.get('naam', '') is string && d.get('naam', '').size() <= 200
         && d.get('kleur', '#888') is string && d.get('kleur', '#888').matches('^#[0-9a-fA-F]{3,8}$')
         && d.get('icoon', '') is string && d.get('icoon', '').matches('^[^<>&"\\x27`\\\\=]{0,16}$')
-        && d.get('leden', []) is list && d.get('uitgenodigd', []) is list;
+        && d.get('leden', []) is list && d.get('uitgenodigd', []) is list
+        && d.get('uitgenodigd', []).size() <= 20
+        && d.get('mensen', []) is list && d.get('mensen', []).size() <= 50;
+    }
+    // Koersafspraak in een lijst of map: titel begrensd (zelfde grens als GRENS.koersTitel in js/veilig.js)
+    function koersOk() {
+      let d = request.resource.data;
+      return !('titel' in d) || d.titel == null || (d.titel is string && d.titel.size() <= 300);
     }
     // eigenaar blijft gelijk, of: de eigenaar draagt zijn lijst over aan een eigen gelinkt account
     function eigenaarOk() {
@@ -86,6 +94,7 @@ service cloud.firestore {
     // een lid: taken-leden (zichzelf/gelinkte accounts) en 'mensen' zonder Tijdkompas; de eigenaar(sfamilie) ook de rest
     function lidWijzigingOk(soort, ouderVeld) {
       return request.resource.data.leden is list
+        && request.resource.data.get('mensen', []) is list && request.resource.data.get('mensen', []).size() <= 50
         && (wijziging().hasOnly(['leden', 'ledenInfo', 'mensen'])
             || (welkom(resource.data.eigenaar) && eigenaarOk() && inhoudOk(request.resource.data)))
         && erbijOk(request.resource.data.leden.removeAll(resource.data.leden), soort, request.resource.data.get(ouderVeld, ''))
@@ -173,15 +182,24 @@ service cloud.firestore {
             || na.get('door', '') == request.auth.uid
             || na.get('door', '') == '';
       }
+      // Grote tekstvelden begrensd, alleen als ze er zijn (zelfde grenzen als GRENS in js/veilig.js; de app kort ze ook in
+      // voordat hij schrijft). Firestore-regels kunnen de totale grootte van een document niet meten, daarom per veld.
+      function itemGrootteOk() {
+        let d = request.resource.data;
+        return (!('titel' in d) || d.titel == null || (d.titel is string && d.titel.size() <= 500))
+          && (!('omschrijving' in d) || d.omschrijving == null || (d.omschrijving is string && d.omschrijving.size() <= 20000))
+          && (!('notitie' in d) || d.notitie == null || (d.notitie is string && d.notitie.size() <= 100000))
+          && (!('links' in d) || d.links == null || (d.links is list && d.links.size() <= 50));
+      }
       match /items/{item} {
         allow read:            if lidVan(get(/databases/$(db)/documents/lijsten/$(lijst)));
-        allow create, update:  if veiligeId(item) && lidVan(getAfter(/databases/$(db)/documents/lijsten/$(lijst))) && aiToewijzingOk();
+        allow create, update:  if veiligeId(item) && lidVan(getAfter(/databases/$(db)/documents/lijsten/$(lijst))) && aiToewijzingOk() && itemGrootteOk();
         allow delete:          if lidVan(get(/databases/$(db)/documents/lijsten/$(lijst)));
       }
       // Koersafspraken voor iedereen in deze lijst
       match /koers/{a} {
         allow read:            if lidVan(get(/databases/$(db)/documents/lijsten/$(lijst)));
-        allow create, update:  if veiligeId(a) && lidVan(getAfter(/databases/$(db)/documents/lijsten/$(lijst)));
+        allow create, update:  if veiligeId(a) && lidVan(getAfter(/databases/$(db)/documents/lijsten/$(lijst))) && koersOk();
         allow delete:          if lidVan(get(/databases/$(db)/documents/lijsten/$(lijst)));
       }
     }
@@ -198,7 +216,7 @@ service cloud.firestore {
       match /koers/{a} {
         function mapLid(pad) { return ingelogd() && request.auth.uid in pad.data.leden; }
         allow read:            if mapLid(get(/databases/$(db)/documents/mappen/$(m)));
-        allow create, update:  if veiligeId(a) && mapLid(getAfter(/databases/$(db)/documents/mappen/$(m)));
+        allow create, update:  if veiligeId(a) && mapLid(getAfter(/databases/$(db)/documents/mappen/$(m))) && koersOk();
         allow delete:          if mapLid(get(/databases/$(db)/documents/mappen/$(m)));
       }
     }

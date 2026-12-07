@@ -317,5 +317,31 @@ allesTekenen("zonder filter");
   if (/\{\d+,\d{4,}\}/.test(regels.replace(/\/\/.*$/gm, ""))) fout("firestore.rules: regex-herhaling boven 1000 (RE2 weigert die)");
 }
 
+// ---------- 4. grenzen in de regels = grenzen in de app (T7, v159) ----------
+// Wat de app schrijft, mag nooit door de regels geweigerd worden (een geweigerde verplaatsing kan anders een taak kosten).
+{
+  const { GRENS } = await import(ROOT + "/js/veilig.js"), { binnenGrenzen } = await import(ROOT + "/js/cloud.js");
+  const r = regels.replace(/\/\/.*$/gm, ""), getal = (re) => +(r.match(re)?.[1] ?? NaN);
+  const inRegels = {
+    titel: getal(/d\.titel is string && d\.titel\.size\(\) <= (\d+)\)\)\s*&& \(!\('omschrijving'/), omschrijving: getal(/d\.omschrijving\.size\(\) <= (\d+)/),
+    notitie: getal(/d\.notitie\.size\(\) <= (\d+)/), links: getal(/d\.links\.size\(\) <= (\d+)/),
+    koersTitel: getal(/function koersOk\(\) \{[\s\S]*?d\.titel\.size\(\) <= (\d+)/), uitgenodigd: getal(/get\('uitgenodigd', \[\]\)\.size\(\) <= (\d+)/),
+    mensen: getal(/function inhoudOk[\s\S]*?get\('mensen', \[\]\)\.size\(\) <= (\d+)/),
+  };
+  for (const [k, v] of Object.entries(GRENS)) if (inRegels[k] !== v) fout(`grens ${k}: regels ${inRegels[k]}, js/veilig.js ${v}`);
+  if (!/allow create, update:[^\n]*itemGrootteOk\(\)/.test(r) || (r.match(/&& koersOk\(\)/g) || []).length !== 2) fout("firestore.rules: grenzen niet bij items of koers (lijst én map) gebruikt");
+  // de app kort te lange teksten in vóór het schrijven
+  const x = { titel: "t".repeat(800), omschrijving: "o".repeat(30000), notitie: "n".repeat(200000), links: [] };
+  binnenGrenzen(x);
+  if (x.titel.length > GRENS.titel || x.omschrijving.length > GRENS.omschrijving || x.notitie.length > GRENS.notitie) fout("binnenGrenzen kort niet in");
+  // en alles wat de app na het laden heeft (vijandige testgegevens en de voorbeeldgegevens) valt binnen de grenzen
+  const ok = (y) => (y.titel == null || String(y.titel).length <= GRENS.titel) && (y.omschrijving == null || String(y.omschrijving).length <= GRENS.omschrijving)
+    && (y.notitie == null || String(y.notitie).length <= GRENS.notitie) && (y.links == null || y.links.length <= GRENS.links);
+  for (const y of [...D.taken, ...D.projecten]) { const z = { ...y }; binnenGrenzen(z); if (!ok(z)) fout(`item ${y.id} buiten de grenzen na binnenGrenzen`); }
+  const app = fs.readFileSync(ROOT + "/js/app.js", "utf8");
+  for (const [veld, g] of [['name="titel"', "titel"], ['name="omschrijving"', "omschrijving"], ['name="notitie"', "notitie"]])
+    if (!new RegExp(`${veld.replace(/"/g, '\\"')} maxlength="\\$\\{GRENS\\.${g}\\}"`).test(app)) fout(`app.js: invoerveld ${veld} zonder maxlength (GRENS.${g})`);
+}
+
 console.log(fouten.length ? "ONVEILIG:\n- " + [...new Set(fouten)].join("\n- ") : "✓ veiligheidstest geslaagd");
 process.exit(fouten.length ? 1 : 0);

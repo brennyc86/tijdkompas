@@ -28,7 +28,7 @@ import { opslag, sessie, uid as nieuwId, startData, isIk, bewaar, wachtNogOp, HP
 import { aanvullen, haak, laadOntbrekende, vergeet } from "./schijf.js";
 import { herkenLocatie, maakFeedIcs, telt } from "./plan.js";
 import { vingerafdruk } from "./sync.js";
-import { veiligIcoon, veiligeKleur, veiligId } from "./veilig.js";
+import { veiligIcoon, veiligeKleur, veiligId, GRENS } from "./veilig.js";
 import { vergeetSleutels } from "./koppeling.js";
 
 const B = "https://www.gstatic.com/firebasejs/10.14.1/";
@@ -733,17 +733,26 @@ function naarDocs(d) {
     const [soort, id] = pad.split("/");
     if (soort === "lijsten" ? schijfLijst.has(id) || !d.overzichten.some(o => o.id === id) : !(d.mappen || []).some(m => m.id === id)) continue;
     const { gedeeld, ...rest } = a;
+    if (typeof rest.titel === "string" && rest.titel.length > GRENS.koersTitel) rest.titel = rest.titel.slice(0, GRENS.koersTitel);
     docs.set(pad, schoon({ ...rest, gedeeld: true }));
   }
   for (const x of [...d.taken, ...d.projecten]) {
     if (!d.overzichten.some(o => o.id === x.overzicht) || schijfLijst.has(x.overzicht)) continue;
     const { overzicht, ...rest } = x, pad = `lijsten/${overzicht}/items/${x.id}`;
     if (rest.ai?.aan && ik) rest.ai = metDoor(rest.ai, bekend.get(pad), ik);
+    binnenGrenzen(rest);
     docs.set(pad, schoon(rest));
   }
   return docs;
 }
 
+/**
+ * Tekstvelden van een taak/project nooit langer dan de Firebase-regels toestaan (T7). Dezelfde grenzen als js/veilig.js, die
+ * bij het laden al zo inkort; zo wordt een schrijfactie nooit geweigerd om een te lange titel (of een geplakte lange mail).
+ */
+export function binnenGrenzen(x) {
+  for (const k of ["titel", "omschrijving", "notitie"]) if (typeof x[k] === "string" && x[k].length > GRENS[k]) x[k] = x[k].slice(0, GRENS[k]);
+}
 /**
  * Toewijzing aan een AI-agent (T2): de Firebase-regels eisen dat wie een toewijzing maakt of wijzigt, zichzelf als 'door' zet.
  * Nieuw document (ook: naar een andere lijst verplaatst) of een andere toewijzing (aan/agent/door) dan op de server → door = ik.
