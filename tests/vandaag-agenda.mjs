@@ -157,8 +157,14 @@ inlog("uidHoofd");
   if (!t || !k) fout("Werk: geen tijdlijn");
   else {
     const [van, tot] = venster();
-    if (van !== 7.5) fout(`Werk: venster begint om ${van} (verwacht 7:30: vertrek naar de tandarts om 7:45)`);
-    if (!(tot >= 20.5 && tot <= 21)) fout(`Werk: venster eindigt om ${tot} (werk tot 17:40, plus je eigen afspraak tot 20:30)`);
+    // v177: zonder reistijd: aankomst tot vertrek, en de tandarts (8:00) valt erover heen
+    if (van !== 8) fout(`Werk: venster begint om ${van} (verwacht 8:00: de tandarts, zonder reistijd)`);
+    if (tot !== 20.5) fout(`Werk: venster eindigt om ${tot} (werk tot 17:00, plus je eigen afspraak tot 20:30)`);
+    if (!/aankomst tot vertrek/.test(main.querySelector(".dagtijduitleg")?.textContent || "")) fout("Werk: uitleg noemt niet 'aankomst tot vertrek'");
+    // de dag past op het scherm (800 px hoog): de kolom is niet hoger dan wat er overblijft, het venster past erin
+    const sc = main.querySelector(".dagscroll"), hoog = parseFloat(sc?.getAttribute("style").match(/height:([\d.]+)px/)[1]), uh = +sc?.dataset.uurh;
+    if (!(hoog <= 560) || Math.abs(uh * (tot - van) - hoog) > uh) fout(`Werk: kolom ${hoog}px met ${uh}px per uur past niet bij het venster ${van}–${tot}`);
+    if (+k.dataset.uurh !== uh) fout("Werk: dagkolom gebruikt een andere uurhoogte dan de kolom");
     const ochtend = [...k.querySelectorAll(".neutraal")].find(x => /07:45–09:40 · incl\. reistijd/.test(x.textContent));
     if (!ochtend || !/Privéafspraak/.test(ochtend.textContent)) fout(`Werk: tandarts + reis naar kantoor niet als één Privéafspraak (${[...k.querySelectorAll(".neutraal")].map(x => x.textContent.replace(/\s+/g, " ").trim()).join(" | ")})`);
     if (!/werkdag/.test(main.querySelector(".dagtijduitleg")?.textContent || "")) fout(`Werk: uitleg zegt "${main.querySelector(".dagtijduitleg")?.textContent}"`);
@@ -176,12 +182,20 @@ inlog("uidHoofd");
 {
   const morgen = new Echt(VAST); morgen.setDate(morgen.getDate() + 1);
   const naam = ["Zondag", "Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag", "Zaterdag"][morgen.getDay()];
+  const overmorgen = new Echt(VAST); overmorgen.setDate(overmorgen.getDate() + 2);
+  const KORT = ["zo", "ma", "di", "wo", "do", "vr", "za"];
+  // morgen is leeg: vandaag al een doorspoelknop naar overmorgen, met de dag erbij
+  const sp = main.querySelector(".vdspoel[data-w='2']");
+  if (!sp || !sp.textContent.includes(`${KORT[overmorgen.getDay()]} ${overmorgen.getDate()}`) || !sp.textContent.includes("⏩")) fout(`Doorspoelen: geen ⏩ naar overmorgen (${main.querySelector(".vdnav")?.textContent.replace(/\s+/g, " ")})`);
+  if (main.querySelector(".vdspoel[data-w^='-']")) fout("Doorspoelen: ⏪ terwijl gisteren en vandaag iets hebben");
   stap += 3000; klik(main.querySelector('[data-actie="vdDag"][data-w="1"]'));
+  if (!main.querySelector(".vdspoel[data-w='-1']") || !main.querySelector(".vdspoel[data-w='1']")) fout("Doorspoelen: op een lege dag geen ⏪ en ⏩");
   const dt = main.querySelector(".vddatum")?.textContent || "";
   if (!dt.startsWith(naam + " " + morgen.getDate())) fout(`Dagkeuze: datum "${dt}" i.p.v. ${naam} ${morgen.getDate()}`);
   if (main.querySelector(".dagscroll")) fout("Dagkeuze: vrije dag (werkinlog) toont toch een tijdlijn");
   if (!main.querySelector(".vdvrij")) fout("Dagkeuze: geen regel 'vrije dag'");
   inlog("uidIk"); stap += 3000; bewaar();
+  if (main.querySelector(".vdspoel")) fout("Doorspoelen: knop bij privé (elke dag heeft iets)");
   if (!main.querySelector(".dagscroll") || !/Vrije dag: je hele dag/.test(main.querySelector(".dagtijduitleg")?.textContent || "")) fout("Dagkeuze: privé op een vrije dag toont niet de hele dag");
   if (main.querySelector(".nulijn:not([hidden])")) fout("Dagkeuze: nu-lijn op een andere dag");
   stap += 3000; klik(main.querySelector('[data-actie="vdDag"][data-w="0"]'));

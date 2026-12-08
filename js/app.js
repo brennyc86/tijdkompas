@@ -895,8 +895,9 @@ function vandaagVenster(dag, W, act) {
   // je werkdag: de vaste tijden van je werklijst(en) (werkinlog) of van alle lijsten met vaste tijden (privé), plus de reistijd ervoor en erna
   const werkL = W.werk && W.lijsten.length ? W.lijsten : [...new Set(I.vast.map(v => v.lijst))];
   const vak = I.vast.filter(v => werkL.includes(v.lijst));
-  let werk = null;
+  let werk = null, opWerk = null;   // opWerk: van aankomst tot vertrek (zonder reistijd)
   if (vak.length) {
+    opWerk = [Math.min(...vak.map(v => uur(v.a))), Math.max(...vak.map(v => uur(v.b)))];
     let a = Math.min(...vak.map(v => uur(v.a))), b = Math.max(...vak.map(v => uur(v.b)));
     for (const r of I.reis) if (werkL.includes(r.lijst) && uur(r.b) >= a - 4 && uur(r.a) <= b + 4) { a = Math.min(a, uur(r.a)); b = Math.max(b, uur(r.b)); }
     werk = [a, b];
@@ -911,19 +912,19 @@ function vandaagVenster(dag, W, act) {
   const eigen = [...X.eigenAfspr, ...X.eigenPlan].filter(x => !isVandaag || new Date(x.eind) > nu);
   let [a, b] = wakker, uitleg, leeg = false;
   if (W.werk) {
-    if (werk) { [a, b] = werk; uitleg = `Je werkdag: ${fmt(a)}–${fmt(b)}, met reistijd`; }
+    if (opWerk) { [a, b] = opWerk; uitleg = `Je werkdag: ${fmt(a)}–${fmt(b)} (aankomst tot vertrek)`; }
     else { uitleg = I.weg ? `Vrije dag${I.weg.reden ? " (" + I.weg.reden + ")" : ""}` : "Vrije dag: geen werktijden"; leeg = !X.eigenAfspr.length && !X.eigenPlan.length; }
   } else if (I.weg) uitleg = `Je bent weg${I.weg.reden ? " (" + I.weg.reden + ")" : ""}: je hele dag`;
   else if (werk) {
     const voor = werk[0] - wakker[0] >= 1, na = wakker[1] - werk[1] >= 1;
     if (voor && na) uitleg = "Je hele dag; je werk staat erin";
-    else if (na) { a = werk[1]; uitleg = `Je vrije tijd vanaf ${fmt(werk[1])}: thuis na je werk en de reistijd`; }
+    else if (na) { a = werk[1]; uitleg = `Je vrije tijd vanaf ${fmt(werk[1])}: thuis na je werk`; }
     else if (voor) { b = werk[0]; uitleg = `Je vrije tijd tot ${fmt(werk[0])}: dan vertrek je naar je werk`; }
     else uitleg = "Je werk vult vandaag de dag";
   } else uitleg = "Vrije dag: je hele dag";
   const [a0, b0] = [a, b];
-  // wat van je andere inlog over je werkdag/vrije tijd heen valt, helemaal (met reistijd)
-  for (const n of andereBlokken(I, X, W.werk).samen) if (uur(n.a) < b && uur(n.b) > a) { a = Math.min(a, uur(n.a)); b = Math.max(b, uur(n.b)); }
+  // een afspraak van je andere inlog die over je werkdag/vrije tijd heen valt, helemaal (de reistijd zie je door te scrollen)
+  for (const ev of X.anderAfspr) if (uur(ev.start) < b && uur(ev.eind) > a) { a = Math.min(a, uur(ev.start)); b = Math.max(b, uur(ev.eind)); }
   // eigen afspraken en blokken niet laten wegvallen
   for (const x of eigen) { a = Math.min(a, uur(x.start)); b = Math.max(b, uur(x.eind)); }
   if (a < a0 - .01 || b > b0 + .01) uitleg += " · ruimer door je afspraken";
@@ -931,37 +932,65 @@ function vandaagVenster(dag, W, act) {
   if (b - a < 3) { b = Math.min(24, a + 3); a = Math.max(0, b - 3); }
   return { vanU: a, totU: b, uitleg, leeg };
 }
-/** v175: 'Vandaag in je agenda' als tijdlijn, gefocust op je werkdag (werkinlog) of je vrije tijd (privé), met de nu-lijn en een
- *  gele rand om wat nu loopt; wat van je andere inlog is, staat er neutraal in ("Werkafspraak"). v176: ◀ Vandaag ▶ om een dag
- *  verder of terug te kijken, de datum erboven, en de hele dag (0–24 uur) te zien door te scrollen of met ▲/▼. */
-const VANDAAG_UUR_H = 56;
+/** v175: 'Vandaag in je agenda' als tijdlijn, gefocust op je werkdag (werkinlog: aankomst tot vertrek) of je vrije tijd (privé:
+ *  vanaf thuiskomst), met de nu-lijn en een gele rand om wat nu loopt; wat van je andere inlog is, staat er neutraal in.
+ *  v177: een blok met bovenin ◀ Vandaag ▶ (en ⏪/⏩ naar de vorige/volgende dag met iets, als deze of de buurdag leeg is),
+ *  daaronder de datum en het venster; de hele dag (0–24 uur) scrollt binnen de kolom, die met marge op het scherm past: de
+ *  uurhoogte volgt uit de schermhoogte en het focusvenster. */
+function vdMaat(uren) {
+  const hoog = globalThis.innerHeight || 800, smal = (globalThis.innerWidth || 1200) <= 860;
+  const kolom = Math.max(180, Math.round((hoog - (smal ? 125 : 30)) * 0.85 - 105));   // min kop-/onderbalk, marge en de twee koppen
+  const uurH = Math.max(16, Math.min(90, Math.floor(kolom / Math.max(uren, 1))));
+  return { uurH, kolom: Math.min(kolom, Math.round(uurH * uren)) };
+}
+/** De eerstvolgende (richting 1) of vorige (-1) dag waarop er voor je inlog wel iets is, binnen een maand */
+function vdZoek(vanaf, richting, W, act) {
+  for (let i = 1; i <= 31; i++) {
+    const x = new Date(vanaf.getFullYear(), vanaf.getMonth(), vanaf.getDate() + richting * i);
+    if (!vandaagVenster(x, W, act).leeg) return { dag: x, stap: richting * i };
+  }
+  return null;
+}
 function vandaagAgenda() {
   const nu = new Date(), dag = new Date(nu.getFullYear(), nu.getMonth(), nu.getDate() + vdVerschuif);
   const act = actieveOverzichten(), W = beschikbaarWeergave(act), V = vandaagVenster(dag, W, act);
-  const X = dagItems(dag, act), H = VANDAAG_UUR_H;
-  const wanneer = { "-1": "gisteren", 0: "vandaag", 1: "morgen" }[vdVerschuif];
+  const X = dagItems(dag, act);
+  const buur = (r) => vandaagVenster(new Date(dag.getFullYear(), dag.getMonth(), dag.getDate() + r), W, act).leeg;
+  const spoel = (r) => { if (!V.leeg && !buur(r)) return "";
+    const z = vdZoek(dag, r, W, act); if (!z) return "";
+    const naam = `${DAG[z.dag.getDay()]} ${z.dag.getDate()}`, lang = `${DAGLANG[z.dag.getDay()]} ${z.dag.getDate()} ${MAAND[z.dag.getMonth()]}`;
+    return `<button type="button" class="knop vdspoel" data-actie="vdDag" data-w="${z.stap}" title="${r > 0 ? "Door" : "Terug"} naar ${esc(lang)}: de ${r > 0 ? "eerstvolgende" : "vorige"} dag met iets in je agenda">${r > 0 ? `${esc(naam)} ⏩` : `⏪ ${esc(naam)}`}</button>`; };
+  const wanneer = { "-1": "gisteren", 1: "morgen" }[vdVerschuif];
   const datum = `${DAGLANG[dag.getDay()].replace(/^./, c => c.toUpperCase())} ${dag.getDate()} ${MAAND[dag.getMonth()]}${dag.getFullYear() !== nu.getFullYear() ? " " + dag.getFullYear() : ""}`;
-  const kop = `<h3 class="metknop">${vdVerschuif ? "In je agenda" : "Vandaag in je agenda"} <a class="knop klein" href="#agenda" title="De hele week in de agenda">📅 Agenda</a></h3>
-      <div class="vdnav"><button type="button" class="knop" data-actie="vdDag" data-w="-1" aria-label="Een dag eerder" title="Een dag eerder">◀</button>
+  const M = vdMaat(V.totU - V.vanU);
+  return `<h3 class="metknop">${vdVerschuif ? "In je agenda" : "Vandaag in je agenda"} <a class="knop klein" href="#agenda" title="De hele week in de agenda">📅 Agenda</a></h3>
+    <div class="vdblok">
+      <div class="vdnav">${spoel(-1)}<button type="button" class="knop" data-actie="vdDag" data-w="-1" aria-label="Een dag eerder" title="Een dag eerder">◀</button>
         <button type="button" class="knop${vdVerschuif ? "" : " prim"}" data-actie="vdDag" data-w="0" title="Terug naar vandaag">Vandaag</button>
-        <button type="button" class="knop" data-actie="vdDag" data-w="1" aria-label="Een dag later" title="Een dag later">▶</button></div>
-      <div class="vddatum" data-vddag="${dagStr(dag)}"><b>${esc(datum)}</b>${wanneer && vdVerschuif ? ` <span class="hint">(${wanneer})</span>` : ""}</div>`;
-  if (V.leeg) return kop + `<p class="hint vdvrij">🌴 ${esc(V.uitleg)}</p>`;
-  return kop + `<p class="hint dagtijduitleg">${esc(V.uitleg)}</p>
-      <div class="dagscrollrand"><button type="button" class="knop klein vdschuif" data-actie="vdScroll" data-w="-2" title="Eerder op de dag kijken">▲ eerder</button>
-      <div class="dagscroll" data-fvan="${V.vanU}" data-ftot="${V.totU}" data-vandaag="${dagStr(nu)}" style="height:${(V.totU - V.vanU) * H}px">
-        <div class="dagtijd" style="--uurH:${H}px">${urenKolom(0, 24, H)}${dagKolom(dag, { W, act, vanU: 0, totU: 24, uurH: H, focus: { ander: W.werk ? "Privé" : "Werk" } })}</div></div>
-      <button type="button" class="knop klein vdschuif" data-actie="vdScroll" data-w="2" title="Later op de dag kijken">▼ later</button></div>
-      ${!X.eigenAfspr.length && !X.eigenPlan.length ? `<div class="hint" style="margin-top:6px">Nog niets ingepland. <a href="#agenda">Open de agenda</a> en laat Tijdkompas je dag vullen.</div>` : ""}`;
+        <button type="button" class="knop" data-actie="vdDag" data-w="1" aria-label="Een dag later" title="Een dag later">▶</button>${spoel(1)}</div>
+      <div class="vdkop2"><span class="vddatum" data-vddag="${dagStr(dag)}"><b>${esc(datum)}</b>${wanneer ? ` (${wanneer})` : ""}</span>
+        ${V.leeg ? "" : `<span class="dagtijduitleg">${esc(V.uitleg)}</span>`}</div>
+      ${V.leeg ? `<div class="vdvrij">🌴 ${esc(V.uitleg)}</div>` : `<div class="dagscroll" data-fvan="${V.vanU}" data-ftot="${V.totU}" data-uurh="${M.uurH}" data-vandaag="${dagStr(nu)}" style="height:${M.kolom}px">
+        <div class="dagtijd${M.uurH < 40 ? " compact" : ""}" style="--uurH:${M.uurH}px">${urenKolom(0, 24, M.uurH)}${dagKolom(dag, { W, act, vanU: 0, totU: 24, uurH: M.uurH, focus: { ander: W.werk ? "Privé" : "Werk" } })}</div></div>`}
+    </div>
+    ${!V.leeg && !X.eigenAfspr.length && !X.eigenPlan.length ? `<div class="hint" style="margin-top:6px">Nog niets ingepland. <a href="#agenda">Open de agenda</a> en laat Tijdkompas je dag vullen.</div>` : ""}`;
 }
 /** Na het tekenen: de tijdlijn op het focusvenster zetten, of laten waar je zelf naartoe scrolde (tot je van dag wisselt of op Vandaag tikt) */
 function zetDagScroll() {
   const s = document.querySelector(".dagscroll"); if (!s) return;
-  s.scrollTop = vdScroll ?? +s.dataset.fvan * VANDAAG_UUR_H;
+  s.scrollTop = (vdScroll ?? +s.dataset.fvan) * +s.dataset.uurh;
   s.dataset.gezet = s.scrollTop;   // dit scrollen deed de app zelf: niet onthouden als "zelf gescrold"
 }
-document.addEventListener("scroll", (e) => { const s = e.target;
-  if (s?.classList?.contains?.("dagscroll") && Math.abs(s.scrollTop - +(s.dataset.gezet ?? -99)) > 2) vdScroll = s.scrollTop; }, true);
+document.addEventListener("scroll", (e) => { const s = e.target;   // onthouden in uren (de uurhoogte kan veranderen)
+  if (s?.classList?.contains?.("dagscroll") && Math.abs(s.scrollTop - +(s.dataset.gezet ?? -99)) > 2) vdScroll = s.scrollTop / +s.dataset.uurh; }, true);
+// ander scherm (draaien, venster groter/kleiner): de dag opnieuw passend maken; niet bij het in- en uitschuiven van de adresbalk
+let vdScherm = [globalThis.innerWidth, globalThis.innerHeight], vdSchermT = null;
+globalThis.addEventListener?.("resize", () => { clearTimeout(vdSchermT); vdSchermT = setTimeout(() => {
+  const [w, h] = [globalThis.innerWidth, globalThis.innerHeight];
+  if (Math.abs(w - vdScherm[0]) < 2 && Math.abs(h - vdScherm[1]) < 120) return;
+  vdScherm = [w, h];
+  if (huidige() === "vandaag" && document.querySelector(".dagscroll") && !document.querySelector("dialog[open]") && !document.activeElement?.matches?.("input,textarea,select")) render();
+}, 300); });
 /** De nu-lijn loopt mee en de gele rand gaat naar wat nu loopt, zonder de hele pagina opnieuw te tekenen */
 function nuBijwerken() {
   const nu = new Date();
@@ -6088,7 +6117,6 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
     else if (a === "werkweek") openWeek(w || "");
     else if (a === "week") { weekVerschuiving = w === "0" ? 0 : weekVerschuiving + +w; render(); }
     else if (a === "vdDag") { vdVerschuif = w === "0" ? 0 : vdVerschuif + +w; vdScroll = null; render(); }
-    else if (a === "vdScroll") { const sc = document.querySelector(".dagscroll"); if (sc) sc.scrollBy ? sc.scrollBy({ top: +w * VANDAAG_UUR_H, behavior: "smooth" }) : (sc.scrollTop += +w * VANDAAG_UUR_H); }
     else if (a === "plan") {
       const r = planAutomatisch(actieveOverzichten()); laatsteWaarschuwingen = r.waarschuwingen; bewaar();
       toast(`${r.blokken} blokken ingepland${r.waarschuwingen.length ? " · " + r.waarschuwingen.length + " waarschuwing(en)" : ""}`);
