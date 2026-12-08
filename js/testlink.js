@@ -13,10 +13,15 @@ export function veiligeTestlink(u) {
     return p.protocol === "https:" && !p.username && !p.password && p.hostname.includes(".") ? p.href : "";
   } catch { return ""; }
 }
+/** v174: een link naar Tijdkompas zelf is geen testomgeving (Tijdkompas heeft er geen: live = test). Telt dus niet als testlink,
+ *  anders krijg je onterecht '🚀 Goedkeuren en live zetten'. */
+export function isTijdkompas(u) {
+  try { const p = new URL(u); return p.hostname.toLowerCase() === "brennyc86.github.io" && /^\/tijdkompas(\/|$)/i.test(p.pathname); } catch { return false; }
+}
 /** Laatste testlink in een stuk tekst (of "") */
 export function testlinkUitTekst(tekst) {
   let uit = "";
-  for (const m of String(tekst || "").matchAll(PATROON)) uit = veiligeTestlink(m[1]) || uit;
+  for (const m of String(tekst || "").matchAll(PATROON)) { const u = veiligeTestlink(m[1]); if (u && !isTijdkompas(u)) uit = u; }
   return uit;
 }
 /** De nieuwste testlink die de agent bij deze taak meldde (logboek en gesprek, alleen wat van de agent komt) */

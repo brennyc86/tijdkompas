@@ -532,6 +532,35 @@ if (T("toud").ai.status !== "beoordelen" || aandacht("toud").length) fout(`oude 
   await aiVerwerk(bron([{ id: "mk2b", taak: "k2", door: "Claude", tijd: { toDate: () => new Date() }, status: "beoordelen", bericht: "Staat live op https://brennyc86.github.io/site/" }]));
   if (T("k2").status !== "klaar" || !/Staat live/.test(T("k2").ai.chat.at(-1)?.tekst || "")) fout("k2: melding 'staat live' na goedkeuren niet als bericht bij de taak");
   if (aandacht("k2").length) fout("k2: na de melding van de agent nog aandacht");
+  // v174: na akkoord is de taak af. De tekst aan de agent zegt dat hij niets meer hoeft te melden; komt er toch een bericht,
+  // dan stil: geen toast, geen 'Nieuwe berichten', geen teller, geen kaart ter beoordeling, status blijft goedgekeurd
+  if (!/je hoeft niets meer te melden\. Lukt het niet, stel dan een vraag\./.test(T("k2").ai.chat.find(m => /^🚀/.test(m.tekst || ""))?.tekst || "")) fout("k2: 🚀-tekst zegt niet dat de agent niets meer hoeft te melden");
+  scherm("#ai");
+  if (main.querySelector('.aiberichten [data-aiopen="k2"]') || kaart("k2")) fout("v174: bericht na akkoord staat als nieuw bericht/kaart op het AI-scherm");
+  const teller = () => document.querySelector("#nav a[data-v='ai'] .navteller")?.textContent || "";
+  const tellerVoor = teller();
+  if (document.querySelector("#toast")) document.querySelector("#toast").textContent = "";
+  await aiVerwerk(bron([{ id: "mk2c", taak: "k2", door: "Claude", tijd: { toDate: () => new Date() }, bericht: "Nog een verslagje" }]));
+  scherm("#ai");
+  if (teller() !== tellerVoor) fout(`v174: teller bij AI verandert door een bericht op een goedgekeurde taak: ${tellerVoor} → ${teller()}`);
+  if (main.querySelector('.aiberichten [data-aiopen="k2"]')) fout("v174: tweede bericht na akkoord staat bij 'Nieuwe berichten'");
+  if (/Claude over/.test(document.querySelector("#toast")?.textContent || "")) fout("v174: toast bij een bericht op een goedgekeurde taak");
+  if (T("k2").status !== "klaar" || !/Nog een verslagje/.test(T("k2").ai.chat.at(-1)?.tekst || "")) fout("v174: bericht na akkoord niet stil in het gesprek bewaard");
+  // de agent zet het live en meldt alleen een logboektekst: stil in het logboek, en de 🚀 vraagt geen aandacht meer
+  T("k2").ai.chat.push({ id: "ck2x", t: new Date().toISOString(), van: "ik", tekst: "🚀 Zet het live — goedgekeurd; je hoeft niets meer te melden. Lukt het niet, stel dan een vraag." });
+  if (aandacht("k2").length !== 1) fout("v174: 🚀 op goedgekeurde taak geeft geen aandacht");
+  await new Promise(r => setTimeout(r, 10));
+  await aiVerwerk(bron([{ id: "mk2d", taak: "k2", door: "Claude", tijd: { toDate: () => new Date() }, tekst: "Live gezet", status: "beoordelen" }]));
+  if (T("k2").status !== "klaar" || !T("k2").ai.log.some(l => l.id === "mk2d" && /Live gezet/.test(l.tekst))) fout("v174: logboektekst na akkoord niet bewaard");
+  if (aandacht("k2").length) fout("v174: na de logboektekst van de agent nog aandacht (de agent blijft seintjes krijgen)");
+  // een vraag (lukt live zetten niet) vraagt wél aandacht
+  await aiVerwerk(bron([{ id: "mk2e", taak: "k2", door: "Claude", tijd: { toDate: () => new Date() }, bericht: "Live zetten lukt niet: mag ik X?", vraag: true }]));
+  if (!/vraag over/.test(document.querySelector("#toast")?.textContent || "")) fout("v174: geen toast bij een vraag op een goedgekeurde taak");
+  scherm("#ai");
+  if (!main.querySelector('.aivragen [data-aiopen="k2"]')) fout("v174: vraag op een goedgekeurde taak staat niet bij Vragen");
+  // testlink naar Tijdkompas zelf is geen testomgeving (live = test): geen 🚀
+  if (testlinkVan({ ai: { log: [{ t: iso(2), door: "C", tekst: "Testlink: https://brennyc86.github.io/tijdkompas/#ai" }] } })) fout("v174: link naar Tijdkompas zelf telt als testlink");
+  if (testlinkVan({ ai: { log: [{ t: iso(2), door: "C", tekst: "Testlink: https://brennyc86.github.io/tijdkompas-test/" }] } }) !== "https://brennyc86.github.io/tijdkompas-test/") fout("v174: tijdkompas-test telt niet meer als testlink");
   // 4. taakvenster: zelfde knoppen
   location.hash = "#taken"; bewaar();
   klik(main.querySelector('.item[data-id="k3"]'), "k3 openen");

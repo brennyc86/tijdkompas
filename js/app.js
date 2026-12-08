@@ -1120,7 +1120,7 @@ function aiKlaarKnoppen(x, goedTekst = "✓ Goedkeuren") {
   const wachtLive = lk.includes("⏳");   // akkoord al gegeven (oude knop 🚀 of 'Alles live zetten'): de agent is ermee bezig
   const bekijk = aiBekijkKnop(x);
   const goed = (test || aiLiveOpen(x)) && !wachtLive
-    ? `<button type="button" class="knop klein prim" data-aigoedlive="${x.id}" data-aitype="${x.type}" title="Goedkeuren en ${naam} akkoord geven om het live te zetten; ${naam} meldt daarna waar het live staat">🚀 Goedkeuren en live zetten</button>`
+    ? `<button type="button" class="knop klein prim" data-aigoedlive="${x.id}" data-aitype="${x.type}" title="Goedkeuren en ${naam} akkoord geven om het live te zetten; daarmee is de taak voor jou af (${naam} meldt zich alleen nog als het niet lukt)">🚀 Goedkeuren en live zetten</button>`
     : `${wachtLive ? lk : ""}<button type="button" class="knop klein prim" data-aigoed="${x.id}" data-aitype="${x.type}">${goedTekst}</button>`;
   return `<div class="aiknoppen">${bekijk}${goed}<button type="button" class="knop klein" data-aiterug="${x.id}" data-aitype="${x.type}">↩ Terug naar ${naam}</button></div>`;
 }
@@ -1152,13 +1152,13 @@ function aiGoedkeurenZelf(x, open = []) {
   rondAf(x, null, new Date(), voor);
 }
 /** "🚀 Goedkeuren en live zetten" (v166): de agent krijgt in het gesprek het akkoord om live te zetten (dat geeft hem een
- *  seintje, ook bij een goedgekeurde taak) en de taak is meteen goedgekeurd: één klik. De agent meldt daarna met een bericht
- *  waar het live staat. bevestigd = al gevraagd (bekijk-tabblad): dan hier geen pop-up. */
+ *  seintje, ook bij een goedgekeurde taak) en de taak is meteen goedgekeurd: één klik. Daarna is hij voor jou af (v174): de agent
+ *  hoeft niets meer te melden, alleen een vraag als het niet lukt. bevestigd = al gevraagd (bekijk-tabblad): dan hier geen pop-up. */
 function aiGoedLive(x, bevestigd = false) {
   if (!x || x.status === "klaar" || !isAi(x)) return false;
   const open = x.type === "project" ? d().taken.filter(t => t.project === x.id && t.status !== "klaar") : [];
   if (open.length && !bevestigd && !confirm(`„${x.titel}” goedkeuren en live laten zetten? Ook de ${open.length} open ${open.length === 1 ? "taak" : "taken"} in dit project ${open.length === 1 ? "wordt" : "worden"} afgevinkt.`)) return false;
-  aiStuur(x, "🚀 Zet het live — goedgekeurd. Meld met een bericht waar het live staat (lukt het niet, stel dan een vraag).");
+  aiStuur(x, "🚀 Zet het live — goedgekeurd; je hoeft niets meer te melden. Lukt het niet, stel dan een vraag.");
   aiGoedkeurenZelf(x, open);
   return true;
 }
@@ -1401,8 +1401,9 @@ export async function aiVerwerk(bron = null) {
         const nieuwTekst = typeof m.nieuw === "string" ? aiNieuw(t, m) : "";
         if (nieuwTekst) iets = true;
         const x = taak(m.taak) || project(m.taak);
-        // na goedkeuren: alleen een bericht of een bestand van de agent komt nog bij de taak; de status blijft (afgerond)
-        const naAf = x && x.status === "klaar" && ((typeof m.bericht === "string" && m.bericht.trim()) || typeof m.bestand === "string");
+        // na goedkeuren: alleen een bericht, logboektekst of bestand van de agent komt nog bij de taak; de status blijft (afgerond).
+        // v174: dat gebeurt stil (geen seintje, geen 'nieuw bericht'): na akkoord is de taak voor jou af. Alleen een vraag meldt zich.
+        const naAf = x && x.status === "klaar" && ((typeof m.bericht === "string" && m.bericht.trim()) || (typeof m.tekst === "string" && m.tekst.trim()) || typeof m.bestand === "string");
         // verwerkt = deze melding is hier toegepast (of was dat al); anders laten liggen voor een venster/account dat de taak wél kan zien
         let verwerkt = alleenGebruik || typeof m.wacht === "string" || m.taak === "algemeen" || !!(x && (x.ai?.log || []).some(l => l.id === m.id)) || (x && x.status === "klaar" && !naAf);
         if (!alleenGebruik && x && isAi(x) && aiMag(t, x.id) && (x.status !== "klaar" || naAf) && !(x.ai?.log || []).some(l => l.id === m.id)) {
@@ -1416,7 +1417,7 @@ export async function aiVerwerk(bron = null) {
             if (Array.isArray(dl)) ai.deeltaken = dl.filter(y => y && typeof y.titel === "string" && y.titel.trim()).slice(0, 50).map((y, i) => ({ id: "d" + i, titel: y.titel.trim().slice(0, 200), klaar: !!y.klaar })); } catch {} }
           if (typeof m.bericht === "string" && m.bericht.trim()) {
             ai.chat = [...(x.ai?.chat || []), { id: m.id, t: m.tijd?.toDate?.()?.toISOString?.() || new Date().toISOString(), van: "ai", naam: t.naam, tekst: m.bericht.trim().slice(0, 4000), vraag: !!m.vraag }].slice(-100);
-            toast(m.vraag ? `❓ ${t.naam} heeft een vraag over „${x.titel}”` : `💬 ${t.naam} over „${x.titel}”`);
+            if (m.vraag || !naAf) toast(m.vraag ? `❓ ${t.naam} heeft een vraag over „${x.titel}”` : `💬 ${t.naam} over „${x.titel}”`);
           } else if (x.ai?.chat) ai.chat = x.ai.chat;
           const door = String(t.naam + (m.door && m.door !== t.naam ? ` (${m.door})` : "")).slice(0, 60);
           const delen = [nieuwTekst, m.status ? "Status: " + AISTATUS[m.status] : "", m.bericht ? (m.vraag ? "Vraag gesteld (zie gesprek)" : "Bericht (zie gesprek)") : "", typeof m.deeltaken === "string" ? `Deeltaken bijgewerkt (${ai.deeltaken.filter(y => y.klaar).length}/${ai.deeltaken.length} klaar)` : "", m.tekst ? String(m.tekst) : ""].filter(Boolean);
@@ -1428,7 +1429,7 @@ export async function aiVerwerk(bron = null) {
             if (bm && !(x.bestanden || []).some(y => y.id === bm.id) && (x.bestanden || []).length < GRENS.bestanden) {
               x.bestanden = [...(x.bestanden || []), bm];
               ai.log = [...ai.log.slice(0, -1), { ...ai.log.at(-1), tekst: [ai.log.at(-1)?.tekst, `Bestand: ${bm.naam}`].filter(Boolean).join(" — ").slice(0, 4000) }];
-              toast(`📎 ${t.naam} zette „${bm.naam}” bij „${x.titel}”`);
+              if (!naAf) toast(`📎 ${t.naam} zette „${bm.naam}” bij „${x.titel}”`);
             }
           }
           // links die de agent noemt (resultaat, voorbeeld, pull request…) komen bij de taak te staan, zodat je ze daar terugvindt
@@ -1479,8 +1480,9 @@ function aiEditorBlok(c, item, nieuw) {
 }
 /** Staat er een vraag van de agent open (laatste bericht is een vraag van hem)? */
 const aiVraagOpen = (x) => { const l = (x?.ai?.chat || []).at(-1); return !!(l && l.van === "ai" && l.vraag); };
-/** Een nieuw (ongelezen) bericht van de agent: het laatste in het gesprek is van hem, geen vraag, en je hebt de taak sindsdien niet geopend */
-const aiBerichtNieuw = (x) => { const l = (x?.ai?.chat || []).at(-1); return !!(l && l.van === "ai" && !l.vraag && String(l.t || "") > String(d().aiGelezen?.[x.id] || "")); };
+/** Een nieuw (ongelezen) bericht van de agent: het laatste in het gesprek is van hem, geen vraag, en je hebt de taak sindsdien niet geopend.
+ *  v174: niet bij een goedgekeurde taak — die is voor jou af; een bericht daarna staat stil in het gesprek (een vraag telt wel). */
+const aiBerichtNieuw = (x) => { const l = (x?.ai?.chat || []).at(-1); return !!(l && x.status !== "klaar" && l.van === "ai" && !l.vraag && String(l.t || "") > String(d().aiGelezen?.[x.id] || "")); };
 /** Bericht gelezen (taak geopend, beantwoord of 'gelezen' getikt) — op al je apparaten */
 function aiZetGelezen(x) {
   const l = (x?.ai?.chat || []).at(-1); if (!l || !aiBerichtNieuw(x)) return;

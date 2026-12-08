@@ -32,7 +32,7 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
 | `worker/agenda-doorgeef.js` | Cloudflare Worker ("doorgeefluik"); wordt **door de eigenaar** handmatig uitgerold |
 | `firestore.rules` | beveiligingsregels; worden **door de eigenaar** uitgerold |
 | `tests/veiligheid.mjs` | veiligheidstest (draait ook in GitHub Actions) |
-| `tests/ai-terug.mjs` | test terugsturen/antwoorden/goedkeuren van AI-taken en de 'aandacht' (seintje) op de AI-link, het versleuteld vastleggen van het seintje, en dat alleen je eigen Tijdkompas een agent aanstuurt (gedeelde lijsten, `ai.door`, berichten van een medelid) (ook in Actions) |
+| `tests/ai-terug.mjs` | test terugsturen/antwoorden/goedkeuren van AI-taken en de 'aandacht' (seintje) op de AI-link, het versleuteld vastleggen van het seintje, en dat alleen je eigen Tijdkompas een agent aanstuurt (gedeelde lijsten, `ai.door`, berichten van een medelid); v174: berichten na goedkeuren stil (geen toast/teller/nieuw bericht), logboektekst haalt de 🚀 uit 'aandacht', een vraag wel zichtbaar, testlink naar Tijdkompas zelf telt niet (ook in Actions) |
 | `tests/worker-gebruik.mjs` | test van het doorgeefluik zonder uitrollen (Firestore en AI nagebootst): het veld `gebruik` in meldingen (ontsmetten, niet bij `wachtend`, telt niet voor de daglimiet) en het meten van limieten/tokens/tegoed in de automatische routes (ook in Actions) |
 | `tests/worker-sein.mjs` | test van het doorgeefluik zonder uitrollen: het seintje van een agent staat bij de AI-link alleen versleuteld (`/sein/versleutel` alleen met geldig ID-token, blob alleen voor die ene AI-link, nooit een API-sleutel of webhook-adres in antwoorden of meldingen) (ook in Actions) |
 | `tests/worker-grenzen.mjs` | test van de grenzen in het doorgeefluik zonder uitrollen: centrale OpenAI-sleutel alleen voor `OPENAI_UIDS` en `OPENAI_MODELLEN`, hooguit 100 onverwerkte meldingen, agendalinks met hooguit 3 doorverwijzingen (elke stap gecontroleerd) en 5 MB (ook in Actions) |
@@ -81,6 +81,9 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
   per taak, zet af werk op "beoordelen" en rond nooit zelf een project af.
 - Staat iets in een test-/schaduwomgeving met een openbare link: regel `Testlink: https://…` in je melding en deeltaak "Live zetten …"
   toevoegen; pas live na 🚀 (zie `ai.md` §6). Zonder testomgeving: geen testlink en geen deeltaak "Live zetten".
+  De regel `Testlink:` alleen voor de testomgeving van díe taak, nooit als voorbeeld (anders krijgt de eigenaar onterecht 🚀).
+  Na goedkeuren (ook na 🚀) is de taak voor de eigenaar af: geen verslag meer sturen; alleen een korte `tekst` in het logboek,
+  of een `vraag` als live zetten niet lukt (v174: berichten bij een goedgekeurde taak komen stil binnen).
   Bij Tijdkompas zelf is "live zetten" het mergen van je pull request: dat doet de eigenaar. Zet de link naar de pull request
   in je melding en laat de taak op 'beoordelen' staan.
 - Twijfel je of een andere AI iets beter kan: stel voor om er een aparte taak voor die AI van te maken,
