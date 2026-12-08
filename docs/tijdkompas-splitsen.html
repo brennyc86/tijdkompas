@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tijdkompas splitsen? Werk en privé — mogelijkheden</title>
+<style>
+  :root { --bg:#0f1a24; --kaart:#162533; --tekst:#e8eef3; --zacht:#9fb3c4; --accent:#f2b84b; --ja:#3fa66a; --deels:#d99a2b; --nee:#c4524a; --lijn:#2a3d4f; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--tekst); font:17px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #dias { display:flex; height:100%; overflow-x:auto; overflow-y:hidden; scroll-snap-type:x mandatory; scroll-behavior:smooth; -webkit-overflow-scrolling:touch; scrollbar-width:none; }
+  #dias::-webkit-scrollbar { display:none; }
+  section { flex:0 0 100%; height:100%; overflow-y:auto; scroll-snap-align:start; padding:28px 22px 96px; }
+  .binnen { max-width:900px; margin:0 auto; }
+  h1 { font-size:1.9em; line-height:1.2; margin:.4em 0 .3em; }
+  h2 { font-size:1.4em; margin:.2em 0 .6em; color:var(--accent); }
+  h3 { font-size:1.05em; margin:1em 0 .3em; }
+  p, li { margin:.3em 0; }
+  ul { padding-left:1.2em; margin:.3em 0; }
+  .nr { color:var(--zacht); font-size:.85em; letter-spacing:.05em; text-transform:uppercase; }
+  .kaart { background:var(--kaart); border:1px solid var(--lijn); border-radius:12px; padding:12px 16px; margin:10px 0; }
+  .twee { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  @media (max-width:640px) { .twee { grid-template-columns:1fr; } body { font-size:16px; } h1 { font-size:1.6em; } }
+  .plus h3 { color:var(--ja); } .min h3 { color:var(--nee); }
+  .zacht { color:var(--zacht); }
+  .label { display:inline-block; padding:1px 8px; border-radius:20px; font-size:.82em; font-weight:600; color:#fff; white-space:nowrap; }
+  .ja { background:var(--ja); } .deels { background:var(--deels); } .nee { background:var(--nee); }
+  .tabelvak { overflow-x:auto; margin:10px 0; }
+  table { border-collapse:collapse; min-width:720px; width:100%; font-size:.9em; }
+  th, td { border:1px solid var(--lijn); padding:6px 8px; text-align:left; vertical-align:top; }
+  th { background:var(--kaart); }
+  .advies { border-left:4px solid var(--accent); }
+  ol.route li { margin:.5em 0; }
+  code { background:#0b131b; padding:0 4px; border-radius:4px; font-size:.92em; }
+  nav { position:fixed; left:0; right:0; bottom:0; display:flex; align-items:center; justify-content:center; gap:14px; padding:10px 10px calc(10px + env(safe-area-inset-bottom)); background:rgba(15,26,36,.94); border-top:1px solid var(--lijn); }
+  nav a, nav button { min-width:56px; min-height:48px; display:inline-flex; align-items:center; justify-content:center; border-radius:10px; border:1px solid var(--lijn); background:var(--kaart); color:var(--tekst); font-size:1.3em; text-decoration:none; cursor:pointer; }
+  #teller { min-width:70px; text-align:center; color:var(--zacht); font-size:.95em; }
+  .inhoud a { color:var(--accent); }
+  @media print { #dias { display:block; height:auto; overflow:visible; } section { height:auto; page-break-after:always; } nav { display:none; } }
+</style>
+</head>
+<body>
+<main id="dias">
+
+<!-- 1 -->
+<section id="d1"><div class="binnen">
+  <p class="nr">Tijdkompas · analyse · 8 december 2026 · basis: v175</p>
+  <h1>Tijdkompas splitsen?<br>Werk en privé uit elkaar houden</h1>
+  <p class="zacht">Swipe of gebruik de pijltjes (ook op het toetsenbord).</p>
+  <div class="kaart">
+    <p><b>De vraag:</b> hoe zorgen we dat (1) de werkagenda, (2) werktaken en (3) de keuze welke AI aan werk mag zitten, onder controle van kantoor komen, terwijl Tijdkompas één werk/privé-tool blijft die vanuit beide kanten verbeterd kan worden?</p>
+  </div>
+  <div class="kaart advies">
+    <p><b>In het kort:</b> nu meteen een <b>werkbeleid in de huidige Tijdkompas</b> (optie C) als snelle winst, en als eindbeeld <b>één codebase met twee installaties</b> (optie B): een privé-installatie bij jou en een werkinstallatie op infrastructuur van kantoor, het liefst Microsoft. Een losse kopie (fork) raad ik af vanwege het onderhoud.</p>
+  </div>
+  <p class="zacht">Inhoud: huidige situatie, de 3 risico's, opties A t/m E, vergelijking, advies en route, open vragen voor kantoor.</p>
+</div></section>
+
+<!-- 2 -->
+<section id="d2"><div class="binnen">
+  <p class="nr">Huidige situatie · 1/2</p>
+  <h2>Waar staan je werkgegevens nu?</h2>
+  <div class="kaart"><h3>De app zelf</h3><p>GitHub Pages (openbaar). Alleen code, geen gegevens.</p></div>
+  <div class="kaart"><h3>Je gegevens: Firestore in jouw Firebase-project</h3>
+    <ul>
+      <li>Je werkinlog en privé-inlog zijn twee accounts in <b>hetzelfde privé-Firebase-project</b> (Google Cloud).</li>
+      <li>Ze zijn <b>gelinkt</b>: elk account is lid van de lijsten van het andere en mag het gebruikersdocument van het andere lezen. Je privé-inlog kan dus technisch alle werklijsten lezen en bewerken.</li>
+      <li><b>Werkagenda:</b> afspraken uit Outlook/Google komen <b>met titel en plaats</b> in je gebruikersdocument in Firestore, zodat elk apparaat dezelfde agenda ziet. Sinds v175 toont het scherm de andere inlog als neutraal blok, maar de gegevens zelf zijn wel leesbaar voor het gelinkte account.</li>
+      <li><b>Werktaken:</b> in Firestore, of in je eigen OneDrive als je een lijst daar opslaat (dan staan in Firestore alleen een verwijzing en tijden).</li>
+    </ul></div>
+  <div class="kaart"><h3>Worker tijdkompas-agenda (jouw Cloudflare)</h3>
+    <p>Haalt gepubliceerde agenda's (.ics) op, geeft je abonneer-link (.ics) door, bedient de AI-links en zet bestanden in de KV-opslag <b>tijdkompas-bestanden</b>. Leest daarvoor uit Firestore.</p></div>
+  <div class="kaart"><h3>Google en Microsoft</h3>
+    <p>Agenda en Taken/To Do worden in de browser gekoppeld (Google-inlog, en MSAL + Microsoft Graph voor Outlook/To Do). De toegangssleutels blijven op het apparaat.</p></div>
+</div></section>
+
+<!-- 3 -->
+<section id="d3"><div class="binnen">
+  <p class="nr">Huidige situatie · 2/2</p>
+  <h2>Wie (welke AI) kan wat?</h2>
+  <div class="kaart"><h3>AI-link = geheime link per agent</h3>
+    <ul>
+      <li>Wie de link heeft, leest de taken die aan die agent zijn toegewezen (met omschrijving, gesprek en bestanden) en kan meldingen terugsturen.</li>
+      <li>De link controleert <b>niet welke AI</b> erachter zit. Claude, Grok of iets anders: voor Tijdkompas is het dezelfde link.</li>
+    </ul></div>
+  <div class="kaart"><h3>Automatische AI via de Worker</h3>
+    <p>Met een eigen API-sleutel roept de Worker zelf <b>Gemini, OpenAI, Grok of OpenRouter</b> aan en stuurt daarbij de taakinhoud mee.</p></div>
+  <div class="kaart"><h3>Geen onderscheid werk/privé bij het toewijzen</h3>
+    <p>Een taak uit een werklijst kan nu gewoon aan elke agent worden gegeven. De werk/privé-scheiding van v168 gaat over de <b>weergave</b> (eerst je eigen inlog, dan het gelinkte account licht). Toegang wordt er niet mee geregeld.</p></div>
+</div></section>
+
+<!-- 4 -->
+<section id="d4"><div class="binnen">
+  <p class="nr">De drie aandachtspunten</p>
+  <h2>De risico's concreet</h2>
+  <div class="kaart"><h3>1. Werkagenda</h3>
+    <p>Titels en plaatsen van werkafspraken staan in een privé-Google Cloud-project, buiten zicht van kantoor. Je privé-account kan ze lezen. Een gepubliceerde Outlook-link (.ics) is leesbaar voor iedereen die de link heeft.</p></div>
+  <div class="kaart"><h3>2. Werktaken</h3>
+    <p>Inhoud van werktaken staat in privé-Firestore, wordt gedeeld met je privé-inlog en gaat via een AI-link naar buiten. Kantoor kan niet zien of terughalen wat waar staat.</p></div>
+  <div class="kaart"><h3>3. Niet-goedgekeurde AI</h3>
+    <p>Niets houdt een werktaak voor Grok tegen, behalve jijzelf. <b>Eerlijk:</b> geen enkele techniek houdt kopiëren en plakken naar een andere AI helemaal tegen. Wat wel kan: er is geen <i>makkelijke</i> weg, het beleid ligt vast, en kantoor kan het controleren.</p></div>
+  <div class="kaart advies"><p><b>De kern:</b> alles staat nu onder <b>privébeheer</b>. Hoe netjes het ook is gebouwd, je werkgever heeft er geen regie over. Elke oplossing draait om de vraag: wie beheert de plek waar werkgegevens staan, en wie bepaalt welke AI erbij mag?</p></div>
+</div></section>
+
+<!-- 5 -->
+<section id="d5"><div class="binnen">
+  <p class="nr">Optie A · jouw idee</p>
+  <h2>A. Aparte kantoorkopie (fork) op werk-infrastructuur</h2>
+  <p>De Claude van kantoor bouwt op basis van instructies een duplicaat dat kantoor beheert. Het liefst helemaal in Microsoft:</p>
+  <ul>
+    <li><b>Hosting:</b> Azure Static Web Apps, inloggen met <b>Entra ID</b> (alleen werkaccounts, met de regels voor voorwaardelijke toegang van kantoor).</li>
+    <li><b>Server:</b> Azure Functions in plaats van de Worker.</li>
+    <li><b>Opslag:</b> Cosmos DB of Table Storage, of SharePoint-lijsten/Dataverse.</li>
+    <li><b>Koppelingen:</b> Microsoft Graph voor de Outlook-agenda, To Do en Planner.</li>
+    <li><b>AI:</b> alleen wat kantoor toestaat (Copilot, Azure OpenAI, de door werk goedgekeurde Claude).</li>
+    <li><b>Uitwisseling met privé:</b> alleen bezet-blokken (begin en eind, zonder titel), in beide richtingen.</li>
+  </ul>
+  <div class="twee">
+    <div class="kaart plus"><h3>Voordelen</h3><ul><li>Dekt 1, 2 en 3 volledig, onder regie van kantoor.</li><li>Past bij een Microsoft-kantoor; IT kan auditen.</li><li>Geen werkgegevens meer bij jou privé.</li></ul></div>
+    <div class="kaart min"><h3>Nadelen</h3><ul><li><b>Twee producten:</b> de kopie loopt meteen uit de pas. Elke verbetering moet je twee keer bouwen.</li><li>De opslag en synchronisatie (het gevoeligste deel, waar dataverlies dreigt) moeten opnieuw voor Azure.</li><li>Veel werk voor IT en voor de Claude van kantoor.</li></ul></div>
+  </div>
+  <p><b>IT moet:</b> een app registreren in Entra, Graph-rechten geven (bijv. <code>Calendars.ReadWrite</code>, <code>Tasks.ReadWrite</code>, voor Planner ook groepsrechten; meestal is <b>toestemming van een beheerder</b> nodig), een Azure-abonnement regelen en het AI-beleid vastleggen.<br>
+  <b>Kosten:</b> Azure zelf is goedkoop (Static Web Apps gratis of rond € 9 per maand, Functions meestal binnen de gratis bundel, opslag een paar euro). Het zit vooral in de uren. <b>Onderhoud:</b> hoog.</p>
+</div></section>
+
+<!-- 6 -->
+<section id="d6"><div class="binnen">
+  <p class="nr">Optie B</p>
+  <h2>B. Eén codebase, twee installaties</h2>
+  <p>Dezelfde repo en dezelfde releases, met per omgeving een <b>configuratiebestand</b> (bijv. <code>omgeving.json</code>) dat vastlegt:</p>
+  <ul>
+    <li>hoe je inlogt (Firebase met Google/Microsoft, of Entra ID);</li>
+    <li>waar de gegevens staan (Firestore, of later via een Azure-opslaglaag);</li>
+    <li>welk serveradres er is (Worker of Azure Function);</li>
+    <li><b>welke AI's zijn toegestaan</b>; dit staat in de configuratie en is niet in de app zelf te wijzigen;</li>
+    <li>wat er naar de andere installatie mag (bijv. alleen bezet-blokken).</li>
+  </ul>
+  <p>Privé: zoals nu (github.io, jouw Firebase en Cloudflare). Werk: hosting van kantoor, met een eigen Firebase/Cloudflare van kantoor (snel, de code kan dat al bijna) of met Azure (later, als de opslaglaag er is).</p>
+  <div class="kaart"><h3>Input vanuit twee kanten</h3>
+    <ul>
+      <li>Eén bron (upstream). De werkinstallatie <b>legt een release vast</b> (bijv. v180), test die en rolt hem zelf uit. Niets komt er ongezien in.</li>
+      <li>Verzoeken komen als taak in Tijdkompas of als issue. De Claude van kantoor mag wijzigingen voorstellen in de vorm van code, nooit in de vorm van gegevens.</li>
+      <li>Wat alleen voor werk is, staat achter een instelling in de configuratie. Zo profiteren beide kanten van elke verbetering.</li>
+    </ul></div>
+  <div class="twee">
+    <div class="kaart plus"><h3>Voordelen</h3><ul><li>Dekt 1, 2 en 3, en kantoor beheert de werkinstallatie en het AI-beleid.</li><li>Eén product, weinig uit-de-pas-lopen.</li><li>In stappen te doen: eerst met Firebase/Cloudflare van kantoor, later naar Azure.</li></ul></div>
+    <div class="kaart min"><h3>Nadelen</h3><ul><li>Eenmalig werk om de code instelbaar te maken; voor Azure moet de opslaglaag opnieuw, met zware tests.</li><li>Kantoor moet code accepteren die uit jouw repo komt (beoordelen en vastleggen).</li><li>Wie is eigenaar van de code? Dat moet je afspreken (zie de laatste dia).</li></ul></div>
+  </div>
+  <p><b>Kosten:</b> € 0 met de gratis lagen van Firebase en Cloudflare, Azure zoals bij A. <b>Onderhoud:</b> laag tot middel.</p>
+</div></section>
+
+<!-- 7 -->
+<section id="d7"><div class="binnen">
+  <p class="nr">Optie C · kan nu</p>
+  <h2>C. Werkbeleid binnen de huidige Tijdkompas</h2>
+  <ul>
+    <li><b>Werkinlog markeren als 'werk'</b> (bijv. aan het e-maildomein).</li>
+    <li><b>Lijst met toegestane AI's per inlog:</b> taken uit werklijsten kunnen alleen naar goedgekeurde agenten. Toewijzen aan Grok en automatische AI (Gemini, OpenAI, Grok, OpenRouter) staan uit voor werk. Dat wordt afgedwongen in de app <b>én</b> in de Worker: die geeft werktaken niet aan een niet-toegestane agent.</li>
+    <li><b>Werkagenda alleen als bezet-blok in de cloud:</b> titels en plaatsen blijven op het apparaat. Zo gaat het nu al bij lijsten in je eigen schijf.</li>
+    <li><b>Werklijsten in de OneDrive van werk</b> (bestaat al): de inhoud blijft bij Microsoft, in Firestore staan alleen een verwijzing en tijden.</li>
+    <li>Het gelinkte privé-account wordt <b>niet meer automatisch lid</b> van werklijsten.</li>
+    <li>Eventueel: werkgegevens versleutelen met een sleutel die alleen op het werkapparaat staat.</li>
+  </ul>
+  <div class="twee">
+    <div class="kaart plus"><h3>Voordelen</h3><ul><li>Snel (dagen), € 0, en nu al winst.</li><li>De lijst met toegestane AI's is meteen het beleid dat in optie B naar kantoor kan.</li></ul></div>
+    <div class="kaart min"><h3>Nadelen</h3><ul><li>Draait nog steeds op privé-infrastructuur; kantoor heeft geen regie.</li><li>Punt 3 is zelfregulering: jij beheert de lijst, en een geheime link blijft te kopiëren.</li></ul></div>
+  </div>
+  <p>Dekking: 1 <span class="label deels">grotendeels</span> 2 <span class="label deels">grotendeels</span> 3 <span class="label deels">drempel, niet waterdicht</span></p>
+</div></section>
+
+<!-- 8 -->
+<section id="d8"><div class="binnen">
+  <p class="nr">Optie D</p>
+  <h2>D. Werk blijft in Microsoft, Tijdkompas ziet alleen 'bezet'</h2>
+  <ul>
+    <li><b>Werkagenda:</b> Outlook publiceert 'alleen beschikbaarheid' (een .ics zonder titels), of Tijdkompas vraagt via Graph alleen vrij/bezet op. Tijdkompas toont een bezet-blok.</li>
+    <li><b>Werktaken:</b> blijven in To Do of Planner, met Copilot als werk-AI. Tijdkompas plant alleen privé en reserveert een werkblok.</li>
+  </ul>
+  <div class="twee">
+    <div class="kaart plus"><h3>Voordelen</h3><ul><li>Eenvoudig, nauwelijks IT-werk, € 0.</li><li>Dekt 1, 2 en 3: werk blijft helemaal binnen het beleid van kantoor.</li></ul></div>
+    <div class="kaart min"><h3>Nadelen</h3><ul><li>Tijdkompas verliest zijn werkfunctie: geen werktaken plannen en geen AI-agenten voor werk.</li><li>Agenda's buiten de organisatie publiceren staat bij veel organisaties uit; dat bepaalt IT.</li><li>Twee aparte werelden, het tegenovergestelde van één werk/privé-tool.</li></ul></div>
+  </div>
+  <p class="zacht">Dit is de terugvaloptie als kantoor zegt: geen werkgegevens in Tijdkompas.</p>
+</div></section>
+
+<!-- 9 -->
+<section id="d9"><div class="binnen">
+  <p class="nr">Optie E · varianten en aanvullingen</p>
+  <h2>E. Andere varianten</h2>
+  <div class="kaart"><h3>E1. Werkmodus alleen lokaal</h3><p>Werkgegevens staan alleen op de werklaptop (in de browser), met de OneDrive van werk als back-up. Er komt niets bij jou in de cloud. Eenvoudig, maar zonder synchronisatie naar je telefoon, behalve via OneDrive.</p></div>
+  <div class="kaart"><h3>E2. De werkinstallatie als tabblad in Teams</h3><p>Bovenop B of A: Tijdkompas als Teams-app met eenmalige aanmelding (Entra). Vertrouwd voor IT en collega's, en het past bij een Microsoft-kantoor.</p></div>
+  <div class="kaart"><h3>E3. AI-toegang alleen met een werkidentiteit</h3><p>In de werkinstallatie geen geheime link, maar een Entra-token: alleen AI-diensten die IT heeft geregistreerd komen erin. Daarvoor kan de AI-link een MCP-koppeling worden (al voorbereid in <code>ai.md</code> §6), zodat bijv. Copilot Studio of de Claude van kantoor hem als connector gebruikt. <b>Dit is de enige manier waarop punt 3 echt technisch wordt afgedwongen.</b></p></div>
+  <div class="kaart"><h3>E4. Uitwisseling via een feed, niet via gelinkte accounts</h3><p>De werkinstallatie publiceert alleen bezet-blokken (eventueel met 'Werk' en reistijd). Privé ziet ze als neutraal blok, zoals sinds v175 al gebeurt, maar zonder dat het privé-account bij de werkgegevens kan. Andersom gaan privé-afspraken als 'bezet' naar werk.</p></div>
+</div></section>
+
+<!-- 10 -->
+<section id="d10"><div class="binnen">
+  <p class="nr">Vergelijking</p>
+  <h2>Naast elkaar</h2>
+  <div class="tabelvak"><table>
+    <tr><th></th><th>1 Agenda</th><th>2 Taken</th><th>3 AI-controle</th><th>Regie</th><th>Werk voor IT</th><th>Onderhoud</th><th>Kosten</th><th>Doorlooptijd</th></tr>
+    <tr><th>A Fork op Microsoft</th><td><span class="label ja">ja</span></td><td><span class="label ja">ja</span></td><td><span class="label ja">ja</span></td><td>kantoor</td><td>veel (Entra, Graph, Azure)</td><td><span class="label nee">hoog, 2 codebases</span></td><td>Azure laag, veel uren</td><td>maanden</td></tr>
+    <tr><th>B Eén code, twee installaties</th><td><span class="label ja">ja</span></td><td><span class="label ja">ja</span></td><td><span class="label ja">ja</span> (configuratie van kantoor)</td><td>kantoor (werk), jij (privé)</td><td>middel (Firebase/CF) tot veel (Azure)</td><td><span class="label ja">laag–middel</span></td><td>€ 0 tot Azure laag</td><td>weken (Firebase/CF), maanden (Azure)</td></tr>
+    <tr><th>C Werkbeleid in huidige app</th><td><span class="label deels">deels</span></td><td><span class="label deels">deels</span></td><td><span class="label deels">drempel</span></td><td>jij</td><td>geen</td><td><span class="label ja">laag</span></td><td>€ 0</td><td>dagen</td></tr>
+    <tr><th>D Werk blijft in Microsoft</th><td><span class="label ja">alleen bezet</span></td><td><span class="label ja">ja</span></td><td><span class="label ja">ja (Copilot)</span></td><td>kantoor</td><td>weinig</td><td><span class="label ja">laag</span></td><td>€ 0</td><td>dagen, maar geen werkfunctie</td></tr>
+    <tr><th>E3 AI via werkidentiteit</th><td>n.v.t.</td><td>n.v.t.</td><td><span class="label ja">sterkst</span></td><td>kantoor</td><td>app-registratie</td><td>middel</td><td>laag</td><td>aanvulling op A/B</td></tr>
+  </table></div>
+  <p class="zacht">Op telefoon kun je de tabel opzij schuiven.</p>
+</div></section>
+
+<!-- 11 -->
+<section id="d11"><div class="binnen">
+  <p class="nr">Advies</p>
+  <h2>Advies en route</h2>
+  <div class="kaart advies"><p><b>Advies: begin met C en groei naar B. Kies voor de werkinstallatie de Microsoft-infrastructuur als kantoor dat wil, en voeg E3 toe voor AI-toegang. Geen losse fork (A).</b></p>
+    <p>Waarom: C haalt nu al de grootste risico's weg zonder dat iemand iets hoeft goed te keuren. B geeft kantoor de regie die A ook geeft, maar je houdt één Tijdkompas dat vanuit twee kanten beter wordt. Jouw idee van de Claude van kantoor blijft staan, alleen bouwt die geen duplicaat: hij installeert dezelfde release met de configuratie van kantoor en bouwt alleen wat er voor werk bij moet (bijv. de Azure-opslaglaag). Die wijzigingen komen dan ook upstream terecht.</p></div>
+  <ol class="route">
+    <li><b>Nu (C, een paar versies):</b> werkinlog markeren, toegestane AI's per inlog in de app en de Worker (Grok en automatische AI uit voor werk), werkagenda alleen als bezet-blok in de cloud, werklijsten bij voorkeur in de OneDrive van werk, privé niet meer automatisch lid van werklijsten.</li>
+    <li><b>Gesprek met IT</b> aan de hand van deze dia's: mag Tijdkompas werkgegevens verwerken, en zo ja waar? Welke AI's zijn toegestaan? Willen ze een app-registratie in Entra?</li>
+    <li><b>Voorbereiden op B:</b> instellingen (Firebase, Worker-adres, toegestane AI's, uitwisseling) naar een configuratiebestand per omgeving; uitwisseling via een bezet-feed (E4) in plaats van gelinkte accounts.</li>
+    <li><b>Werkinstallatie:</b> eerst met Firebase/Cloudflare van kantoor (snel), of meteen met Azure als IT dat eist. Releases vastleggen, verzoeken via taken of issues.</li>
+    <li><b>Later:</b> AI-toegang met een werkidentiteit (E3/MCP), eventueel een Teams-tabblad (E2).</li>
+  </ol>
+  <p class="zacht">Zegt IT nee tegen alles: dan wordt het D, en blijft Tijdkompas privé met werk als bezet-blok.</p>
+</div></section>
+
+<!-- 12 -->
+<section id="d12"><div class="binnen">
+  <p class="nr">Eerlijk: onzekerheden</p>
+  <h2>Wat we nog niet weten</h2>
+  <ul>
+    <li><b>Werk-IT beslist.</b> Of werkgegevens buiten Microsoft mogen (AVG, verwerkersovereenkomst, informatiebeveiligingsbeleid), en welke AI's toegestaan zijn, kan ik niet voor ze invullen.</li>
+    <li><b>Graph-rechten</b> vragen bij veel organisaties toestemming van een beheerder. Dat je Outlook nu misschien al kunt koppelen, wil niet zeggen dat het mag.</li>
+    <li><b>Agenda publiceren</b> naar buiten (.ics) staat vaak uit, of alleen op 'beschikbaarheid'.</li>
+    <li><b>Eigendom van de code:</b> wat de Claude van kantoor in werktijd bouwt, kan van je werkgever zijn. Spreek vooraf een licentie af (bijv. open source of gedeeld gebruik), anders kan een verbetering niet terug naar privé.</li>
+    <li><b>Een Azure-opslaglaag</b> raakt het gevoeligste deel van Tijdkompas (synchronisatie). Dat kan, maar alleen met tests die oude apparaten nabootsen, en dat kost tijd.</li>
+    <li><b>Kosten</b> zijn grove schattingen van de prijslijsten. Wat kantoor zelf rekent (licenties, beheer), weet ik niet.</li>
+    <li>Geen enkele oplossing houdt <b>kopiëren en plakken</b> naar een andere AI tegen. Dat blijft een kwestie van beleid en vertrouwen.</li>
+  </ul>
+  <div class="kaart"><h3>Vragen voor kantoor</h3>
+    <ol><li>Mogen werkagenda en werktaken in een eigen tool, en op wiens infrastructuur?</li><li>Welke AI-diensten zijn goedgekeurd voor werk?</li><li>Mag er een app-registratie in Entra komen, met welke Graph-rechten?</li><li>Wie wordt eigenaar van de werkinstallatie en van de code die op kantoor gemaakt wordt?</li></ol></div>
+</div></section>
+
+</main>
+<nav>
+  <a id="vorige" href="#d1" aria-label="Vorige dia">&#8592;</a>
+  <span id="teller">1 / 12</span>
+  <a id="volgende" href="#d2" aria-label="Volgende dia">&#8594;</a>
+</nav>
+<script>
+(function () {
+  var dias = document.getElementById("dias"), secties = dias.querySelectorAll("section"), n = secties.length;
+  var teller = document.getElementById("teller"), vorige = document.getElementById("vorige"), volgende = document.getElementById("volgende");
+  function huidig() { return Math.round(dias.scrollLeft / dias.clientWidth); }
+  function ga(i) { i = Math.max(0, Math.min(n - 1, i)); dias.scrollTo({ left: i * dias.clientWidth, behavior: "smooth" }); }
+  function bij() { var i = huidig(); teller.textContent = (i + 1) + " / " + n; vorige.href = "#d" + Math.max(1, i); volgende.href = "#d" + Math.min(n, i + 2); }
+  vorige.addEventListener("click", function (e) { e.preventDefault(); ga(huidig() - 1); });
+  volgende.addEventListener("click", function (e) { e.preventDefault(); ga(huidig() + 1); });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "ArrowRight" || e.key === "PageDown") { e.preventDefault(); ga(huidig() + 1); }
+    if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); ga(huidig() - 1); }
+  });
+  dias.addEventListener("scroll", function () { bij(); }, { passive: true });
+  window.addEventListener("resize", function () { ga(huidig()); });
+  bij();
+})();
+</script>
+</body>
+</html>
