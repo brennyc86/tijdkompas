@@ -4,6 +4,10 @@ Tijdkompas verhuist van https://brennyc86.github.io/tijdkompas/ naar **https://t
 Sinds **v178** werkt de app op beide adressen. Er staat nog **geen** `CNAME`-bestand in de repo en er is nog geen custom domain
 ingesteld bij GitHub Pages: zolang de DNS niet naar GitHub wijst, zou dat de app onbereikbaar maken.
 
+> **Bekend open punt (8 dec 2026):** de Azure-omleidings-URI voor tijdkompas.nl is bewust nog niet toegevoegd. Daardoor werken de
+> Microsoft-koppelingen (Outlook-agenda, To Do, OneDrive) op het nieuwe domein niet, tot de stap "Microsoft (Azure)" hieronder gedaan is.
+> Dat is geen fout. Inloggen met Microsoft via Firebase loopt via `…firebaseapp.com` en blijft wel werken.
+
 ## Deel 1 — Brendan: nu al doen (mag vóór de DNS, ongeveer 15 minuten)
 Volgorde maakt niet uit. Het oude adres blijft gewoon werken.
 
