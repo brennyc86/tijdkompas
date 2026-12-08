@@ -383,6 +383,9 @@ function opnieuw() { stop(); if (auth.currentUser) aangemeld(auth.currentUser).c
 
 // ---------- gelinkte accounts: hun agenda en planning meelezen ----------
 const familieDocs = new Map(), familieSubs = new Map();
+/** Alleen voor tests (tests/vandaag-agenda.mjs): het meegelezen document van een gelinkt account nabootsen; alleen in het geheugen,
+ *  schrijft niets naar Firestore. null = weghalen. */
+export function testFamilieDoc(u, x) { if (x) familieDocs.set(u, x); else familieDocs.delete(u); }
 function abonneerFamilie() {
   const andere = cloud.familie.filter(u => u !== sessie.ik);
   for (const [u, f] of familieSubs) if (!andere.includes(u)) { f(); familieSubs.delete(u); familieDocs.delete(u); }
