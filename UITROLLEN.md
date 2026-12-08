@@ -1,8 +1,12 @@
 # Eigen domein: tijdkompas.nl (voorbereid in v178)
 
 Tijdkompas verhuist van https://brennyc86.github.io/tijdkompas/ naar **https://tijdkompas.nl/** (hosting blijft GitHub Pages).
-Sinds **v178** werkt de app op beide adressen. Er staat nog **geen** `CNAME`-bestand in de repo en er is nog geen custom domain
-ingesteld bij GitHub Pages: zolang de DNS niet naar GitHub wijst, zou dat de app onbereikbaar maken.
+**Stand 8 dec 2026: omgeschakeld (v179/v180).** `CNAME` staat in de repo, het domein is ingesteld bij Pages, het certificaat
+(Let's Encrypt, tijdkompas.nl + www, verloopt 8 mrt 2027 en wordt door GitHub vernieuwd) is er en HTTPS is afgedwongen. Het oude adres en
+www sturen door naar https://tijdkompas.nl/. De AI-adressen staan op tijdkompas.nl. Let op: GitHub begon pas aan het certificaat nadat het
+domein via de API was weggehaald en opnieuw ingesteld (GitHub haalt daarbij zelf `CNAME` weg en zet het terug).
+Nog open voor Brendan: Google OAuth-origins (deel 1), Azure (bewust uitgesteld, zie hieronder), domein verifiëren (deel 2, laatste punt)
+en per apparaat opnieuw inloggen/installeren (deel 3, punt 8).
 
 > **Bekend open punt (8 dec 2026):** de Azure-omleidings-URI voor tijdkompas.nl is bewust nog niet toegevoegd. Daardoor werken de
 > Microsoft-koppelingen (Outlook-agenda, To Do, OneDrive) op het nieuwe domein niet, tot de stap "Microsoft (Azure)" hieronder gedaan is.
