@@ -227,6 +227,12 @@ export function ontsmet(n) {
     if (!["auto", "fiets", "ov", "lopen"].includes(n.instellingen.vervoer)) delete n.instellingen.vervoer;
     if (typeof n.instellingen.mapsSleutel !== "string" || !/^[A-Za-z0-9_-]{0,80}$/.test(n.instellingen.mapsSleutel)) delete n.instellingen.mapsSleutel;
     if (n.instellingen.routes != null) n.instellingen.routes = n.instellingen.routes !== false;
+    // v176: keuzes bij een botsing werk/privé: { sleutel: { k: "kennis" | "probleem", t } }, hooguit 300
+    if (n.instellingen.botsKeuzes != null) {
+      const b = n.instellingen.botsKeuzes;
+      n.instellingen.botsKeuzes = Object.fromEntries(Object.entries(b && typeof b === "object" && !Array.isArray(b) ? b : {})
+        .filter(([s, v]) => /^[a-z0-9-]{1,40}$/.test(s) && ["kennis", "probleem"].includes(v?.k)).slice(-300).map(([s, v]) => [s, { k: v.k, t: String(v.t || "").slice(0, 30) }]));
+    }
     // v172: voorkeur voorlezen (meeneembaar tussen apparaten): stemnaam als tekst, taalcode, snelheid 0,8–1,4
     if (n.instellingen.voorlezen != null) {
       const v = n.instellingen.voorlezen, r = Number(v?.snelheid);

@@ -20,7 +20,7 @@ import { spraakVak, voorleesKnop, spraakStart, spraakMelding, voorleesInstelling
 import { bestandenKunnen, bestandUpload, bestandLink, bestandWeg, bestandAccept, grootteTekst, bestandIcoon } from "./bestanden.js";
 import { VERVOER, vervoer, bron as routeBron, routeStand, mapsSleutel, routesAan, opRoute, wisRoutes, isFysiek, routeUitleg, reistijdenLijst, reistijdWeg, reistijdZelf, isKamer, reistijd as routeReistijd } from "./route.js";
 import { familieSchrijfAgendas, verzoekenVoorMij, verzoekGedaan, idToken } from "./cloud.js";
-import { appStaat, laadFouten, allesEchtGeladen, alleAgenten, aiSein, seinVastleggen, aiLijstMag, aiGedeeldAan, lijstAlleenFamilie, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, losVanHoofd, losVanHoofdMogelijk, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink,
+import { appStaat, laadFouten, allesEchtGeladen, alleAgenten, aiSein, seinVastleggen, aiLijstMag, aiGedeeldAan, lijstAlleenFamilie, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieBotsKeuzes, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, losVanHoofd, losVanHoofdMogelijk, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink,
          koppel as koppelStaat, vraagKoppelcode, gebruikKoppelcode, beantwoordKoppel, stopKoppelcode, stuurBevestiging, controleerBevestiging } from "./cloud.js";
 familieHaak.agenda = familieAgenda;
 familieHaak.instVan = (o) => (ingelogd() && gelinkteInfo(o)?.inst) || null;
@@ -155,6 +155,7 @@ function markeerFocus(root) {
   }
 }
 let weekVerschuiving = 0;
+let vdVerschuif = 0, vdScroll = null;   // v176: Vandaag in je agenda: welke dag (t.o.v. vandaag) en zelf gescrold (null = op het focusvenster)
 let laatsteWaarschuwingen = [];
 
 function actieveOverzichten() {
@@ -742,6 +743,7 @@ function render() {
   if (v === "boodschappen" && inv) { const n = $("#bsInvoer"); if (n) { n.value = bsTekst; if (bsFocus) { n.focus(); try { n.setSelectionRange(bsPos, bsPos); } catch {} } } }
   markeerFocus(main);
   if (v === "matrix") activeerSlepen();
+  if (v === "vandaag") zetDagScroll();
   if ((v === "agenda" || v === "vandaag") && (verbindingen().length || (d().agendaLinks || []).length) && !doeOphalen.bezig && Date.now() - new Date(d().agendaSync || 0) > 15 * 60e3) {
     doeOphalen.bezig = true; doeOphalen(true).finally(() => { doeOphalen.bezig = false; });
   }
@@ -752,7 +754,7 @@ function render() {
   zetThema();
   if (dlg3.open && instOpen) tekenInst();
 }
-window.addEventListener("hashchange", () => { standen.delete(main); render(); window.scrollTo(0, 0); });
+window.addEventListener("hashchange", () => { standen.delete(main); if (huidige() === "vandaag") { vdVerschuif = 0; vdScroll = null; } render(); window.scrollTo(0, 0); });
 opslag.luister(({ stil } = {}) => { if (!stil) planSchrijven(); feedsLater(); aiLater(); famAgendaLater(); render(); });
 // Een gelinkt account (jij in een andere rol) plande iets uit één van mijn lijsten: dat zet ik in mijn eigen agenda,
 // en ik werk het bij of haal het weg als dat account het verschuift of verwijdert.
@@ -847,6 +849,7 @@ function vandaag() {
   ${weekplanBlok()}
   ${herplanBlok()}
   ${botsingBlok()}
+  ${botsingenVandaag()}
   ${aiVandaagRegel()}
   ${buitenBlok()}
   ${snelInvoer()}
@@ -876,15 +879,17 @@ function vandaag() {
 }
 
 /**
- * v175: welk stuk van vandaag 'Vandaag in je agenda' laat zien.
- * Werkinlog (beschikbaarWeergave: werk): je werkdag, van vertrek naar je werk tot thuiskomst (werktijden + reistijd);
- * zonder werktijden vandaag de hele wakkere dag. Privé-inlog: je vrije tijd; op een werkdag vanaf je theoretische
- * thuiskomst (einde werk + reistijd), werk je 's middags of 's avonds juist tot je vertrek; ligt je werk midden op de dag,
- * dan de hele dag (je werk staat er dan als neutraal blok in). Op een vrije dag: de hele wakkere dag (je beschikbaarheid,
- * anders 7:00–22:30). Eigen afspraken en blokken die nog moeten komen, vallen er altijd in. Op hele en halve uren, minstens 2 uur.
+ * v175/v176: op welk stuk van de dag 'Vandaag in je agenda' focust (de hele dag is te zien door te scrollen).
+ * Werkinlog (beschikbaarWeergave: werk): je werkdag, van vertrek naar je werk tot thuiskomst (werktijden + reistijd), en wat
+ * van je andere inlog daar overheen valt (bijv. 's ochtends eerst naar de tandarts, dan door naar kantoor) helemaal.
+ * Zonder werktijden en zonder eigen afspraken: een vrije dag (alleen de datum). Privé-inlog: je vrije tijd; heb je vóór of na
+ * je werk minder dan een uur, dan telt dat stukje niet en zie je alleen het grote deel (meestal vanaf je thuiskomst: einde werk
+ * + reistijd); heb je ervoor én erna minstens een uur, dan de hele dag (je werk als neutraal blok). Een vrije dag: de hele
+ * wakkere dag (je beschikbaarheid, anders 7:00–22:30). Eigen afspraken en blokken (vandaag: die nog moeten komen) vallen er
+ * altijd in. Op hele en halve uren, minstens 3 uur.
  */
 function vandaagVenster(dag, W, act) {
-  const I = dagIndeling(dag), X = dagItems(dag, act);
+  const I = dagIndeling(dag), X = dagItems(dag, act, { reisFam: true });
   const uur = (t) => (new Date(t) - dag) / 36e5, fmt = (u) => `${Math.floor(u)}:${String(Math.round(u % 1 * 60)).padStart(2, "0")}`;
   const wakker = I.beschikbaar.length ? [Math.min(...I.beschikbaar.map(x => uur(x[0]))), Math.max(...I.beschikbaar.map(x => uur(x[1])))] : [7, 22.5];
   // je werkdag: de vaste tijden van je werklijst(en) (werkinlog) of van alle lijsten met vaste tijden (privé), plus de reistijd ervoor en erna
@@ -896,38 +901,59 @@ function vandaagVenster(dag, W, act) {
     for (const r of I.reis) if (werkL.includes(r.lijst) && uur(r.b) >= a - 4 && uur(r.a) <= b + 4) { a = Math.min(a, uur(r.a)); b = Math.max(b, uur(r.b)); }
     werk = [a, b];
   }
-  let [a, b] = wakker, uitleg;
-  if (I.weg) uitleg = `Vandaag ben je weg${I.weg.reden ? " (" + I.weg.reden + ")" : ""}: je hele dag`;
-  else if (W.werk) {
+  const nu = new Date(), isVandaag = dagStr(dag) === dagStr(nu);
+  const eigen = [...X.eigenAfspr, ...X.eigenPlan].filter(x => !isVandaag || new Date(x.eind) > nu);
+  let [a, b] = wakker, uitleg, leeg = false;
+  if (W.werk) {
     if (werk) { [a, b] = werk; uitleg = `Je werkdag: ${fmt(a)}–${fmt(b)}, met reistijd`; }
-    else uitleg = "Vandaag geen werktijden: je hele dag";
-  } else if (werk) {
-    const voor = werk[0] - wakker[0], na = wakker[1] - werk[1];
-    if (voor < 2 && na >= 1) { a = werk[1]; uitleg = `Je vrije tijd vanaf ${fmt(werk[1])}: thuis na je werk en de reistijd`; }
-    else if (na < 2 && voor >= 1) { b = werk[0]; uitleg = `Je vrije tijd tot ${fmt(werk[0])}: dan vertrek je naar je werk`; }
-    else uitleg = "Je hele dag; je werk staat erin";
+    else { uitleg = I.weg ? `Vrije dag${I.weg.reden ? " (" + I.weg.reden + ")" : ""}` : "Vrije dag: geen werktijden"; leeg = !X.eigenAfspr.length && !X.eigenPlan.length; }
+  } else if (I.weg) uitleg = `Je bent weg${I.weg.reden ? " (" + I.weg.reden + ")" : ""}: je hele dag`;
+  else if (werk) {
+    const voor = werk[0] - wakker[0] >= 1, na = wakker[1] - werk[1] >= 1;
+    if (voor && na) uitleg = "Je hele dag; je werk staat erin";
+    else if (na) { a = werk[1]; uitleg = `Je vrije tijd vanaf ${fmt(werk[1])}: thuis na je werk en de reistijd`; }
+    else if (voor) { b = werk[0]; uitleg = `Je vrije tijd tot ${fmt(werk[0])}: dan vertrek je naar je werk`; }
+    else uitleg = "Je werk vult vandaag de dag";
   } else uitleg = "Vrije dag: je hele dag";
-  // eigen afspraken en blokken die nog moeten komen niet wegvallen
-  const nu = new Date();
   const [a0, b0] = [a, b];
-  for (const x of [...X.eigenAfspr, ...X.eigenPlan]) if (new Date(x.eind) > nu) { a = Math.min(a, uur(x.start)); b = Math.max(b, uur(x.eind)); }
-  if (a < a0 - .01 || b > b0 + .01) uitleg += " · ruimer door je eigen afspraken";
+  // wat van je andere inlog over je werkdag/vrije tijd heen valt, helemaal (met reistijd)
+  for (const n of andereBlokken(I, X, W.werk).samen) if (uur(n.a) < b && uur(n.b) > a) { a = Math.min(a, uur(n.a)); b = Math.max(b, uur(n.b)); }
+  // eigen afspraken en blokken niet laten wegvallen
+  for (const x of eigen) { a = Math.min(a, uur(x.start)); b = Math.max(b, uur(x.eind)); }
+  if (a < a0 - .01 || b > b0 + .01) uitleg += " · ruimer door je afspraken";
   a = Math.max(0, Math.floor(a * 2) / 2); b = Math.min(24, Math.ceil(b * 2) / 2);
-  if (b - a < 2) { b = Math.min(24, a + 2); a = Math.max(0, b - 2); }
-  return { vanU: a, totU: b, uitleg };
+  if (b - a < 3) { b = Math.min(24, a + 3); a = Math.max(0, b - 3); }
+  return { vanU: a, totU: b, uitleg, leeg };
 }
-/** v175: 'Vandaag in je agenda' als tijdlijn van alleen vandaag, ingezoomd op je werkdag (werkinlog) of je vrije tijd (privé),
- *  met de nu-lijn en een gele rand om wat nu loopt; wat van je andere inlog is, staat er neutraal in ("Werkafspraak"). */
+/** v175: 'Vandaag in je agenda' als tijdlijn, gefocust op je werkdag (werkinlog) of je vrije tijd (privé), met de nu-lijn en een
+ *  gele rand om wat nu loopt; wat van je andere inlog is, staat er neutraal in ("Werkafspraak"). v176: ◀ Vandaag ▶ om een dag
+ *  verder of terug te kijken, de datum erboven, en de hele dag (0–24 uur) te zien door te scrollen of met ▲/▼. */
 const VANDAAG_UUR_H = 56;
 function vandaagAgenda() {
-  const nu = new Date(), dag = new Date(nu.getFullYear(), nu.getMonth(), nu.getDate());
+  const nu = new Date(), dag = new Date(nu.getFullYear(), nu.getMonth(), nu.getDate() + vdVerschuif);
   const act = actieveOverzichten(), W = beschikbaarWeergave(act), V = vandaagVenster(dag, W, act);
-  const X = dagItems(dag, act), leeg = !X.eigenAfspr.length && !X.eigenPlan.length;
-  return `<h3 class="metknop">Vandaag in je agenda <a class="knop klein" href="#agenda" title="De hele week in de agenda">📅 Agenda</a></h3>
-      <p class="hint dagtijduitleg">${esc(V.uitleg)} <button type="button" class="knop klein" data-beschikbaarwissel title="Je werkdag of je vrije tijd laten zien? Tik om te wisselen; wordt per account onthouden (ook in de agenda)${W.keuze ? "" : " — nu automatisch gekozen"}">${W.werk ? "🏢 Werkdag" : "🏠 Vrije tijd"} ⇄</button></p>
-      <div class="dagtijd" style="--uurH:${VANDAAG_UUR_H}px">${urenKolom(V.vanU, V.totU, VANDAAG_UUR_H)}${dagKolom(dag, { W, act, vanU: V.vanU, totU: V.totU, uurH: VANDAAG_UUR_H, focus: { ander: W.werk ? "Privé" : "Werk" } })}</div>
-      ${leeg ? `<div class="hint" style="margin-top:6px">Nog niets ingepland. <a href="#agenda">Open de agenda</a> en laat Tijdkompas je dag vullen.</div>` : ""}`;
+  const X = dagItems(dag, act), H = VANDAAG_UUR_H;
+  const wanneer = { "-1": "gisteren", 0: "vandaag", 1: "morgen" }[vdVerschuif];
+  const datum = `${DAGLANG[dag.getDay()].replace(/^./, c => c.toUpperCase())} ${dag.getDate()} ${MAAND[dag.getMonth()]}${dag.getFullYear() !== nu.getFullYear() ? " " + dag.getFullYear() : ""}`;
+  const kop = `<h3 class="metknop">${vdVerschuif ? "In je agenda" : "Vandaag in je agenda"} <a class="knop klein" href="#agenda" title="De hele week in de agenda">📅 Agenda</a></h3>
+      <div class="vdnav"><button type="button" class="knop" data-actie="vdDag" data-w="-1" aria-label="Een dag eerder" title="Een dag eerder">◀</button>
+        <button type="button" class="knop${vdVerschuif ? "" : " prim"}" data-actie="vdDag" data-w="0" title="Terug naar vandaag">Vandaag</button>
+        <button type="button" class="knop" data-actie="vdDag" data-w="1" aria-label="Een dag later" title="Een dag later">▶</button></div>
+      <div class="vddatum" data-vddag="${dagStr(dag)}"><b>${esc(datum)}</b>${wanneer && vdVerschuif ? ` <span class="hint">(${wanneer})</span>` : ""}</div>`;
+  if (V.leeg) return kop + `<p class="hint vdvrij">🌴 ${esc(V.uitleg)}</p>`;
+  return kop + `<p class="hint dagtijduitleg">${esc(V.uitleg)}</p>
+      <div class="dagscrollrand"><button type="button" class="knop klein vdschuif" data-actie="vdScroll" data-w="-2" title="Eerder op de dag kijken">▲ eerder</button>
+      <div class="dagscroll" data-fvan="${V.vanU}" data-ftot="${V.totU}" data-vandaag="${dagStr(nu)}" style="height:${(V.totU - V.vanU) * H}px">
+        <div class="dagtijd" style="--uurH:${H}px">${urenKolom(0, 24, H)}${dagKolom(dag, { W, act, vanU: 0, totU: 24, uurH: H, focus: { ander: W.werk ? "Privé" : "Werk" } })}</div></div>
+      <button type="button" class="knop klein vdschuif" data-actie="vdScroll" data-w="2" title="Later op de dag kijken">▼ later</button></div>
+      ${!X.eigenAfspr.length && !X.eigenPlan.length ? `<div class="hint" style="margin-top:6px">Nog niets ingepland. <a href="#agenda">Open de agenda</a> en laat Tijdkompas je dag vullen.</div>` : ""}`;
 }
+/** Na het tekenen: de tijdlijn op het focusvenster zetten, of laten waar je zelf naartoe scrolde (tot je van dag wisselt of op Vandaag tikt) */
+function zetDagScroll() {
+  const s = document.querySelector(".dagscroll"); if (!s) return;
+  s.scrollTop = vdScroll ?? +s.dataset.fvan * VANDAAG_UUR_H;
+}
+document.addEventListener("scroll", (e) => { if (e.target?.classList?.contains?.("dagscroll")) vdScroll = e.target.scrollTop; }, true);
 /** De nu-lijn loopt mee en de gele rand gaat naar wat nu loopt, zonder de hele pagina opnieuw te tekenen */
 function nuBijwerken() {
   const nu = new Date();
@@ -939,8 +965,8 @@ function nuBijwerken() {
   }
   for (const el of document.querySelectorAll("[data-nua]")) el.classList.toggle("nu", +el.dataset.nua <= +nu && +nu < +el.dataset.nub);
   // na middernacht: Vandaag opnieuw (niet terwijl je iets invult)
-  const v = document.querySelector(".wdag.focus");
-  if (v && v.dataset.dag !== dagStr(nu) && !document.querySelector("dialog[open]") && !document.activeElement?.matches?.("input,textarea,select")) render();
+  const s = document.querySelector(".dagscroll[data-vandaag]");
+  if (s && s.dataset.vandaag !== dagStr(nu) && !document.querySelector("dialog[open]") && !document.activeElement?.matches?.("input,textarea,select")) render();
 }
 setInterval(nuBijwerken, 30e3);
 
@@ -1998,11 +2024,115 @@ function dagItems(dag, act, { reisFam = false } = {}) {
   return { fam, inDag, afspr, eigenAfspr, anderAfspr, plan, eigenPlan: plan.filter(b => !blokGekoppeld(b)), anderPlan: plan.filter(b => blokGekoppeld(b)),
            famPlan: fam.planning.filter(b => reisFam || b.soort !== "reis").filter(inDag) };
 }
+/** Een afspraak met de reistijd ervoor en erna: de reisbanden uit dagIndeling die er direct aan vastzitten (heen vanaf huis of
+ *  je vorige plek, terug naar huis, of door naar je werk) (v176) */
+function metReis(ev, I, opgenomen = null) {
+  let a = new Date(ev.start), b = new Date(ev.eind), reis = false;
+  const naam = ev.titel || "Afspraak", s = +a, e = +b;
+  for (const r of I.reis) {
+    const heen = r.richting !== "terug" && r.afspraak === naam && +r.b === s;
+    const na = +r.a === e && (r.richting === "terug" ? r.afspraak === naam : r.vanAfspraak === naam);
+    if (!heen && !na) continue;
+    if (r.a < a) a = r.a;
+    if (r.b > b) b = r.b;
+    opgenomen?.add(r); reis = true;
+  }
+  return [a, b, reis];
+}
+/**
+ * Wat van je andere inlog is, als neutrale blokken (v175/v176): elke afspraak met de reistijd ervoor en erna, hun planning en
+ * blokken uit hun lijsten; met je privé-inlog ook je werktijden met de reistijd erheen en terug ("Werk"). Samengevoegd waar
+ * ze aansluiten of overlappen.
+ */
+function andereBlokken(I, X, werkModus) {
+  const los = [], opgenomen = new Set(), neutraalVast = new Set();
+  for (const ev of X.anderAfspr) { const [a, b, reis] = metReis(ev, I, opgenomen); los.push({ a, b, afspraak: true, reis }); }
+  for (const b of [...X.anderPlan, ...X.famPlan]) los.push({ a: new Date(b.start), b: new Date(b.eind), reis: b.soort === "reis" });
+  if (!werkModus) {
+    for (const v of I.vast) { neutraalVast.add(v); los.push({ a: v.a, b: v.b, werk: true }); }
+    for (const r of I.reis) if (r.lijst && !opgenomen.has(r) && I.vast.some(v => v.lijst === r.lijst)) { opgenomen.add(r); los.push({ a: r.a, b: r.b, reis: true, werk: true }); }
+  }
+  los.sort((p, q) => p.a - q.a);
+  const samen = [];
+  for (const n of los) { const s = samen.at(-1);
+    if (s && n.a <= s.b) { if (n.b > s.b) s.b = n.b; s.afspraak ||= n.afspraak; s.reis ||= n.reis; s.werk ||= n.werk; } else samen.push({ ...n }); }
+  return { samen, opgenomen, neutraalVast, geheim: new Set(X.anderAfspr.map(ev => ev.titel || "Afspraak")) };
+}
+/** Overlappende blokken allemaal zichtbaar (v176): wat later begint (of bij gelijk begin korter is) schuift een baan naar rechts */
+function banen(items) {
+  const uit = new Map(), eind = [];
+  for (const x of [...items].sort((p, q) => p.a - q.a || (q.b - q.a) - (p.b - p.a))) {
+    let i = eind.findIndex(e => e <= +x.a);
+    if (i < 0) { i = eind.length; eind.push(0); }
+    eind[i] = +x.b; uit.set(x.k, i);
+  }
+  return uit;
+}
+
+// ---------- v176: werk en privé botsen (een eigen afspraak overlapt met een afspraak van je andere inlog, met reistijd) ----------
+/** Je keuze per afspraakpaar: { sleutel: { k: "kennis" | "probleem", t } }, in je instellingen (gaat mee naar je andere apparaten);
+ *  die van je andere inlog telt ook, de nieuwste keuze wint. De sleutel is aan beide kanten gelijk en bevat geen titels. */
+function botsKeuzes() {
+  const uit = { ...familieBotsKeuzes() };
+  for (const [s, v] of Object.entries(d().instellingen?.botsKeuzes || {})) if (!uit[s] || String(v.t) >= String(uit[s].t)) uit[s] = v;
+  return uit;
+}
+const botsSleutel = (x, y) => [vingerafdruk(x.id + "|" + x.start), vingerafdruk(y.id + "|" + y.start)].sort().join("-");
+function dagBotsingen(dag, act) {
+  const X = dagItems(dag, act);
+  if (!X.anderAfspr.length || !X.eigenAfspr.length) return [];
+  const I = dagIndeling(dag), k = botsKeuzes(), uit = [];
+  const ander = X.anderAfspr.map(ev => { const [a, b] = metReis(ev, I); return { ev, a, b }; });
+  for (const ev of X.eigenAfspr) {
+    const [a, b] = metReis(ev, I);
+    for (const y of ander) if (y.a < b && y.b > a) { const s = botsSleutel(ev, y.ev); uit.push({ eigen: ev, a, b, ander: y, sleutel: s, keuze: k[s]?.k || "" }); }
+  }
+  return uit;
+}
+/** Eén botsing als regel met de keuze Kennisgeving / Probleem; van de andere inlog alleen soort en tijd */
+function botsRegel(c, andereNaam) {
+  const tijd = (a, b) => `${fmtTijd(a)}–${fmtTijd(b)}`;
+  return `<div class="linkrij botsrij${c.keuze === "probleem" ? " probleem" : ""}"><span>${c.keuze === "probleem" ? "⚠️" : "⚖️"}</span>
+    <span><b>${esc(dagKort(c.a))} ${tijd(c.a, c.b)}</b> ${esc(c.eigen.titel || "Afspraak")}${+c.a !== +new Date(c.eigen.start) || +c.b !== +new Date(c.eigen.eind) ? " (met reistijd)" : ""}
+      <br><small class="hint">botst met een ${andereNaam} ${tijd(c.ander.a, c.ander.b)}${+c.ander.a !== +new Date(c.ander.ev.start) || +c.ander.b !== +new Date(c.ander.ev.eind) ? " (met reistijd)" : ""}${c.keuze === "probleem" ? " — <b>gemarkeerd als probleem</b>" : ""}</small></span>
+    <span class="rij" style="gap:6px"><button type="button" class="knop klein" data-botskeuze="${c.sleutel}|kennis" aria-pressed="${c.keuze === "kennis"}" title="Weet ik, mag zo blijven: geen melding meer">Kennisgeving (negeren)</button>
+    <button type="button" class="knop klein" data-botskeuze="${c.sleutel}|probleem" aria-pressed="${c.keuze === "probleem"}" title="Dit moet ik oplossen: blijft hier staan">Probleem</button></span></div>`;
+}
+const andereNaamVan = (W) => W.werk ? "privéafspraak" : "werkafspraak";
+/** Op Vandaag: botsingen van vandaag en de komende 6 dagen die nog geen kennisgeving zijn */
+function botsingenVandaag() {
+  if ((sessie.familie || []).length < 2) return "";
+  const act = actieveOverzichten(), W = beschikbaarWeergave(act), nu = new Date(), uit = [];
+  for (let i = 0; i < 7; i++) uit.push(...dagBotsingen(new Date(nu.getFullYear(), nu.getMonth(), nu.getDate() + i), act).filter(c => c.keuze !== "kennis" && c.b > nu));
+  if (!uit.length) return "";
+  return `<div class="paneel botsingen botsapp"><b>⚖️ Werk en privé botsen (${uit.length})</b>
+    <p class="hint" style="margin:4px 0 8px">Een afspraak van je ${W.werk ? "privé" : "werk"}-inlog valt (met reistijd) over een afspraak van jou. Is het alleen ter kennisgeving, dan verdwijnt de melding; een probleem blijft staan.</p>
+    <div class="lijst">${uit.slice(0, 8).map(c => botsRegel(c, andereNaamVan(W))).join("")}${uit.length > 8 ? `<div class="hint">+ ${uit.length - 8} meer</div>` : ""}</div></div>`;
+}
+/** Bij een afspraak (afspraakvenster): botst hij met een afspraak van je andere inlog? */
+function botsingBijAfspraak(ev) {
+  if ((sessie.familie || []).length < 2) return "";
+  const a = new Date(ev.start), act = actieveOverzichten(), W = beschikbaarWeergave(act);
+  const c = dagBotsingen(new Date(a.getFullYear(), a.getMonth(), a.getDate()), act).filter(c => c.eigen.id === ev.id || c.ander.ev.id === ev.id);
+  return c.length ? `<div class="paneel botsingen">${c.map(x => botsRegel(x, andereNaamVan(W))).join("")}</div>` : "";
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest?.("[data-botskeuze]"); if (!b) return;
+  const [s, k] = b.dataset.botskeuze.split("|");
+  if (!/^[a-z0-9-]{1,40}$/.test(s) || !["kennis", "probleem"].includes(k)) return;
+  const oud = Object.entries(d().instellingen?.botsKeuzes || {}).filter(([x]) => x !== s).slice(-299);
+  d().instellingen = { ...(d().instellingen || {}), botsKeuzes: Object.fromEntries([...oud, [s, { k, t: new Date().toISOString() }]]) };
+  for (const x of document.querySelectorAll(`[data-botskeuze^="${s}|"]`)) x.setAttribute("aria-pressed", String(x.dataset.botskeuze === s + "|" + k));
+  bewaar();
+  toast(k === "kennis" ? "Ter kennisgeving: je krijgt hier geen melding meer van" : "Gemarkeerd als probleem: hij blijft op Vandaag staan tot je hem oplost");
+});
+
 /**
  * Eén dag als kolom met tijdlijn: de agenda-week en (v175) 'Vandaag in je agenda'. vanU/totU: welk stuk van de dag (in uren,
  * ook een half uur), uurH: pixels per uur. Met focus = { ander: "Werk" | "Privé" } (alleen Vandaag): wat bij je andere inlog
  * hoort, wordt één neutraal blok ("Werkafspraak", of "Werk" voor je werktijden) inclusief de reistijd ervoor en erna, zonder
- * titel, plaats of klik; alleen wat in het venster valt; wat nu loopt krijgt een gele rand (class "nu").
+ * titel, plaats of klik; alleen wat in het venster valt; wat nu loopt krijgt een gele rand (class "nu"). Overlappende blokken
+ * schuiven naar rechts (v176, ook in de week).
  */
 function dagKolom(dag, { W, act, vanU = UUR_VAN, totU = UUR_TOT, uurH = UUR_H, focus = null } = {}) {
   const nu = new Date();
@@ -2029,38 +2159,28 @@ function dagKolom(dag, { W, act, vanU = UUR_VAN, totU = UUR_TOT, uurH = UUR_H, f
   const beschikb = I.weg ? "" : aftrekken([[dagVan, dagTot]], beschikbaarVak).map(([a, b]) => band(a, b, "nietbeschikb", "", werkModus ? "Buiten je werktijden" : "Niet beschikbaar (vaste tijden van een lijst, of buiten je vrije tijd)")).join("");
 
   // ---- Vandaag (focus): wat van je andere inlog is, als neutrale blokken met de reistijd erbij ----
-  const neutraal = [], opgenomen = new Set(), neutraalVast = new Set();
-  let geheim = new Set();
-  if (focus) {
-    for (const ev of X.anderAfspr) {
-      let a = new Date(ev.start), b = new Date(ev.eind); const naam = ev.titel || "Afspraak"; let reis = false;
-      for (const r of I.reis) {
-        if (r.afspraak !== naam) continue;
-        if (r.richting !== "terug" && +r.b === +a) { if (r.a < a) a = r.a; opgenomen.add(r); reis = true; }
-        if (r.richting === "terug" && +r.a === +b) { if (r.b > b) b = r.b; opgenomen.add(r); reis = true; }
-      }
-      neutraal.push({ a, b, afspraak: true, reis });
-    }
-    geheim = new Set(X.anderAfspr.map(ev => ev.titel || "Afspraak"));
-    for (const b of [...X.anderPlan, ...X.famPlan]) neutraal.push({ a: new Date(b.start), b: new Date(b.eind), reis: b.soort === "reis" });
-    // privé-inlog: je werktijden (van welke lijst ook) zijn "Werk", met de reistijd erheen en terug
-    if (!werkModus) for (const v of I.vast) { neutraalVast.add(v); neutraal.push({ a: v.a, b: v.b, werk: true }); }
-    for (const r of I.reis) if (!werkModus && r.lijst && I.vast.some(v => v.lijst === r.lijst)) { opgenomen.add(r); neutraal.push({ a: r.a, b: r.b, reis: true, werk: true }); }
-  }
-  neutraal.sort((p, q) => p.a - q.a);
-  const samen = [];
-  for (const n of neutraal) { const s = samen.at(-1);
-    if (s && n.a <= s.b) { if (n.b > s.b) s.b = n.b; s.afspraak ||= n.afspraak; s.reis ||= n.reis; s.werk ||= n.werk; } else samen.push({ ...n }); }
-  const neutraalHtml = samen.filter(n => zien(n.a, n.b)).map(n => {
+  const A = focus ? andereBlokken(I, X, werkModus) : { samen: [], opgenomen: new Set(), neutraalVast: new Set(), geheim: new Set() };
+  const afsprLijst = (focus ? X.eigenAfspr : X.afspr).filter(ev => zien(ev.start, ev.eind));
+  const famLijst = focus ? [] : X.famPlan;
+  const blokLijst = (focus ? X.eigenPlan : X.plan).filter(b => zien(b.start, b.eind));
+  const neutraalLijst = A.samen.filter(n => zien(n.a, n.b));
+  // banen: overlappende blokken naast elkaar
+  const B = banen([...afsprLijst.map(ev => ({ k: "e" + ev.id + (ev.vanUid || ""), a: new Date(ev.start), b: new Date(ev.eind) })),
+    ...famLijst.map((b, i) => ({ k: "f" + i, a: new Date(b.start), b: new Date(b.eind) })),
+    ...blokLijst.map(b => ({ k: "p" + b.id, a: new Date(b.start), b: new Date(b.eind) })),
+    ...neutraalLijst.map((n, i) => ({ k: "n" + i, a: n.a, b: n.b }))]);
+  const baan = (k) => { const i = B.get(k) || 0; return i ? `left:calc(${Math.min(i, 2) * 30}% + 3px);z-index:${4 + i};` : ""; };
+  // botsingen (alleen Vandaag): eigen afspraken die nog niet ter kennisgeving zijn, krijgen ⚠️
+  const botst = new Set(focus ? dagBotsingen(dag, act).filter(c => c.keuze !== "kennis").map(c => c.eigen.id) : []);
+
+  const neutraalHtml = neutraalLijst.map((n, i) => {
     const lab = n.afspraak && !n.werk ? `${focus.ander}afspraak` : focus.ander, ic = focus.ander === "Werk" ? "💼" : "🏠";
     const t = Math.max(0, y(n.a)), h = Math.max(18, Math.min(hoogte, y(n.b)) - t);
-    return `<div class="wblok neutraal${nuK(n.a, n.b)}"${nuD(n.a, n.b)} style="top:${t}px;height:${h - 2}px" title="${esc(lab)} ${fmtTijd(n.a)}–${fmtTijd(n.b)}${n.reis ? " (inclusief reistijd)" : ""} · van je andere inlog">
-      <b>${ic} ${esc(lab)}</b>${h > 30 || focus ? `<span class="btijd">${fmtTijd(n.a)}–${fmtTijd(n.b)}${n.reis ? " · incl. reistijd" : ""}</span>` : ""}</div>`;
+    return `<div class="wblok neutraal${nuK(n.a, n.b)}"${nuD(n.a, n.b)} style="${baan("n" + i)}top:${t}px;height:${h - 2}px" title="${esc(lab)} ${fmtTijd(n.a)}–${fmtTijd(n.b)}${n.reis ? " (inclusief reistijd)" : ""} · van je andere inlog">
+      <b>${ic} ${esc(lab)}</b><span class="btijd">${fmtTijd(n.a)}–${fmtTijd(n.b)}${n.reis ? " · incl. reistijd" : ""}</span></div>`;
   }).join("");
 
-  // een eigen item dat over een neutraal blok valt, schuift opzij (het neutrale blok blijft leesbaar en je eigen item valt op)
-  const opN = (a, b) => focus && samen.some(n => n.a < new Date(b) && n.b > new Date(a)) ? " opneutraal" : "";
-  const vast = I.vast.filter(v => !neutraalVast.has(v)).map(v => {
+  const vast = I.vast.filter(v => !A.neutraalVast.has(v)).map(v => {
     const o = overzicht(v.lijst), l = locatie(v.locatie), eigen = werkModus && werkLijsten.includes(v.lijst);
     const titel = `${o.naam}${l ? " · " + l.naam : ""}${v.bron === "rooster" ? " (rooster uit agenda)" : ""}`;
     // het label bovenin het tijdvak; bij je eigen werktijden aantikbaar om die dag thuis ↔ op kantoor te wisselen
@@ -2072,38 +2192,38 @@ function dagKolom(dag, { W, act, vanU = UUR_VAN, totU = UUR_TOT, uurH = UUR_H, f
     return band(v.a, v.b, "eldersband", "", `${v.reden || "Cursus / elders"}${l ? " · " + l.naam : ""} (${o?.naam || ""}) — hier wordt niets ingepland`, `<span class="vlabel">🎓 ${esc(v.reden || "")}</span>`); }).join("")
     + (I.weg ? `<div class="wegband" title="Hele dag weg${esc(I.weg.reden ? " — " + I.weg.reden : "")}: hier wordt niets ingepland"><span>✈️ ${esc(I.weg.reden || "Weg")}</span></div>` : "");
   // reistijd van/naar een afspraak van je andere inlog (die niet in het neutrale blok zit): zonder naam of plaats
-  const reisT = (r) => focus && (geheim.has(r.afspraak) || geheim.has(r.vanAfspraak)) ? `${VERVOER[vervoer()].icoon} Reistijd: ${Math.round(r.min || minutenTussen({ start: r.a, eind: r.b }))} min${r.marge ? ` + ${r.marge} min marge` : ""}` : reisTitel(r);
-  const reis = [...I.reis.filter(r => !opgenomen.has(r)), ...I.terPlekke.map(x => ({ ...x, terPlekke: true }))].map(r =>
+  const reisT = (r) => focus && (A.geheim.has(r.afspraak) || A.geheim.has(r.vanAfspraak)) ? `${VERVOER[vervoer()].icoon} Reistijd: ${Math.round(r.min || minutenTussen({ start: r.a, eind: r.b }))} min${r.marge ? ` + ${r.marge} min marge` : ""}` : reisTitel(r);
+  const reis = [...I.reis.filter(r => !A.opgenomen.has(r)), ...I.terPlekke.map(x => ({ ...x, terPlekke: true }))].map(r =>
     band(r.a, r.b, (r.terPlekke ? "reisband terplekke" : `reisband${r.status && r.status !== "ok" ? " " + r.status : ""}${r.route ? " route" : ""}`) + (r.terPlekke ? "" : nuK(r.a, r.b)), "",
       r.terPlekke ? `Pauze ter plekke (${focus ? "" : r.naam || locatie(r.locatie)?.naam || ""})` : reisT(r),
       r.terPlekke ? "" : `<span>${r.status === "rood" ? "⛔" : r.status === "geel" ? "⚠️" : VERVOER[vervoer()].icoon}</span>${y(r.b) - y(r.a) >= 30 && r.min ? `<small>${Math.round(r.min)}′${r.marge ? `+${r.marge}` : ""}</small>` : ""}`,
       r.terPlekke ? "" : nuD(r.a, r.b))).join("");
-  const famBlokken = focus ? "" : X.famPlan.map(b => {
+  const famBlokken = famLijst.map((b, i) => {
     const t = Math.max(0, y(b.start)), h = Math.max(14, Math.min(hoogte, y(b.eind)) - t);
-    return `<div class="wblok ander famblok" style="--ok:var(--zacht);top:${t}px;height:${h - 2}px" title="${esc(b.titel)} ${fmtTijd(b.start)}–${fmtTijd(b.eind)} · planning van ${esc(b.vanFamilie)}">
-      <b>${esc(b.titel)}</b>${h > 30 || focus ? `<span class="btijd">${fmtTijd(b.start)}–${fmtTijd(b.eind)}</span>` : ""}</div>`;
+    return `<div class="wblok ander famblok" style="${baan("f" + i)}--ok:var(--zacht);top:${t}px;height:${h - 2}px" title="${esc(b.titel)} ${fmtTijd(b.start)}–${fmtTijd(b.eind)} · planning van ${esc(b.vanFamilie)}">
+      <b>${esc(b.titel)}</b>${h > 30 ? `<span class="btijd">${fmtTijd(b.start)}–${fmtTijd(b.eind)}</span>` : ""}</div>`;
   }).join("");
-  const afspraken = (focus ? X.eigenAfspr : X.afspr).filter(ev => zien(ev.start, ev.eind)).map(ev => {
-    const { k, kleur, ander } = afspraakStijl(ev);
+  const afspraken = afsprLijst.map(ev => {
+    const { k, kleur, ander } = afspraakStijl(ev), b = botst.has(ev.id);
     const t = Math.max(0, y(ev.start)), h = Math.max(16, Math.min(hoogte, y(ev.eind)) - t);
-    return `<div class="wblok bezet${ander ? " ander" : ""}${nuK(ev.start, ev.eind)}${opN(ev.start, ev.eind)}"${nuD(ev.start, ev.eind)} data-ev="${esc(ev.id)}" data-evfam="${ev.vanFamilie ? 1 : ""}" style="--ak:${esc(kleur)};top:${t}px;height:${h - 2}px" title="${esc(ev.titel)} ${fmtTijd(ev.start)}–${fmtTijd(ev.eind)}${k ? " · " + esc(k.naam) : ""}${ev.plaats ? " · " + esc(ev.plaats) : ""}">
-      <b>${isMedisch(ev) ? "🩺 " : ""}${esc(ev.titel)}</b>${h > 30 || focus ? `<span class="btijd">${fmtTijd(ev.start)}–${fmtTijd(ev.eind)}</span>` : ""}</div>`;
+    return `<div class="wblok bezet${ander ? " ander" : ""}${b ? " botst" : ""}${nuK(ev.start, ev.eind)}"${nuD(ev.start, ev.eind)} data-ev="${esc(ev.id)}" data-evfam="${ev.vanFamilie || ev.vanUid ? 1 : ""}" style="${baan("e" + ev.id + (ev.vanUid || ""))}--ak:${esc(kleur)};top:${t}px;height:${h - 2}px" title="${esc(ev.titel)} ${fmtTijd(ev.start)}–${fmtTijd(ev.eind)}${k ? " · " + esc(k.naam) : ""}${ev.plaats ? " · " + esc(ev.plaats) : ""}${b ? " · ⚠️ botst met je andere inlog" : ""}">
+      <b>${b ? "⚠️ " : ""}${isMedisch(ev) ? "🩺 " : ""}${esc(ev.titel)}</b>${h > 30 || focus ? `<span class="btijd">${fmtTijd(ev.start)}–${fmtTijd(ev.eind)}</span>` : ""}</div>`;
   }).join("");
   const spook = focus || !voorkeur.lees("toonVerborgen", false) ? "" : [...d().bezet.filter(afspraakZichtbaar), ...X.fam.bezet].filter(X.inDag).filter(ev => !ev.eigen).map(ev => [ev, verborgenReden(ev)]).filter(([, r]) => r).map(([ev, r]) => {
     const t = Math.max(0, y(ev.start)), h = Math.max(16, Math.min(hoogte, y(ev.eind)) - t);
     return `<div class="wblok bezet verborgen" data-ev="${esc(ev.id)}" data-evfam="${ev.vanFamilie ? 1 : ""}" style="top:${t}px;height:${h - 2}px" title="${esc(ev.titel)} — verborgen: ${esc(r)} (klik om weer zichtbaar te maken)">
-      <b>🙈 ${esc(ev.titel)}</b>${h > 30 || focus ? `<span class="btijd">${esc(r)}</span>` : ""}</div>`;
+      <b>🙈 ${esc(ev.titel)}</b>${h > 30 ? `<span class="btijd">${esc(r)}</span>` : ""}</div>`;
   }).join("");
   const herinn = d().bezet.filter(ev => !ev.eigen && X.inDag(ev) && afspraakZichtbaar(ev) && isHerinnering(ev)).filter(ev => zien(ev.start, ev.eind) && (!focus || !(() => { const l = d().agendas?.[ev.bron]?.lijst; return l && overzicht(l) && !inFocus(l); })())).map(ev => {
     const t = Math.max(0, y(ev.start));
     return `<div class="wblok herinnering" data-ev="${esc(ev.id)}" style="top:${t}px" title="🔔 ${esc(ev.titel)} ${fmtTijd(ev.start)} · herinnering (telt niet als bezet)">🔔 ${esc(ev.titel)}</div>`;
   }).join("");
-  const blokken = (focus ? X.eigenPlan : X.plan).filter(b => zien(b.start, b.eind)).map(b => {
+  const blokken = blokLijst.map(b => {
     const t = Math.max(0, y(b.start)), h = Math.max(14, Math.min(hoogte, y(b.eind)) - t);
     const inAgenda = d().extern?.[b.id];
     // uit een lijst van je andere account: net als de rest van dat account licht en onopvallend (maar wel aan te klikken)
     const gel = blokGekoppeld(b);
-    return `<div class="wblok ${b.soort === "reis" ? "reis" : b.soort === "uitloop" ? "uitloop" : ""} ${b.vast ? "vast" : ""}${b.voorlopig ? " voorlopig" : ""}${gel ? " ander famblok mijnfam" : ""}${nuK(b.start, b.eind)}${opN(b.start, b.eind)}"${nuD(b.start, b.eind)} data-blok="${b.id}" style="--ok:${gel ? "var(--zacht)" : ovKleur(b.overzicht)};top:${t}px;height:${h - 2}px" title="${esc(b.titel)} ${fmtTijd(b.start)}–${fmtTijd(b.eind)}${b.voorlopig ? " · voorlopig (weekplanning) — ⚡ boven de dag maakt hem definitief" : ""}${gel ? " · lijst van je andere account" : ""}${inAgenda ? " · staat in je agenda" : ""}">
+    return `<div class="wblok ${b.soort === "reis" ? "reis" : b.soort === "uitloop" ? "uitloop" : ""} ${b.vast ? "vast" : ""}${b.voorlopig ? " voorlopig" : ""}${gel ? " ander famblok mijnfam" : ""}${nuK(b.start, b.eind)}"${nuD(b.start, b.eind)} data-blok="${b.id}" style="${baan("p" + b.id)}--ok:${gel ? "var(--zacht)" : ovKleur(b.overzicht)};top:${t}px;height:${h - 2}px" title="${esc(b.titel)} ${fmtTijd(b.start)}–${fmtTijd(b.eind)}${b.voorlopig ? " · voorlopig (weekplanning) — ⚡ boven de dag maakt hem definitief" : ""}${gel ? " · lijst van je andere account" : ""}${inAgenda ? " · staat in je agenda" : ""}">
       <b>${b.soort === "reis" ? "🚗 " : ""}${esc(b.titel)}</b>${h > 30 || focus ? `<span class="btijd">${fmtTijd(b.start)}–${fmtTijd(b.eind)}${inAgenda ? " ✓" : ""}</span>` : ""}</div>`;
   }).join("");
   // de nu-lijn loopt mee (nuBijwerken); buiten het getoonde stuk van de dag verborgen
@@ -5011,6 +5131,7 @@ function afspraakVenster(ev) {
           ${regel ? `<button type="button" class="knop klein" data-akeuze="altijd">↩ Alle „${esc(r.titel)}” weer altijd tonen</button>` : ""}</div></div>`; })()}
       <div class="hint">${dagVol(a, true)} · ${fmtTijd(ev.start)}–${fmtTijd(ev.eind)}${plaatsVan(ev) ? " · 📍 " + esc(plaatsVan(ev)) : ""} · ${esc(bron)}</div>
       ${reisUitleg(ev)}
+      ${botsingBijAfspraak(ev)}
       ${afspraakBewerk(ev)}
       ${r ? `<div class="planstand">🗓 Alle „${esc(r.titel)}” uit deze agenda tellen alleen op werkdagen van ${esc(overzicht(r.lijst)?.naam || "je werk")}.</div>` : ""}
       <p class="hint" style="margin:0">Tijdkompas plant om je afspraken heen. Is dit een reservering (zoals lunch) die niet op elk moment hoort, kies dan hier:</p>
@@ -5957,6 +6078,8 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
     else if (a === "botsing") { const c = laatsteBotsingen[+w]; if (c) botsingVenster(c); }
     else if (a === "werkweek") openWeek(w || "");
     else if (a === "week") { weekVerschuiving = w === "0" ? 0 : weekVerschuiving + +w; render(); }
+    else if (a === "vdDag") { vdVerschuif = w === "0" ? 0 : vdVerschuif + +w; vdScroll = null; render(); }
+    else if (a === "vdScroll") { const sc = document.querySelector(".dagscroll"); if (sc) sc.scrollBy ? sc.scrollBy({ top: +w * VANDAAG_UUR_H, behavior: "smooth" }) : (sc.scrollTop += +w * VANDAAG_UUR_H); }
     else if (a === "plan") {
       const r = planAutomatisch(actieveOverzichten()); laatsteWaarschuwingen = r.waarschuwingen; bewaar();
       toast(`${r.blokken} blokken ingepland${r.waarschuwingen.length ? " · " + r.waarschuwingen.length + " waarschuwing(en)" : ""}`);

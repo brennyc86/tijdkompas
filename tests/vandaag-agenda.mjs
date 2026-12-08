@@ -4,6 +4,10 @@
 //  - de nu-lijn staat op de goede plek, wat nu loopt heeft class "nu" (gele rand);
 //  - afspraken en planning van je andere inlog staan er als neutraal blok ("Werkafspraak"/"Privéafspraak", incl. reistijd),
 //    zonder titel, plaats of klik: geen titels van de andere inlog in de tijdlijn (inlog-scheiding).
+//  - v176: de hele dag (0–24) door te scrollen, het venster is de focus (.dagscroll data-fvan/ftot); ◀ Vandaag ▶ met de
+//    datum, op een vrije dag (werkinlog) alleen de datum; overlappende blokken schuiven naar rechts (ook in de week);
+//    's ochtends eerst naar de tandarts en door naar kantoor = één blok 'Privéafspraak'; een botsing werk/privé geeft een
+//    melding met Kennisgeving/Probleem (onthouden in instellingen.botsKeuzes), zonder titels van de andere inlog.
 // De klok staat vast op vandaag 19:10. Draai met:  cd tests && npm install && node vandaag-agenda.mjs
 import { parseHTML } from "linkedom";
 import fs from "fs";
@@ -24,20 +28,21 @@ globalThis.Date = NepDate;
 const op = (u, m = 0) => { const x = new Echt(VAST); x.setHours(u, m, 0, 0); return x.toISOString(); };
 const vd = (() => { const x = new Echt(VAST); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; })();
 
-const ALLE = [0, 1, 2, 3, 4, 5, 6];
+const ALLE = [0, 1, 2, 3, 4, 5, 6], MORGEN = (VAST.getDay() + 1) % 7, WERKDAGEN = ALLE.filter(x => x !== MORGEN);
 const data = {
   versie: 2, demo: false,
   overzichten: [
     { id: "prive", naam: "Privé", icoon: "🏠", kleur: "#3a7", modus: "vrij", tijden: [], eigenaar: "uidIk" },
-    { id: "werk", naam: "Werk", icoon: "💼", kleur: "#37a", modus: "vast", locatie: "kantoor", tijden: [{ dagen: ALLE, van: "08:30", tot: "17:00", locatie: "kantoor" }], eigenaar: "uidHoofd" },
+    { id: "werk", naam: "Werk", icoon: "💼", kleur: "#37a", modus: "vast", locatie: "kantoor", tijden: [{ dagen: WERKDAGEN, van: "08:30", tot: "17:00", locatie: "kantoor" }], eigenaar: "uidHoofd" },
   ],
   mappen: [], projecten: [], taken: [], koers: [],
-  locaties: [{ id: "thuis", naam: "Thuis", icoon: "🏠", reistijd: 0 }, { id: "kantoor", naam: "Kantoor", icoon: "🏢", reistijd: 40 }, { id: "gans", naam: "Restaurant De Gans", icoon: "🍽", reistijd: 30 }],
+  locaties: [{ id: "thuis", naam: "Thuis", icoon: "🏠", reistijd: 0 }, { id: "kantoor", naam: "Kantoor", icoon: "🏢", reistijd: 40 }, { id: "gans", naam: "Restaurant De Gans", icoon: "🍽", reistijd: 30 }, { id: "tand", naam: "Tandartspraktijk", icoon: "🦷", reistijd: 15 }],
   beschikbaar: [{ dagen: ALLE, van: "07:00", tot: "23:00" }],
   agendas: { gPrive: { naam: "Privé-agenda", lijst: "prive" }, oWerk: { naam: "Outlook werk", lijst: "werk" } },
   bezet: [
     { id: "e1", bron: "gPrive", titel: "Tandarts Zebra", start: op(19, 0), eind: op(19, 30) },               // eigen, loopt nu
     { id: "e2", bron: "oWerk", titel: "Geheim Outlookoverleg", start: op(20, 0), eind: op(20, 30) },        // agenda bij de werklijst
+    { id: "e3", bron: "gPrive", titel: "Bioscoop Zebra", start: op(21, 45), eind: op(23, 0) },              // eigen, botst met het klantoverleg
   ],
   planning: [], afwezig: {}, instellingen: {},
 };
@@ -74,6 +79,9 @@ const C = await import(ROOT + "/js/cloud.js");
 const main = document.querySelector("#main");
 const inlog = (ik) => { sessie.ik = ik; sessie.familie = ["uidHoofd", "uidIk"]; C.cloud.familie = ["uidHoofd", "uidIk"]; C.cloud.hoofdUid = "uidHoofd"; C.cloud.gebruiker = { uid: ik, naam: "Test Persoon", email: "" }; };
 const vandaag = () => { stap += 3000; globalThis.location.hash = "#vandaag"; bewaar(); return main.querySelector(".dagtijd"); };
+const venster = () => { const s = main.querySelector(".dagscroll"); return s ? [+s.dataset.fvan, +s.dataset.ftot] : [NaN, NaN]; };
+const klik = (el) => el?.dispatchEvent(new window.Event("click", { bubbles: true }));
+const baanRechts = (el) => /left:calc\(\d+% \+ 3px\)/.test(el?.getAttribute("style") || "");
 const geheim = ["Geheim", "Outlookoverleg", "klantoverleg", "werktaak", "De Gans"];
 const lekt = (el, wat) => { const h = el.outerHTML; for (const g of geheim) if (h.includes(g)) fout(`${wat}: "${g}" van de andere inlog staat in de tijdlijn`); };
 
@@ -84,7 +92,8 @@ inlog("uidIk"); C.testFamilieDoc("uidHoofd", famDoc);
   if (!t || !k) fout("Privé: geen tijdlijn (.dagtijd met .wdag.focus)");
   else {
     if (k.dataset.dag !== vd) fout(`Privé: dag ${k.dataset.dag} i.p.v. ${vd}`);
-    const van = +k.dataset.van, tot = +k.dataset.tot;
+    if (k.dataset.van !== "0" || k.dataset.tot !== "24") fout(`Privé: niet de hele dag te scrollen (${k.dataset.van}–${k.dataset.tot})`);
+    const [van, tot] = venster();
     // werk tot 17:00 + 40 min reistijd (+ marge): thuis ná 17:40, op een half uur naar beneden
     if (!(van >= 17.5 && van <= 18.5)) fout(`Privé: venster begint om ${van} (verwacht na thuiskomst, 17:30–18:30)`);
     if (!(tot >= 23)) fout(`Privé: venster eindigt om ${tot} (verwacht tot je bedtijd 23:00)`);
@@ -96,7 +105,7 @@ inlog("uidIk"); C.testFamilieDoc("uidHoofd", famDoc);
     // nu-lijn op 19:10
     const lijn = k.querySelector(".nulijn"), uh = +k.dataset.uurh;
     if (!lijn || lijn.hasAttribute("hidden")) fout("Privé: nu-lijn ontbreekt of is verborgen");
-    else if (Math.abs(parseFloat(lijn.getAttribute("style").match(/top:([-\d.]+)px/)[1]) - (19 + 10 / 60 - van) * uh) > 1) fout(`Privé: nu-lijn staat op ${lijn.getAttribute("style")}`);
+    else if (Math.abs(parseFloat(lijn.getAttribute("style").match(/top:([-\d.]+)px/)[1]) - (19 + 10 / 60 - 0) * uh) > 1) fout(`Privé: nu-lijn staat op ${lijn.getAttribute("style")}`);
     if (lijn?.dataset.tijd !== "19:10") fout(`Privé: nu-lijn zegt ${lijn?.dataset.tijd}`);
     // de andere inlog: neutraal, met reistijd, zonder titel en zonder klik
     const n = [...k.querySelectorAll(".neutraal")];
@@ -108,32 +117,76 @@ inlog("uidIk"); C.testFamilieDoc("uidHoofd", famDoc);
     if (!n.some(x => /20:00–20:30/.test(x.textContent))) fout(`Privé: afspraak uit de werkagenda (bij de werklijst) niet neutraal (${tekst.join(" | ")})`);
     if (!tekst.some(x => /^💼 Werk(?!afspraak)22:45–23:00/.test(x))) fout(`Privé: ingepland werk van de andere inlog niet als 'Werk' (${tekst.join(" | ")})`);
     for (const x of n) if (x.hasAttribute("data-ev") || x.hasAttribute("data-blok")) fout("Privé: neutraal blok is aan te klikken (zou details tonen)");
-    // werktijden vallen buiten het venster: hooguit het staartje tot je thuis bent, bovenaan
-    for (const x of n.filter(x => /07:\d\d/.test(x.textContent))) if (!/top:0px/.test(x.getAttribute("style")) || parseFloat(x.getAttribute("style").match(/height:([\d.]+)px/)[1]) > 20) fout(`Privé: werktijden staan in het privévenster (${x.getAttribute("style")})`);
+    // je werkdag staat er (buiten het venster, te zien door te scrollen) als "Werk" met reistijd
+    if (!tekst.some(x => /^💼 Werk07:50–17:40 · incl\. reistijd/.test(x))) fout(`Privé: werkdag niet als 'Werk' met reistijd (${tekst.join(" | ")})`);
+    // overlappend: de bioscoop (begint later) schuift naar rechts
+    if (!baanRechts(k.querySelector('[data-ev="e3"]'))) fout("Privé: overlappende afspraak schuift niet naar rechts");
+    if (!k.querySelector('[data-ev="e3"]')?.classList.contains("botst")) fout("Privé: botsende afspraak niet gemarkeerd");
     lekt(t, "Privé");
     for (const r of k.querySelectorAll(".reisband")) for (const g of geheim) if ((r.getAttribute("title") || "").includes(g)) fout("Privé: reistijd noemt de afspraak van de andere inlog");
   }
 }
 
-// ---- 2. werkinlog: je werkdag, privé neutraal ----
+// ---- 1b. melding bij een botsing werk/privé ----
+{
+  const p = main.querySelector(".botsapp");
+  if (!p) fout("Botsing: geen melding op Vandaag");
+  else {
+    const t = p.textContent.replace(/\s+/g, " ");
+    if (!/Bioscoop Zebra/.test(t) || !/werkafspraak 21:00–22:30 \(met reistijd\)/.test(t)) fout(`Botsing: melding zegt "${t}"`);
+    for (const g of geheim) if (p.outerHTML.includes(g)) fout(`Botsing: "${g}" van de andere inlog staat in de melding`);
+    klik(p.querySelector('[data-botskeuze$="|probleem"]'));
+    const k1 = Object.values(opslag.d.instellingen.botsKeuzes || {});
+    if (k1.length !== 1 || k1[0].k !== "probleem") fout(`Botsing: probleem niet onthouden (${JSON.stringify(opslag.d.instellingen.botsKeuzes)})`);
+    if (!main.querySelector(".botsapp .botsrij.probleem")) fout("Botsing: probleem blijft niet (gemarkeerd) staan");
+    klik(main.querySelector('.botsapp [data-botskeuze$="|kennis"]'));
+    if (main.querySelector(".botsapp")) fout("Botsing: na Kennisgeving staat de melding er nog");
+    if (main.querySelector('[data-ev="e3"]')?.classList.contains("botst")) fout("Botsing: na Kennisgeving nog gemarkeerd");
+    const k2 = Object.values(opslag.d.instellingen.botsKeuzes || {});
+    if (k2.length !== 1 || k2[0].k !== "kennis") fout(`Botsing: kennisgeving niet onthouden (${JSON.stringify(opslag.d.instellingen.botsKeuzes)})`);
+    if (JSON.stringify(opslag.d.instellingen.botsKeuzes).match(/Geheim|Bioscoop|Zebra/)) fout("Botsing: titel in de opgeslagen keuze");
+  }
+}
+
+// ---- 2. werkinlog: je werkdag, privé neutraal; 's ochtends eerst naar de tandarts, dan door naar kantoor ----
 C.testFamilieDoc("uidHoofd", null);
+opslag.d.bezet.push({ id: "e4", bron: "gPrive", titel: "Tandarts Ochtend", plaats: "Tandartspraktijk", start: op(8, 0), eind: op(9, 0) });
 inlog("uidHoofd");
 {
   const t = vandaag(), k = t?.querySelector(".wdag.focus");
   if (!t || !k) fout("Werk: geen tijdlijn");
   else {
-    const van = +k.dataset.van, tot = +k.dataset.tot;
-    if (!(van >= 7 && van <= 8)) fout(`Werk: venster begint om ${van} (verwacht vertrek naar je werk, 7:00–8:00)`);
+    const [van, tot] = venster();
+    if (van !== 7.5) fout(`Werk: venster begint om ${van} (verwacht 7:30: vertrek naar de tandarts om 7:45)`);
     if (!(tot >= 20.5 && tot <= 21)) fout(`Werk: venster eindigt om ${tot} (werk tot 17:40, plus je eigen afspraak tot 20:30)`);
+    const ochtend = [...k.querySelectorAll(".neutraal")].find(x => /07:45–09:40 · incl\. reistijd/.test(x.textContent));
+    if (!ochtend || !/Privéafspraak/.test(ochtend.textContent)) fout(`Werk: tandarts + reis naar kantoor niet als één Privéafspraak (${[...k.querySelectorAll(".neutraal")].map(x => x.textContent.replace(/\s+/g, " ").trim()).join(" | ")})`);
     if (!/werkdag/.test(main.querySelector(".dagtijduitleg")?.textContent || "")) fout(`Werk: uitleg zegt "${main.querySelector(".dagtijduitleg")?.textContent}"`);
     if (!/Geheim Outlookoverleg/.test(k.querySelector('[data-ev="e2"]')?.textContent || "")) fout("Werk: eigen werkafspraak zonder titel");
     const n = [...k.querySelectorAll(".neutraal")];
-    const tandarts = n.find(x => /Privéafspraak/.test(x.textContent));
+    const tandarts = n.find(x => /Privéafspraak/.test(x.textContent) && /19:00–19:30/.test(x.textContent));
     if (!tandarts) fout("Werk: privéafspraak niet neutraal");
     else if (!tandarts.classList.contains("nu")) fout("Werk: neutraal blok dat nu loopt heeft geen gele rand");
-    if (t.outerHTML.includes("Tandarts") || t.outerHTML.includes("Zebra")) fout("Werk: titel van de privéafspraak staat in de tijdlijn");
+    for (const g of ["Tandarts", "Zebra", "Bioscoop", "Tandartspraktijk"]) if (t.outerHTML.includes(g)) fout(`Werk: "${g}" van de privé-inlog staat in de tijdlijn`);
     if (!k.querySelector(".vastvak")) fout("Werk: werktijden ontbreken");
   }
+}
+
+// ---- 2b. ◀ Vandaag ▶: morgen is voor je werk een vrije dag (alleen de datum), voor privé de hele dag ----
+{
+  const morgen = new Echt(VAST); morgen.setDate(morgen.getDate() + 1);
+  const naam = ["Zondag", "Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag", "Zaterdag"][morgen.getDay()];
+  stap += 3000; klik(main.querySelector('[data-actie="vdDag"][data-w="1"]'));
+  const dt = main.querySelector(".vddatum")?.textContent || "";
+  if (!dt.startsWith(naam + " " + morgen.getDate())) fout(`Dagkeuze: datum "${dt}" i.p.v. ${naam} ${morgen.getDate()}`);
+  if (main.querySelector(".dagscroll")) fout("Dagkeuze: vrije dag (werkinlog) toont toch een tijdlijn");
+  if (!main.querySelector(".vdvrij")) fout("Dagkeuze: geen regel 'vrije dag'");
+  inlog("uidIk"); stap += 3000; bewaar();
+  if (!main.querySelector(".dagscroll") || !/Vrije dag: je hele dag/.test(main.querySelector(".dagtijduitleg")?.textContent || "")) fout("Dagkeuze: privé op een vrije dag toont niet de hele dag");
+  if (main.querySelector(".nulijn:not([hidden])")) fout("Dagkeuze: nu-lijn op een andere dag");
+  stap += 3000; klik(main.querySelector('[data-actie="vdDag"][data-w="0"]'));
+  if (main.querySelector(".vddatum")?.dataset.vddag !== vd) fout("Dagkeuze: Vandaag-knop gaat niet terug naar vandaag");
+  inlog("uidHoofd");
 }
 
 // ---- 3. de week in de agenda blijft zoals hij was (6–24 uur, titels van je andere inlog licht zichtbaar) ----
@@ -146,6 +199,7 @@ stap += 3000; globalThis.location.hash = "#agenda"; bewaar();
     if (kol.dataset.van !== "6" || kol.dataset.tot !== "24") fout(`Agenda: venster ${kol.dataset.van}–${kol.dataset.tot} i.p.v. 6–24`);
     if (kol.classList.contains("focus") || kol.querySelector(".neutraal")) fout("Agenda: week gebruikt de Vandaag-weergave");
     if (!/Geheim klantoverleg/.test(kol.innerHTML)) fout("Agenda: afspraak van de andere inlog niet (licht) in de week");
+    if (!baanRechts(kol.querySelector('[data-ev="e3"]')) && !baanRechts(kol.querySelector('[data-ev="f1"]'))) fout("Agenda: overlappende afspraken niet naast elkaar");
   }
   if (main.querySelectorAll(".uren div").length !== 17) fout(`Agenda: ${main.querySelectorAll(".uren div").length} uurlabels i.p.v. 17`);
 }

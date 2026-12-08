@@ -479,6 +479,16 @@ export function familieLijstInst(lijstId) {
   for (const [, x] of familieDocs) { const i = x.lijstInst?.[lijstId]; if (i && typeof i === "object") uit.push(i); }
   return uit;
 }
+/** v176: wat je met je andere inlog koos bij een botsing werk/privé (instellingen.botsKeuzes; sleutels zonder titels) */
+export function familieBotsKeuzes() {
+  const uit = {};
+  for (const [, x] of familieDocs) {
+    const k = x.instellingen?.botsKeuzes;
+    if (k && typeof k === "object" && !Array.isArray(k)) for (const [s, v] of Object.entries(k))
+      if (/^[a-z0-9-]{1,40}$/.test(s) && ["kennis", "probleem"].includes(v?.k) && (!uit[s] || String(v.t || "") > String(uit[s].t || ""))) uit[s] = { k: v.k, t: String(v.t || "").slice(0, 30) };
+  }
+  return uit;
+}
 /** Agenda en planning van gelinkte accounts (alleen om te tonen en om omheen te plannen) */
 export function familieAgenda() {
   const bezet = [], planning = [];
