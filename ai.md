@@ -8,7 +8,7 @@
 > report status (`bezig`/`beoordelen`), progress, questions or messages, and to create sub-tasks. You can never tick tasks
 > off yourself — the owner approves. Field names are Dutch; the meaning of each field is listed below.*
 
-Uitleg voor mensen (hoe je een AI koppelt): https://brennyc86.github.io/tijdkompas/ai-koppelen.html
+Uitleg voor mensen (hoe je een AI koppelt): https://tijdkompas.nl/ai-koppelen.html
 
 ---
 

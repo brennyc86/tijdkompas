@@ -3063,9 +3063,8 @@ async function testFeed(f) {
   return { ok: false, html: `<b>Kon de link niet controleren</b> (geen verbinding met ${werker === "onbereikbaar" ? "het doorgeefluik" : "Firebase"}?). Open de link eens in je browser: zie je <i>BEGIN:VCALENDAR</i>, dan werkt hij. Zie je „Geen geldige agendalink”, doe dan:<br>${werkerStap}` };
 }
 function aiOpdracht(t) {
-  // TODO (eigen domein): de ai.md-URL hieronder omzetten naar https://tijdkompas.nl/ai.md zodra tijdkompas.nl live is (UITROLLEN.md, "Eigen domein").
   return `Je bent mijn AI-agent "${t.naam}" en krijgt toegang tot de taken die ik in Tijdkompas aan jou geef: ${aiUrl(t.id)}
-Lees eerst hoe het werkt: https://brennyc86.github.io/tijdkompas/ai.md
+Lees eerst hoe het werkt: https://tijdkompas.nl/ai.md
 Haal daarna die link op (GET, JSON). Daar staan de taken die ik aan jou geef, met uitleg hoe je terugmeldt.
 Werk ze één voor één af. Knip ze waar nodig op in je eigen deeltaken en meld je voortgang via POST naar dezelfde link.
 Klaar met een taak? Zet hem op "beoordelen" met een korte toelichting van wat je deed en waar het resultaat staat; ik keur hem goed of stuur hem terug met een opmerking.
