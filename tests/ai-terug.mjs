@@ -561,6 +561,11 @@ if (T("toud").ai.status !== "beoordelen" || aandacht("toud").length) fout(`oude 
   // testlink naar Tijdkompas zelf is geen testomgeving (live = test): geen 🚀
   if (testlinkVan({ ai: { log: [{ t: iso(2), door: "C", tekst: "Testlink: https://brennyc86.github.io/tijdkompas/#ai" }] } })) fout("v174: link naar Tijdkompas zelf telt als testlink");
   if (testlinkVan({ ai: { log: [{ t: iso(2), door: "C", tekst: "Testlink: https://brennyc86.github.io/tijdkompas-test/" }] } }) !== "https://brennyc86.github.io/tijdkompas-test/") fout("v174: tijdkompas-test telt niet meer als testlink");
+  // v178: het eigen domein is ook Tijdkompas zelf; een subdomein of lijkend domein niet
+  for (const u of ["https://tijdkompas.nl/", "https://tijdkompas.nl/#ai", "https://www.tijdkompas.nl/?v=2"])
+    if (testlinkVan({ ai: { log: [{ t: iso(2), door: "C", tekst: "Testlink: " + u }] } })) fout(`v178: ${u} telt als testlink`);
+  for (const u of ["https://test.tijdkompas.nl/", "https://tijdkompas.nl.example.com/"])
+    if (testlinkVan({ ai: { log: [{ t: iso(2), door: "C", tekst: "Testlink: " + u }] } }) !== u) fout(`v178: ${u} telt niet als testlink`);
   // 4. taakvenster: zelfde knoppen
   location.hash = "#taken"; bewaar();
   klik(main.querySelector('.item[data-id="k3"]'), "k3 openen");

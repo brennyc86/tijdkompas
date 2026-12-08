@@ -2,7 +2,7 @@
 
 Planner voor werk, privé en hobby's: projecten en taken, de Eisenhower-matrix (urgent/belangrijk), schatten en meten, en automatisch inroosteren in je agenda.
 
-**Live:** https://brennyc86.github.io/tijdkompas/
+**Live:** https://brennyc86.github.io/tijdkompas/ (verhuist binnenkort naar https://tijdkompas.nl/, zie `UITROLLEN.md`)
 
 ## Wat er werkt
 

@@ -73,6 +73,15 @@ if (r.status !== 200 || !/^v1\.[A-Za-z0-9+/=]{40,4000}$/.test(j.blob || "")) fou
 const blobA = j.blob || "";
 if (geheimIn(j) || blobA.includes("sleutel")) fout("antwoord van /sein/versleutel bevat de sleutel leesbaar");
 if (r.headers.get("Access-Control-Allow-Origin") !== "https://brennyc86.github.io") fout("CORS-kop voor Tijdkompas ontbreekt");
+// v178: ook het eigen domein (tijdkompas.nl, met en zonder www) mag; een andere site niet
+for (const o of ["https://tijdkompas.nl", "https://www.tijdkompas.nl"]) {
+  const r2 = await versleutelVraag({ idToken: await token(), ai: A, sein: SEIN_AUTO }, { origin: o });
+  if (r2.status !== 200 || r2.headers.get("Access-Control-Allow-Origin") !== o) fout(`v178: ${o} niet toegestaan (${r2.status}, ${r2.headers.get("Access-Control-Allow-Origin")})`);
+}
+for (const o of ["https://tijdkompas.nl.boos.example", "http://tijdkompas.nl", "https://neptijdkompas.nl"]) {
+  const r2 = await versleutelVraag({ idToken: await token(), ai: A, sein: SEIN_AUTO }, { origin: o });
+  if (r2.status !== 403) fout(`v178: vreemde herkomst ${o} niet geweigerd (${r2.status})`);
+}
 
 // zonder of met een ongeldig ID-token: 401
 for (const [wat, t] of [["geen token", undefined], ["onzin", "abc.def.ghi"], ["andere sleutel", await token("uidA", vreemd.privateKey)],

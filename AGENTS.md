@@ -6,7 +6,8 @@ AI taken krijgt staat in `ai.md`.
 
 ## Wat het is
 Tijdkompas is een planner (taken, projecten, agenda, boodschappen, AI-agenten) als **statische web-app
-zonder build-stap**, live op https://brennyc86.github.io/tijdkompas/ (GitHub Pages vanaf `main`).
+zonder build-stap**, live op https://brennyc86.github.io/tijdkompas/ (GitHub Pages vanaf `main`; verhuist naar https://tijdkompas.nl/, de code werkt op beide
+adressen: gebruik relatieve paden of `location.origin`, nooit een vast adres van de app).
 `main` staat dus meteen live, op dezelfde site als alle gegevens van de gebruiker: daarom komt er niets op `main` zonder
 dat de eigenaar het heeft bekeken (zie Vaste regels, punt 4).
 Taal in code, commentaar, commits en UI: **Nederlands**.

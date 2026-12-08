@@ -1,3 +1,79 @@
+# Eigen domein: tijdkompas.nl (voorbereid in v178)
+
+Tijdkompas verhuist van https://brennyc86.github.io/tijdkompas/ naar **https://tijdkompas.nl/** (hosting blijft GitHub Pages).
+Sinds **v178** werkt de app op beide adressen. Er staat nog **geen** `CNAME`-bestand in de repo en er is nog geen custom domain
+ingesteld bij GitHub Pages: zolang de DNS niet naar GitHub wijst, zou dat de app onbereikbaar maken.
+
+## Deel 1 — Brendan: nu al doen (mag vóór de DNS, ongeveer 15 minuten)
+Volgorde maakt niet uit. Het oude adres blijft gewoon werken.
+
+- [ ] **Cloudflare — Worker tijdkompas-agenda bijwerken** (staat nu `tijdkompas.nl` en `www.tijdkompas.nl` toe)
+  - Open <https://raw.githubusercontent.com/brennyc86/tijdkompas/main/worker/agenda-doorgeef.js> → Ctrl+A → kopiëren.
+  - <https://dash.cloudflare.com> → **Workers & Pages** → **tijdkompas-agenda** → **Edit code** → in de editor Ctrl+A → plakken → **Deploy**.
+- [ ] **Firebase — toegestane domeinen**
+  - <https://console.firebase.google.com/project/brennycc86-apps/authentication/settings> → links **Authorized domains** → **Add domain** →
+    `tijdkompas.nl` → **Add**. Nog een keer **Add domain** → `www.tijdkompas.nl` → **Add**.
+- [ ] **Google Cloud — Firebase-sleutel** (alleen als die beperkt is tot websites)
+  - <https://console.cloud.google.com/apis/credentials?project=brennycc86-apps> → bij **API Keys** de sleutel die begint met `AIzaSyAaA8n…`
+    (*Browser key (auto created by Firebase)*) → staat bij **Application restrictions** **Websites** aan? Dan **Add** → `https://tijdkompas.nl/*`,
+    nog een keer **Add** → `https://www.tijdkompas.nl/*` → **Save**. Staat er **None**: niets doen.
+- [ ] **Google Cloud — inlog voor agenda/taken/Drive (OAuth-client)**
+  - Zelfde pagina → bij **OAuth 2.0 Client IDs** → **Web client (auto created by Google Service)** → onder **Authorized JavaScript origins**
+    **Add URI** → `https://tijdkompas.nl`, nog een keer **Add URI** → `https://www.tijdkompas.nl` (zonder `/` aan het eind) → **Save**.
+- [ ] **Google Maps/Routes-sleutel** (alleen als je er een gebruikt: Tijdkompas → Instellingen → Locaties → *Reistijd naar afspraken*;
+      in `js/config.js` staat er geen)
+  - Zelfde pagina → die sleutel → **Websites** → **Add** → `https://tijdkompas.nl/*` en `https://www.tijdkompas.nl/*` → **Save**.
+- [ ] **Microsoft (Azure) — omleidings-URI** (alleen als je Outlook/To Do/OneDrive koppelt)
+  - <https://portal.azure.com> → zoek bovenin **App registrations** → tabblad **All applications** → **Tijdkompas** → links **Authentication**
+    → bij **Single-page application** **Add URI** → `https://tijdkompas.nl/auth.html`, nog een keer **Add URI** → `https://www.tijdkompas.nl/auth.html`
+    → onderaan **Save**. (In het nieuwe scherm heet het *Redirect URI configuration* → **Add Redirect URI** → *Single-page application*.)
+    Het Web-platform (`…firebaseapp.com/__/auth/handler`) blijft zoals het is.
+
+## Deel 2 — Brendan: DNS bij mijn.host
+- [ ] Vier **A**-records voor `tijdkompas.nl` (naam leeg of `@`): `185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153`.
+- [ ] Optioneel (IPv6) vier **AAAA**-records: `2606:50c0:8000::153`, `2606:50c0:8001::153`, `2606:50c0:8002::153`, `2606:50c0:8003::153`.
+- [ ] **CNAME** `www` → `brennyc86.github.io.`
+- [ ] Haal het bestaande A-record van mijn.host weg (op 8 dec 2026 wees `tijdkompas.nl` en `www` naar `149.245.246.93`, de parkeerpagina).
+- [ ] Aangeraden, tegen overname van het domein: GitHub → je profielfoto → **Settings** → **Pages** → **Add a domain** → `tijdkompas.nl` →
+      zet het TXT-record dat GitHub toont bij mijn.host → **Verify**.
+
+## Deel 3 — Claude: omschakelen (als de DNS klopt)
+1. **DNS controleren**: `dig +short tijdkompas.nl` geeft precies de vier `185.199.10x.153`-adressen, `dig +short www.tijdkompas.nl` geeft
+   `brennyc86.github.io.` plus die adressen. Niet zo? Stoppen.
+2. **Vooraf, Brendan**: open Tijdkompas op elk apparaat op het oude adres en wacht tot alles opgeslagen is. Lokale opslag (localStorage,
+   herstelpunten in IndexedDB) hoort bij het adres: na de omschakeling stuurt GitHub het oude adres door, en die lokale kopie is daar dan
+   niet meer te openen. Alles in Firebase/Drive/OneDrive blijft gewoon.
+3. **CNAME-bestand** op `main`: `printf 'tijdkompas.nl\n' > CNAME`, versie ophogen, commit, push.
+4. **Pages instellen** (gh is hier niet geïnstalleerd; token uit `~/.git-credentials`):
+   ```
+   T=$(sed -n 's|https://[^:]*:\([^@]*\)@github.com.*|\1|p' ~/.git-credentials | head -1)
+   curl -s -X PUT -H "Authorization: Bearer $T" https://api.github.com/repos/brennyc86/tijdkompas/pages -d '{"cname":"tijdkompas.nl"}'
+   curl -s -H "Authorization: Bearer $T" https://api.github.com/repos/brennyc86/tijdkompas/pages   # cname, https_certificate.state
+   ```
+   Of met gh: `gh api -X PUT repos/brennyc86/tijdkompas/pages -f cname=tijdkompas.nl`.
+5. **HTTPS afdwingen** zodra `https_certificate.state` `approved` is (kan tot een uur duren; eerder geeft de API een fout):
+   `curl -s -X PUT -H "Authorization: Bearer $T" https://api.github.com/repos/brennyc86/tijdkompas/pages -d '{"https_enforced":true}'`
+6. **Controle**:
+   - `curl -sI https://tijdkompas.nl/` → 200; `curl -sI https://tijdkompas.nl/sw.js` → 200 met de nieuwe versie.
+   - `curl -sI http://tijdkompas.nl/` → 301 naar https; `curl -sI https://www.tijdkompas.nl/` → 301 naar `https://tijdkompas.nl/`.
+   - `curl -sI https://brennyc86.github.io/tijdkompas/ai.md` → 301 naar `https://tijdkompas.nl/ai.md`.
+   - Worker: `curl -s -o /dev/null -w '%{http_code}\n' -X OPTIONS -H 'Origin: https://tijdkompas.nl' https://tijdkompas-agenda.brennycc86.workers.dev/google/status` → 200 (403 = Worker niet bijgewerkt).
+   - Browser (Brendan): inloggen met Google en Microsoft, agenda's laden, Instellingen → AI-agenten → **Link testen** en **Seintje testen**,
+     een bestand bij een taak openen.
+7. **TODO's afwerken** (grep op `TODO (eigen domein)` en `brennyc86.github.io/tijdkompas`): ai.md-adressen in `js/cloud.js` (AI_UITLEG),
+   `js/app.js` (`aiOpdracht`), `ai-koppelen.html`, `ai.md` (regel "Uitleg voor mensen"), `README.md`, `AGENTS.md`, `SETUP.md`;
+   in de Worker `https://tijdkompas.nl` vooraan in `HERKOMST` (Brendan rolt hem dan opnieuw uit); de startpagina
+   (`brennyc86.github.io`, `sites.json`) naar het nieuwe adres.
+8. **Daarna, Brendan, per apparaat**: Tijdkompas op `tijdkompas.nl` openen en opnieuw inloggen; agenda's/Drive/OneDrive opnieuw koppelen als
+   erom gevraagd wordt; de geïnstalleerde app (telefoon/computer) verwijderen en vanaf het nieuwe adres opnieuw installeren. De bladwijzer
+   *Mails koppelen* (Instellingen → Overig) blijft via het doorsturen werken; opnieuw slepen mag.
+
+**Terug als het misgaat**: `CNAME` van `main` halen en
+`curl -s -X PUT -H "Authorization: Bearer $T" https://api.github.com/repos/brennyc86/tijdkompas/pages -d '{"cname":null}'`;
+dan werkt https://brennyc86.github.io/tijdkompas/ weer zoals vroeger.
+
+---
+
 # Uitrollen: veiligheidsreview (T1–T7) + bestanden bij taken
 
 Voor Brendan, december 2026. Werk de stappen **in deze volgorde** af en vink ze af. Duur: ongeveer 20 minuten.

@@ -50,6 +50,7 @@ Zie je na het openen van je project in de adresbalk na `/project/` iets anders s
    - Blijf op dezelfde pagina en ga naar het tabblad **Settings** (Instellingen), onderdeel **Authorized domains** (Geautoriseerde domeinen).
    - Klik op **Add domain** (Domein toevoegen) en vul `brennyc86.github.io` in.
      Let op: dit is je GitHub-naam, met één c.
+   - Voeg op dezelfde manier ook het eigen domein toe: `tijdkompas.nl` en `www.tijdkompas.nl`.
 4. **Database maken**
    - Ga naar https://console.firebase.google.com/project/brennycc86-apps/firestore en klik op **Create database** (Database maken).
    - Vraagt hij om een editie, kies dan **Standard edition**.
@@ -147,7 +148,7 @@ Ga naar https://console.cloud.google.com en kies bovenin het Firebase-project ui
    - Google Drive API: https://console.cloud.google.com/apis/library/drive.googleapis.com?project=brennycc86-apps
 2. **De website toestaan**
    - Ga naar https://console.cloud.google.com/apis/credentials?project=brennycc86-apps en open **Web client (auto created by Google Service)**.
-   - Voeg bij **Authorized JavaScript origins** (Geautoriseerde JavaScript-bronnen) `https://brennyc86.github.io` toe en klik op **Save** (Opslaan).
+   - Voeg bij **Authorized JavaScript origins** (Geautoriseerde JavaScript-bronnen) `https://brennyc86.github.io`, `https://tijdkompas.nl` en `https://www.tijdkompas.nl` toe en klik op **Save** (Opslaan).
    - Kopieer de **Client ID** (Client-ID). Die eindigt op `.apps.googleusercontent.com`. **Stuur die naar Claude**: die zet hem in de app.
 3. **Toestemmingen kiezen**
    - Ga naar https://console.cloud.google.com/auth/scopes?project=brennycc86-apps (**Google Auth Platform** → **Data Access** (Gegevenstoegang))
@@ -174,6 +175,8 @@ Open in https://portal.azure.com dezelfde app-registratie `Tijdkompas` uit stap 
 1. **Platform toevoegen**
    - Ga links naar **Authentication** (Verificatie) → **Add a platform** (Een platform toevoegen) → **Single-page application** (Toepassing met één pagina).
    - Vul als omleidings-URI `https://brennyc86.github.io/tijdkompas/auth.html` in (GitHub-naam, met één c) en klik op **Configure** (Configureren).
+   - Klik daarna bij **Single-page application** op **Add URI** (URI toevoegen) en voeg ook `https://tijdkompas.nl/auth.html` en
+     `https://www.tijdkompas.nl/auth.html` toe (het eigen domein). Klik op **Save** (Opslaan).
    - Het Web-platform uit stap B blijft gewoon staan; je hebt er nu twee.
 2. **Machtigingen toevoegen**
    - Ga links naar **API permissions** (API-machtigingen) → **Add a permission** (Een machtiging toevoegen) → **Microsoft Graph** → **Delegated permissions** (Gedelegeerde machtigingen).
@@ -401,6 +404,8 @@ Beperk hem toch, dan kan geen andere website hem gebruiken.
 2. Klik bij **API Keys** (API-sleutels) op de sleutel die begint met `AIzaSyAaA8n…` (meestal „Browser key (auto created by Firebase)”).
 3. Kies bij **Application restrictions** (Toepassingsbeperkingen) **Websites** en voeg toe:
    - `https://brennyc86.github.io/*`
+   - `https://tijdkompas.nl/*`
+   - `https://www.tijdkompas.nl/*`
    - `https://brennycc86-apps.firebaseapp.com/*`
 4. Klik op **Save** (Opslaan). Werkt inloggen daarna nog? Dan is het goed. Werkt het niet, stuur een schermafbeelding.
 
@@ -434,6 +439,6 @@ Voor reistijden mét verkeer (en openbaar vervoer):
 1. Google Cloud-console → hetzelfde project als Firebase (`brennycc86-apps`) → *API's en services* → *Bibliotheek* → **Routes API** inschakelen
    (vraagt om een factureringsaccount; er is een maandelijks gratis tegoed, en Tijdkompas vraagt elke route maar één keer per maand op).
 2. *Inloggegevens* → *Inloggegevens maken* → *API-sleutel*.
-3. Sleutel beperken: *Applicatiebeperkingen* → **Websites** → `https://brennyc86.github.io/*`; *API-beperkingen* → alleen **Routes API**.
+3. Sleutel beperken: *Applicatiebeperkingen* → **Websites** → `https://brennyc86.github.io/*`, `https://tijdkompas.nl/*` en `https://www.tijdkompas.nl/*`; *API-beperkingen* → alleen **Routes API**.
    Zet onder *Quota's* eventueel een dagelijkse limiet.
 4. Zet de sleutel in `js/config.js` bij `mapsSleutel` (dan werkt het voor iedereen), of per persoon in de app: Instellingen → Locaties → *Reistijd naar afspraken*.

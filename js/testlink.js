@@ -16,7 +16,11 @@ export function veiligeTestlink(u) {
 /** v174: een link naar Tijdkompas zelf is geen testomgeving (Tijdkompas heeft er geen: live = test). Telt dus niet als testlink,
  *  anders krijg je onterecht '🚀 Goedkeuren en live zetten'. */
 export function isTijdkompas(u) {
-  try { const p = new URL(u); return p.hostname.toLowerCase() === "brennyc86.github.io" && /^\/tijdkompas(\/|$)/i.test(p.pathname); } catch { return false; }
+  try {
+    const p = new URL(u), h = p.hostname.toLowerCase();
+    // v178: ook het eigen domein (tijdkompas.nl, met of zonder www), daar staat de app in de root
+    return (h === "brennyc86.github.io" && /^\/tijdkompas(\/|$)/i.test(p.pathname)) || h === "tijdkompas.nl" || h === "www.tijdkompas.nl";
+  } catch { return false; }
 }
 /** Laatste testlink in een stuk tekst (of "") */
 export function testlinkUitTekst(tekst) {
