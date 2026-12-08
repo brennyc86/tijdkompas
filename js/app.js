@@ -900,6 +900,12 @@ function vandaagVenster(dag, W, act) {
     let a = Math.min(...vak.map(v => uur(v.a))), b = Math.max(...vak.map(v => uur(v.b)));
     for (const r of I.reis) if (werkL.includes(r.lijst) && uur(r.b) >= a - 4 && uur(r.a) <= b + 4) { a = Math.min(a, uur(r.a)); b = Math.max(b, uur(r.b)); }
     werk = [a, b];
+    // een eigen afspraak die (met reistijd) aan je werkdag vastzit, hoort erbij: 's ochtends eerst naar de tandarts en dan
+    // door naar kantoor maakt van het kwartier ervoor geen vrije ochtend
+    for (const ev of [...X.eigenAfspr].sort((p, q) => new Date(p.start) - new Date(q.start))) {
+      const [x, y] = metReis(ev, I).map(uur);
+      if (x <= werk[1] && y >= werk[0]) werk = [Math.min(werk[0], x), Math.max(werk[1], y)];
+    }
   }
   const nu = new Date(), isVandaag = dagStr(dag) === dagStr(nu);
   const eigen = [...X.eigenAfspr, ...X.eigenPlan].filter(x => !isVandaag || new Date(x.eind) > nu);
@@ -952,8 +958,10 @@ function vandaagAgenda() {
 function zetDagScroll() {
   const s = document.querySelector(".dagscroll"); if (!s) return;
   s.scrollTop = vdScroll ?? +s.dataset.fvan * VANDAAG_UUR_H;
+  s.dataset.gezet = s.scrollTop;   // dit scrollen deed de app zelf: niet onthouden als "zelf gescrold"
 }
-document.addEventListener("scroll", (e) => { if (e.target?.classList?.contains?.("dagscroll")) vdScroll = e.target.scrollTop; }, true);
+document.addEventListener("scroll", (e) => { const s = e.target;
+  if (s?.classList?.contains?.("dagscroll") && Math.abs(s.scrollTop - +(s.dataset.gezet ?? -99)) > 2) vdScroll = s.scrollTop; }, true);
 /** De nu-lijn loopt mee en de gele rand gaat naar wat nu loopt, zonder de hele pagina opnieuw te tekenen */
 function nuBijwerken() {
   const nu = new Date();
@@ -2031,7 +2039,8 @@ function metReis(ev, I, opgenomen = null) {
   const naam = ev.titel || "Afspraak", s = +a, e = +b;
   for (const r of I.reis) {
     const heen = r.richting !== "terug" && r.afspraak === naam && +r.b === s;
-    const na = +r.a === e && (r.richting === "terug" ? r.afspraak === naam : r.vanAfspraak === naam);
+    // terug naar huis, of door naar de volgende plek (past het niet, dan begint die band al vóór het einde)
+    const na = r.richting === "terug" ? r.afspraak === naam && +r.a === e : r.vanAfspraak === naam && +r.a <= e && +r.b >= e;
     if (!heen && !na) continue;
     if (r.a < a) a = r.a;
     if (r.b > b) b = r.b;
@@ -2058,13 +2067,13 @@ function andereBlokken(I, X, werkModus) {
     if (s && n.a <= s.b) { if (n.b > s.b) s.b = n.b; s.afspraak ||= n.afspraak; s.reis ||= n.reis; s.werk ||= n.werk; } else samen.push({ ...n }); }
   return { samen, opgenomen, neutraalVast, geheim: new Set(X.anderAfspr.map(ev => ev.titel || "Afspraak")) };
 }
-/** Overlappende blokken allemaal zichtbaar (v176): wat later begint (of bij gelijk begin korter is) schuift een baan naar rechts */
+/** Overlappende blokken allemaal zichtbaar (v176): wat begint terwijl er nog iets loopt, komt rechts daarvan (en erboven) te staan */
 function banen(items) {
-  const uit = new Map(), eind = [];
+  const uit = new Map(); let actief = [];
   for (const x of [...items].sort((p, q) => p.a - q.a || (q.b - q.a) - (p.b - p.a))) {
-    let i = eind.findIndex(e => e <= +x.a);
-    if (i < 0) { i = eind.length; eind.push(0); }
-    eind[i] = +x.b; uit.set(x.k, i);
+    actief = actief.filter(y => y.b > +x.a);
+    const i = actief.length ? Math.max(...actief.map(y => y.i)) + 1 : 0;
+    actief.push({ b: +x.b, i }); uit.set(x.k, i);
   }
   return uit;
 }
@@ -2095,7 +2104,7 @@ function botsRegel(c, andereNaam) {
   return `<div class="linkrij botsrij${c.keuze === "probleem" ? " probleem" : ""}"><span>${c.keuze === "probleem" ? "⚠️" : "⚖️"}</span>
     <span><b>${esc(dagKort(c.a))} ${tijd(c.a, c.b)}</b> ${esc(c.eigen.titel || "Afspraak")}${+c.a !== +new Date(c.eigen.start) || +c.b !== +new Date(c.eigen.eind) ? " (met reistijd)" : ""}
       <br><small class="hint">botst met een ${andereNaam} ${tijd(c.ander.a, c.ander.b)}${+c.ander.a !== +new Date(c.ander.ev.start) || +c.ander.b !== +new Date(c.ander.ev.eind) ? " (met reistijd)" : ""}${c.keuze === "probleem" ? " — <b>gemarkeerd als probleem</b>" : ""}</small></span>
-    <span class="rij" style="gap:6px"><button type="button" class="knop klein" data-botskeuze="${c.sleutel}|kennis" aria-pressed="${c.keuze === "kennis"}" title="Weet ik, mag zo blijven: geen melding meer">Kennisgeving (negeren)</button>
+    <span class="botsknop"><button type="button" class="knop klein" data-botskeuze="${c.sleutel}|kennis" aria-pressed="${c.keuze === "kennis"}" title="Weet ik, mag zo blijven: geen melding meer">Kennisgeving (negeren)</button>
     <button type="button" class="knop klein" data-botskeuze="${c.sleutel}|probleem" aria-pressed="${c.keuze === "probleem"}" title="Dit moet ik oplossen: blijft hier staan">Probleem</button></span></div>`;
 }
 const andereNaamVan = (W) => W.werk ? "privéafspraak" : "werkafspraak";
@@ -2169,7 +2178,7 @@ function dagKolom(dag, { W, act, vanU = UUR_VAN, totU = UUR_TOT, uurH = UUR_H, f
     ...famLijst.map((b, i) => ({ k: "f" + i, a: new Date(b.start), b: new Date(b.eind) })),
     ...blokLijst.map(b => ({ k: "p" + b.id, a: new Date(b.start), b: new Date(b.eind) })),
     ...neutraalLijst.map((n, i) => ({ k: "n" + i, a: n.a, b: n.b }))]);
-  const baan = (k) => { const i = B.get(k) || 0; return i ? `left:calc(${Math.min(i, 2) * 30}% + 3px);z-index:${4 + i};` : ""; };
+  const baan = (k) => { const i = B.get(k) || 0; return i ? `left:calc(${Math.min(i, 3) * 22}% + 3px);z-index:${4 + i};` : ""; };
   // botsingen (alleen Vandaag): eigen afspraken die nog niet ter kennisgeving zijn, krijgen ⚠️
   const botst = new Set(focus ? dagBotsingen(dag, act).filter(c => c.keuze !== "kennis").map(c => c.eigen.id) : []);
 

@@ -1222,3 +1222,4 @@ body.bekijk{display:flex;flex-direction:column;height:100vh;height:100dvh;min-he
 .dagtijd .nulijn::after{content:attr(data-tijd);position:absolute;right:4px;top:-9px;font-size:11px;font-weight:700;line-height:16px;padding:1px 6px;border-radius:8px;color:#fff;background:#e0302a}
 .botsrij{flex-wrap:wrap}
 .botsrij > span:nth-child(2){flex:1 1 220px;min-width:0}
+.botsrij .botsknop{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
