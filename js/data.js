@@ -197,6 +197,10 @@ export function bewaar({ stil = false } = {}) {
   luisteraars.forEach(f => f({ stil }));
 }
 
+/** v184: alleen wegschrijven in deze browser, zonder iemand te seinen (dus zonder hertekenen) — voor concept-antwoorden
+ *  tijdens het typen; de aanroeper regelt zelf de synchronisatie */
+export function bewaarStil() { try { OPSLAG().setItem(SLEUTEL, JSON.stringify(data)); } catch (e) {} }
+
 export const opslag = {
   get d() { return data; },
   luister(f) { luisteraars.add(f); },

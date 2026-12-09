@@ -1279,3 +1279,6 @@ body.welkomopen{overflow:hidden}
 .ckitem input{margin-top:2px}
 .ckmelding{margin:6px 0 0;padding:5px 8px;border-radius:8px;background:var(--kaart2);font-size:12px;color:var(--meta)}
 .ckknoppen{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+/* v184: antwoord in de maak — Gelezen/goedkeuren tijdelijk uit, klein label dat het concept bewaard is */
+.knop.conceptblok,.knop.conceptblok:hover{opacity:.4;cursor:not-allowed;filter:saturate(.4)}
+.conceptlabel{display:block;font-size:11px;margin-top:2px;text-align:right}

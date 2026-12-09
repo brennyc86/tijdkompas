@@ -2,7 +2,7 @@
 import "./kader.js";   // eerst: niet starten in een frame van een andere site (clickjacking)
 import { modus, mag } from "./toestemming.js";   // v182: modus (cloud/lokaal/demo) en wat er bewaard mag worden; bewaakt de opslag vanaf het begin
 import { startWelkom, modusBalk, openWelkom, cookieVenster, toonWelkom } from "./welkom.js";
-import { opslag, bewaar, KWADRANTEN, kwadrant, IMPACTVAKKEN, impactVak, isAi, aiStatus, AISTATUS, aiProject, aiAgent, agentNaam, overzicht, project, taak, takenVan, projectVoortgang, isLang, deelprojecten, ouderVan, projectIcoon, zelfInTePlannen, allesVan,
+import { opslag, bewaar, bewaarStil, KWADRANTEN, kwadrant, IMPACTVAKKEN, impactVak, isAi, aiStatus, AISTATUS, aiProject, aiAgent, agentNaam, overzicht, project, taak, takenVan, projectVoortgang, isLang, deelprojecten, ouderVan, projectIcoon, zelfInTePlannen, allesVan,
          nieuweTaak, nieuwProject, werkBij, verwijder, koppel, rondAf, heropen, voorAfVan, linkInfo, kalibratie, uid, locatie, effectieveLocatie, sessie,
          map, submappen, lijstenIn, lijstenOnder, mappenOnder, mapPad, boom, lijstVolgorde, idsVan,
          HP_DB, afspraak, koersVan, binnenDoel, koersScore, koersSuggesties, koppelKoers, mijnId, isIk, personen, naamVanPersoon, isMijn, isTeam, wie, wachtNogOp, wachtenOp, maaktKring, anderen as andereLeden, agentHaak, actueel } from "./data.js";
@@ -750,6 +750,7 @@ function render() {
   zetTerug(main);
   vulStemKeuzes(main);
   for (const a of antw) { const t = main.querySelector(`[data-aiantwoord="${CSS.escape(a.id)}"]`); if (t) { t.value = a.w; if (a.f) { t.focus(); try { t.setSelectionRange(a.p, a.p); } catch {} } } }
+  conceptVul(main);   // v184: bewaarde concept-antwoorden terug, ✓ Gelezen uit zolang er tekst staat
   if (v === "boodschappen" && inv) { const n = $("#bsInvoer"); if (n) { n.value = bsTekst; if (bsFocus) { n.focus(); try { n.setSelectionRange(bsPos, bsPos); } catch {} } } }
   markeerFocus(main);
   if (v === "matrix") activeerSlepen();
@@ -1189,7 +1190,7 @@ function aiBerichtenBlok(lijst) {
     ${aiSplits(lijst, x => { const v = x.ai.chat.at(-1);
       return `<div class="airij"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">${aiLogo(v.naam || agentNaam(aiAgent(x)), 13)} ${esc(v.naam || agentNaam(aiAgent(x)))} · ${esc(v.t ? fmtTijd(v.t) : "")}${x.status === "klaar" ? " · al goedgekeurd" : ""}</small>
         ${leesBij("b:" + x.id, `<div class="aitekst">${tekstMetLinks(v.tekst)}</div>`)}
-        ${aiInvoer(x, `<textarea data-aiantwoord="${x.id}" rows="1" placeholder="Reageren (hoeft niet)…"></textarea>`, `<button type="button" class="knop klein" data-aiantwoordstuur="${x.id}" data-aitype="${x.type}">${aiStuurKnop(x, "Reageren", true)}</button>
+        ${aiInvoer(x, `<textarea data-aiantwoord="${x.id}" data-concept="${x.id}" rows="1" placeholder="Reageren (hoeft niet)…"></textarea>`, `<button type="button" class="knop klein" data-aiantwoordstuur="${x.id}" data-aitype="${x.type}">${aiStuurKnop(x, "Reageren", true)}</button>
         <button type="button" class="knop klein" data-aigelezen="${x.id}" data-aitype="${x.type}">✓ Gelezen</button>`)}</div></div>`; })}</div>`;
 }
 function aiVragenBlok(lijst) {
@@ -1198,7 +1199,7 @@ function aiVragenBlok(lijst) {
     ${aiSplits(lijst, x => { const v = x.ai.chat.at(-1);
       return `<div class="airij"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">${aiLogo(v.naam || agentNaam(aiAgent(x)), 13)} ${esc(v.naam || agentNaam(aiAgent(x)))}</small>
         ${leesBij("v:" + x.id, `<div class="aitekst">${tekstMetLinks(v.tekst)}</div>`)}
-        ${aiInvoer(x, `<textarea data-aiantwoord="${x.id}" rows="2" placeholder="Je antwoord…"></textarea>`, `<button type="button" class="knop klein prim" data-aiantwoordstuur="${x.id}" data-aitype="${x.type}">${aiStuurKnop(x, "Antwoorden", true)}</button>`)}</div></div>`; })}</div>`;
+        ${aiInvoer(x, `<textarea data-aiantwoord="${x.id}" data-concept="${x.id}" rows="2" placeholder="Je antwoord…"></textarea>`, `<button type="button" class="knop klein prim" data-aiantwoordstuur="${x.id}" data-aitype="${x.type}">${aiStuurKnop(x, "Antwoorden", true)}</button>`)}</div></div>`; })}</div>`;
 }
 function aiKlaarBlok() {
   const lijst = [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && isAi(x) && aiStatus(x) === "beoordelen");
@@ -1315,7 +1316,8 @@ function bekijkInfo(x) {
   return { titel: String(x.titel || "").slice(0, 300), agent: agentNaam(aiAgent(x)), testlink: testlinkVan(x), klaar: x.status === "klaar",
            beoordelen: aiTerBeoordeling(x), live: !!testlinkVan(x) || aiLiveOpen(x), open,
            // v172: bij een vraag of nieuw bericht toont het bekijk-tabblad 'Reageren' (met de tekst van de agent erbij)
-           vraag: aiVraagOpen(x), bericht: !aiVraagOpen(x) && aiBerichtNieuw(x), laatste: String([...(x.ai?.chat || [])].reverse().find(c => c.van === "ai")?.tekst || "").slice(0, 2000) };
+           vraag: aiVraagOpen(x), bericht: !aiVraagOpen(x) && aiBerichtNieuw(x), laatste: String([...(x.ai?.chat || [])].reverse().find(c => c.van === "ai")?.tekst || "").slice(0, 2000),
+           concept: conceptVan(x.id).slice(0, 4000) };   // v184: half getypt antwoord, zodat je in het bekijk-tabblad verder kunt
 }
 try {
   const kanaal = new BroadcastChannel("tijdkompas-bekijk");
@@ -1323,6 +1325,12 @@ try {
     const m = e.data; if (!m || typeof m !== "object" || typeof m.id !== "string" || typeof m.vraag !== "string") return;
     const x = taak(m.id) || project(m.id), mag = x && isAi(x);
     if (m.soort === "wie") { kanaal.postMessage({ soort: "hier", vraag: m.vraag, tab: bekijkTab, zichtbaar: document.visibilityState === "visible", info: mag ? bekijkInfo(x) : null }); return; }
+    if (m.soort === "concept") {   // v184: het bekijk-tabblad typt een antwoord; elk Tijdkompas-tabblad bewaart het (zelfde gegevens)
+      if (!mag || typeof m.tekst !== "string") return;
+      conceptWacht.delete(x.id); clearTimeout(conceptTimers.get(x.id)); conceptTimers.delete(x.id);
+      if (conceptZet(x.id, m.tekst)) { bewaarStil(); planSchrijven(); conceptVul(main); if (dlg.open) conceptVul(dlg); }
+      kanaal.postMessage({ soort: "conceptok", vraag: m.vraag }); return;
+    }
     if (m.soort !== "doe" || m.aan !== bekijkTab) return;
     let ok = false, tekst = "";
     if (!mag) tekst = "Deze taak staat niet (meer) in Tijdkompas.";
@@ -1405,12 +1413,78 @@ function aiBericht(x, tekst) {
   tekst = String(tekst || "").trim().slice(0, 4000);
   if (!x || !tekst) return "";
   if (!aiTerugBijBericht(x)) return aiStuur(x, tekst) ? "bericht" : "";
+  conceptWeg(x.id);
   const t = new Date().toISOString();
   x.ai = { ...x.ai, chat: [...(x.ai?.chat || []), { id: "c" + Date.now().toString(36), t, van: "ik", ...ikUid(), tekst }].slice(-100) };
   aiLog(x, "Teruggestuurd: " + tekst);
   x.ai = { ...x.ai, status: "open", opmerking: tekst.slice(0, 2000) };
   bewaar(); return "terug";
 }
+// ---------- v184: concept-antwoorden aan een agent ----------
+// Wat je in een antwoordvak typt, wordt (na een korte pauze) bewaard in je gebruikersdocument (eigen veld aiConcept, alleen jouw
+// account; bij Lokaal/Demo alleen in deze browser) en komt terug bij heropenen, na herladen en op je andere apparaten.
+// Zolang er tekst staat, kan ✓ Gelezen (of goedkeuren in het taakvenster) niet: dan ben je aan het antwoorden en zou je het kwijtraken.
+const conceptWacht = new Map(), conceptTimers = new Map();
+const conceptVan = (id) => conceptWacht.has(id) ? conceptWacht.get(id) : String(d().aiConcept?.[id]?.tekst || "");
+function conceptZet(id, tekst) {
+  const D = d(), nu = String(tekst || "").slice(0, 4000), vol = nu.trim() ? nu : "";
+  if (String(D.aiConcept?.[id]?.tekst || "") === vol) return false;
+  const c = { ...(D.aiConcept || {}) };
+  if (vol) c[id] = { tekst: vol, t: new Date().toISOString() }; else delete c[id];
+  D.aiConcept = Object.fromEntries(Object.entries(c).sort((a, b) => String(b[1]?.t || "").localeCompare(String(a[1]?.t || ""))).slice(0, 30));
+  return true;
+}
+/** Na het versturen: concept weg (de aanroeper bewaart) */
+function conceptWeg(id) { clearTimeout(conceptTimers.get(id)); conceptTimers.delete(id); conceptWacht.delete(id); conceptZet(id, ""); }
+function conceptNu() {     // alles wat nog op de pauze wacht meteen bewaren (scherm gaat dicht, tabblad naar achtergrond)
+  if (!conceptWacht.size) return;
+  let veranderd = false;
+  for (const [id, t] of conceptWacht) { clearTimeout(conceptTimers.get(id)); veranderd = conceptZet(id, t) || veranderd; }
+  conceptWacht.clear(); conceptTimers.clear();
+  if (veranderd) { bewaarStil(); planSchrijven(); }
+}
+function conceptLater(vak) {
+  const id = vak.dataset.concept; if (!id) return;
+  conceptWacht.set(id, vak.value); clearTimeout(conceptTimers.get(id));
+  conceptTimers.set(id, setTimeout(() => {
+    conceptTimers.delete(id); if (!conceptWacht.has(id)) return;
+    const t = conceptWacht.get(id); conceptWacht.delete(id);
+    if (conceptZet(id, t)) { bewaarStil(); planSchrijven(); }
+    conceptStaat(document);
+  }, 700));
+}
+/** Lege antwoordvakken vullen met hun concept (één vak per taak), daarna knoppen en labels bijwerken */
+function conceptVul(root) {
+  const gevuld = new Set();
+  for (const t of $$("textarea[data-concept]", root)) {
+    const id = t.dataset.concept;
+    if (t.value.trim()) { gevuld.add(id); continue; }
+    if (gevuld.has(id) || document.activeElement === t) continue;
+    const c = conceptVan(id); if (c) { t.value = c; gevuld.add(id); }
+  }
+  conceptStaat(root);
+}
+function conceptStaat(root) {
+  const vol = new Set($$("textarea[data-concept]", root).filter(t => t.value.trim()).map(t => t.dataset.concept));
+  for (const b of $$("[data-aigelezen],[data-aigoed],[data-aigoedlive]", root)) {
+    const id = b.dataset.aigelezen || b.dataset.aigoed || b.dataset.aigoedlive, blok = vol.has(id);
+    if (blok === b.classList.contains("conceptblok")) continue;
+    b.classList.toggle("conceptblok", blok); b.disabled = blok;
+    if (blok) { b.dataset.titelWas = b.title || ""; b.title = "Je bent een antwoord aan het schrijven — verstuur het, of maak het vak leeg"; }
+    else { b.title = b.dataset.titelWas || ""; delete b.dataset.titelWas; }
+  }
+  for (const t of $$("textarea[data-concept]", root)) {
+    const vak = t.closest(".aiinvoer"); if (!vak) continue;      // label onder het vak (de rij zelf is flex)
+    let l = vak.nextElementSibling?.classList.contains("conceptlabel") ? vak.nextElementSibling : null;
+    const tekst = !t.value.trim() ? "" : conceptWacht.has(t.dataset.concept) ? "concept…" : "✓ concept bewaard";
+    if (!tekst) { l?.remove(); continue; }
+    if (!l) { l = document.createElement("small"); l.className = "hint conceptlabel"; l.setAttribute("aria-live", "polite"); vak.after(l); }
+    if (l.textContent !== tekst) l.textContent = tekst;
+  }
+}
+document.addEventListener("input", (e) => { const t = e.target?.closest?.("textarea[data-concept]"); if (t) { conceptLater(t); conceptStaat(t.closest("dialog") || main); } });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") conceptNu(); });
+window.addEventListener("pagehide", conceptNu);
 /** Meldingen van je AI('s) verwerken: status, deeltaken en toelichting bij de taak zetten, daarna de melding opruimen */
 let aiBezig = false;
 /** Een agent meldt dat hij niet verder kan (of weer wel) — staat bovenaan Vandaag, op al je apparaten */
@@ -1705,7 +1779,7 @@ function aiActieBlok(c) {
   const ber = nieuwBer ? (() => { const v = c.ai.chat.at(-1);
     return `<div class="paneel aiactie aiberichtnieuw"><b>💬 Nieuw bericht van ${esc(v.naam || agentNaam(aiAgent(c)))}</b> <small class="hint">${esc(v.t ? fmtDatum(dagStr(new Date(v.t))) + " " + fmtTijd(v.t) : "")}</small> ${voorleesKnop("tb:" + c.id)}
       <div class="aitekst">${esc(v.tekst)}</div>
-      ${aiInvoer(c, `<textarea data-aichattekst rows="2" placeholder="Reageren (hoeft niet)…"></textarea>`, `<button type="button" class="knop klein" data-aichatstuur="${c.id}" data-aitype="${c.type}">${aiStuurKnop(c, "Reageren", true)}</button>`)}
+      ${aiInvoer(c, `<textarea data-aichattekst data-concept="${c.id}" rows="2" placeholder="Reageren (hoeft niet)…"></textarea>`, `<button type="button" class="knop klein" data-aichatstuur="${c.id}" data-aitype="${c.type}">${aiStuurKnop(c, "Reageren", true)}</button>`)}
       <a href="#" class="hint" data-naargesprek>Hele gesprek bekijken ↓</a></div>`; })() : "";
   if (!a || a === "bericht") return ber;
   return (a === "beoordelen" ? "" : ber) + aiActieBlok2(c, a);   // v166: ter beoordeling = één paneel met het bericht erin
@@ -1715,7 +1789,7 @@ function aiActieBlok2(c, a) {
   if (a === "vraag") { const v = c.ai.chat.at(-1);
     return `<div class="paneel aiactie"><b>❓ ${esc(v.naam || agentNaam(aiAgent(c)))} heeft een vraag</b> <small class="hint">${esc(v.t ? fmtDatum(dagStr(new Date(v.t))) + " " + fmtTijd(v.t) : "")}</small> ${voorleesKnop("tv:" + c.id)}
       <div class="aitekst">${esc(v.tekst)}</div>
-      ${aiInvoer(c, `<textarea data-aichattekst rows="3" placeholder="Je antwoord aan ${naam}…"></textarea>`, `<button type="button" class="knop klein prim" data-aichatstuur="${c.id}" data-aitype="${c.type}">${aiStuurKnop(c, "Antwoorden", true)}</button>`)}
+      ${aiInvoer(c, `<textarea data-aichattekst data-concept="${c.id}" rows="3" placeholder="Je antwoord aan ${naam}…"></textarea>`, `<button type="button" class="knop klein prim" data-aichatstuur="${c.id}" data-aitype="${c.type}">${aiStuurKnop(c, "Antwoorden", true)}</button>`)}
       <a href="#" class="hint" data-naargesprek>Hele gesprek bekijken ↓</a></div>`; }
   return `<div class="paneel aiactie"><b>👀 ${naam} is klaar — ter beoordeling</b> ${voorleesKnop("tk:" + c.id, "", aiKlaarTekst(c).length ? "" : `${agentNaam(aiAgent(c))} is klaar, ter beoordeling.`)}
     ${aiKlaarTekst(c).map(v => `<div class="aitekst">${tekstMetLinks(v.tekst)}</div>`).join("")}
@@ -1729,7 +1803,7 @@ function aiGesprek(c) {
         <div class="aiwie">${m.van === "ai" ? "🤖 " + esc(m.naam || naam) + (m.vraag ? " · ❓ vraag" : "") + " " + voorleesKnop(`g:${c.id}:${i}`) : m.uid && !isIk(m.uid) ? "👤 " + esc(overzicht(c.overzicht)?.ledenInfo?.[m.uid]?.naam || "Medelid") + " <small class=\"hint\">(geen opdracht voor de agent)</small>" : "Jij"} <small>${esc(tijd(m.t))}</small></div><div class="aitekst">${esc(m.tekst)}</div></div>`).join("")
       || `<div class="hint">Nog geen berichten. Heeft ${esc(naam)} een vraag, dan verschijnt die hier; jij kunt ook zelf iets toelichten.</div>`}</div>
     ${terug ? `<div class="hint aiterughint">👀 ${esc(naam)} meldde dit klaar. Klopt er iets niet of moet er meer gebeuren? Schrijf het hier: versturen stuurt de taak terug naar ${esc(naam)}, met jouw bericht erbij. Is het goed, gebruik dan ✓ Goedkeuren bovenaan.</div>` : ""}
-    <div class="aiinvoer">${spraakVak(`<textarea data-aichattekst rows="${terug ? 4 : 2}" placeholder="${terug ? "Wat moet " + esc(naam) + " nog doen of anders doen?" : aiVraagOpen(c) ? "Je antwoord aan " + esc(naam) + "…" : "Bericht of extra toelichting voor " + esc(naam) + "…"}"></textarea>`)}
+    <div class="aiinvoer">${spraakVak(`<textarea data-aichattekst data-concept="${c.id}" rows="${terug ? 4 : 2}" placeholder="${terug ? "Wat moet " + esc(naam) + " nog doen of anders doen?" : aiVraagOpen(c) ? "Je antwoord aan " + esc(naam) + "…" : "Bericht of extra toelichting voor " + esc(naam) + "…"}"></textarea>`)}
       <button type="button" class="knop klein prim" data-aichatstuur="${c.id}" data-aitype="${c.type}">${aiStuurKnop(c, "Versturen")}</button></div></div>`;
 }
 /** Bij opslaan uit het venster: alleen agent/aan uit het venster; gesprek, logboek en voortgang zoals ze nu zijn
@@ -1744,6 +1818,7 @@ function aiSamen(item, ai) {
 function aiStuur(x, tekst) {
   tekst = String(tekst || "").trim().slice(0, 4000);
   if (!x || !tekst) return false;
+  conceptWeg(x.id);
   x.ai = { status: "open", deeltaken: [], log: [], opmerking: "", ...(x.ai || {}), chat: [...(x.ai?.chat || []), { id: "c" + Date.now().toString(36), t: new Date().toISOString(), van: "ik", ...ikUid(), tekst }].slice(-100) };
   bewaar(); return true;
 }
@@ -3909,7 +3984,7 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
         ${c.status === "klaar" || (!nieuw && isProj && takenVan(item.id).some(t => t.status !== "klaar")) || (nieuw && isProj) || (isProj && c.looptijd === "lang") ? "" : `<button type="button" class="knop" data-actie="inplannen" title="${nieuw ? "Toevoegen en meteen een moment kiezen" : "Zelf een moment kiezen"}, met voorstellen op basis van je beschikbaarheid">📅 ${nieuw ? "Toevoegen en inplannen" : "Inplannen"}</button>`}
         ${nieuw ? "" : c.status === "klaar" ? `<button type="button" class="knop" data-actie="heropen" title="Terug naar open${isAi(c) ? ", en bij de agent terug naar waar hij stond vóór het afronden" : ""}">${heropenKnop(c)}</button>` : `<button type="button" class="knop" data-actie="klaar">✓ Afronden</button>`}
         <button class="knop prim" value="ok">${nieuw ? "Toevoegen" : "Opslaan"}</button></div>
-    </div></form>`;
+    </div></form>`;    conceptVul(dlg);   // v184: half getypt antwoord aan de agent terug (ook na hertekenen)
   };
 
   // concept bijwerken uit formuliervelden (zodat hertekenen niets kwijtraakt)

@@ -276,6 +276,9 @@ export function ontsmet(n) {
   // v181: hoe elke agent aanhaakt (luistert mee of kijkt op vaste momenten), door jou of door de AI zelf ingesteld
   n.aiAanhaak = Object.fromEntries(Object.entries(obj(n.aiAanhaak)).filter(([k]) => veiligId(k)).slice(0, 20)
     .map(([k, v]) => { const a = veiligAanhaak(v); return [k, a ? { ...a, door: v.door === "ai" ? "ai" : "jij", t: tekst(v.t, 40) } : null]; }).filter(([, v]) => v));
+  // v184: half getypte antwoorden aan een agent (per taak/project), alleen tekst + tijd
+  n.aiConcept = Object.fromEntries(Object.entries(obj(n.aiConcept)).filter(([k, v]) => veiligId(k) && typeof v?.tekst === "string" && v.tekst.trim()).slice(0, 30)
+    .map(([k, v]) => [k, { tekst: tekst(v.tekst, 4000), t: tekst(v.t, 40) }]));
   n.aiGebruik = Object.fromEntries(Object.entries(obj(n.aiGebruik)).filter(([k]) => veiligId(k)).slice(0, 20).map(([k, v]) => [k, veiligGebruik(v)]).filter(([, v]) => v));
   n.boodschappen = veiligeBoodschappen(n.boodschappen);
   n.afspraakVerzoeken = veiligeVerzoeken(n.afspraakVerzoeken);

@@ -78,6 +78,9 @@ function toon() {
   if (!info.live) { $("#goed").querySelector(".lang").textContent = "Afsluiten en goedkeuren"; $("#goed").querySelector(".kort").textContent = "Goedkeuren"; }
   $("#goed").disabled = klaar || info.klaar || !info.beoordelen;
   $("#terug").disabled = klaar || info.klaar;
+  // v184: half getypt antwoord (bewaard in Tijdkompas) terugzetten en het vak openen
+  if (info.concept && !$("#terugtekst").value.trim() && !klaar && !info.klaar) { $("#terugtekst").value = info.concept; $("#terugvak").hidden = false; conceptLabel("✓ concept bewaard"); }
+  conceptStaat();
   const url = veiligeTestlink(info.testlink);
   if (!url) { meld("Bij deze taak staat (nog) geen testlink. Vraag de agent om in zijn melding 'Testlink: https://…' te zetten.", "fout"); return; }
   const a = $("#apart"); a.href = url; a.hidden = false;
@@ -117,8 +120,43 @@ async function start() {
   if (!metInfo) $("#sub").textContent += " · Tijdkompas staat niet open: open het om goed te keuren";
 }
 
+// ---------- v184: concept — wat je typt, bewaart het open Tijdkompas-tabblad (dit tabblad schrijft zelf niets) ----------
+// Zolang er tekst staat, kan goedkeuren niet: dan ben je een bericht aan het schrijven en zou je het kwijtraken.
+let conceptTimer = null, conceptKlaar = true;
+function conceptLabel(tekst) {
+  let l = $("#conceptlabel");
+  if (!l) { l = document.createElement("small"); l.id = "conceptlabel"; l.className = "hint conceptlabel"; l.setAttribute("aria-live", "polite"); $("#terugtekst").after(l); }
+  l.textContent = tekst; l.hidden = !tekst;
+}
+function conceptStaat() {
+  const vol = !!$("#terugtekst").value.trim(), g = $("#goed");
+  g.classList.toggle("conceptblok", vol);
+  if (vol) g.disabled = true; else if (info) g.disabled = klaar || info.klaar || !info.beoordelen;
+  g.title = vol ? "Je bent een bericht aan het schrijven — verstuur het, of maak het vak leeg" : "";
+  if (!vol) conceptLabel("");
+}
+function conceptStuur() {
+  clearTimeout(conceptTimer); conceptTimer = null;
+  if (conceptKlaar || !kanaal || !info || klaar) return;
+  conceptKlaar = true;
+  const vraag = nieuweVraag(), tekst = $("#terugtekst").value.slice(0, 4000);
+  let ok = false;
+  const luister = (e) => { if (e.data?.soort === "conceptok" && e.data.vraag === vraag) { ok = true; if (tekst.trim()) conceptLabel("✓ concept bewaard"); } };
+  kanaal.addEventListener("message", luister);
+  kanaal.postMessage({ soort: "concept", id, vraag, tekst });
+  setTimeout(() => { kanaal.removeEventListener("message", luister); if (!ok && tekst.trim()) conceptLabel("concept niet bewaard: Tijdkompas staat niet open"); }, 1500);
+}
+$("#terugtekst").addEventListener("input", () => {
+  conceptStaat(); conceptKlaar = false;
+  if ($("#terugtekst").value.trim()) conceptLabel("concept…");
+  clearTimeout(conceptTimer); conceptTimer = setTimeout(conceptStuur, 700);
+});
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") conceptStuur(); });
+window.addEventListener("pagehide", conceptStuur);
+
 $("#goed").addEventListener("click", async () => {
   if (!info || klaar) return;
+  if ($("#terugtekst").value.trim()) { conceptStaat(); return; }
   if (info.open && !confirm(`Ook de ${info.open} open ${info.open === 1 ? "taak" : "taken"} in dit project ${info.open === 1 ? "wordt" : "worden"} afgevinkt. Doorgaan?`)) return;
   $("#goed").disabled = $("#terug").disabled = true;
   const r = await doe(info.live ? "goedlive" : "goed");

@@ -7,6 +7,7 @@
 //  4. oud apparaat: een ander apparaat verplaatste de taak al, dit apparaat had nog een wijziging in de oude lijst klaarstaan →
 //     de taak komt niet terug in de oude lijst; en de velden-diff van v143 (wijziging van elders blijft staan) werkt nog;
 //  5. v181: aiAanhaak in het gebruikersdocument blijft staan bij een oud apparaat en bij een wijziging van elders.
+//  6. v184: aiConcept (half getypte antwoorden) idem, en verdwijnt ook op de server na versturen.
 // Draai met:  cd tests && node verplaatsen.mjs
 import path from "path";
 import { fileURLToPath } from "url";
@@ -146,6 +147,25 @@ await wacht(20); lever(); await wacht(900);
 if (store.get(GD)?.aiAanhaak?.a1?.schema !== "dagelijks 20:00" || store.get(GD)?.instellingen?.hier !== 1) fout("5c: velden-diff aiAanhaak/instellingen: " + JSON.stringify({ a: store.get(GD)?.aiAanhaak, i: store.get(GD)?.instellingen }));
 lever(); await wacht(200);
 if (opslag.d.aiAanhaak?.a1?.schema !== "dagelijks 20:00") fout("5c: wijziging van elders komt hier niet binnen");
+
+// ---------- 6. v184: aiConcept (half getypte antwoorden) in het gebruikersdocument ----------
+// a. bewaard (ook zonder hertekenen: alleen planSchrijven); b. oud apparaat schrijft iets anders → concept blijft;
+// c. concept elders gewijzigd terwijl hier iets anders verandert → beide blijven; d. weg na versturen → ook op de server weg
+opslag.d.aiConcept = { t3: { tekst: "half antwoord", t: "2026-12-09T12:00:00.000Z" } };
+C.planSchrijven(); await wacht(20); lever(); await wacht(900);
+if (store.get(GD)?.aiConcept?.t3?.tekst !== "half antwoord") fout("6a: aiConcept niet in het gebruikersdocument opgeslagen");
+store.set(GD, { ...store.get(GD), instellingen: { ...(store.get(GD).instellingen || {}), oudApparaat2: true } }); lever(); await wacht(200);
+if (opslag.d.aiConcept?.t3?.tekst !== "half antwoord") fout("6b: aiConcept weg na een wijziging van een oud apparaat");
+T("t3").notitie = "na oud apparaat 2"; await schrijfEnWacht();
+if (store.get(GD)?.aiConcept?.t3?.tekst !== "half antwoord") fout("6b: aiConcept op de server weg na een volgende wijziging hier");
+store.set(GD, { ...store.get(GD), aiConcept: { t3: { tekst: "verder getypt op de telefoon", t: "2026-12-09T12:05:00.000Z" } } });
+opslag.d.instellingen = { ...(opslag.d.instellingen || {}), hier2: 1 }; C.planSchrijven();
+await wacht(20); lever(); await wacht(900);
+if (store.get(GD)?.aiConcept?.t3?.tekst !== "verder getypt op de telefoon" || store.get(GD)?.instellingen?.hier2 !== 1) fout("6c: velden-diff aiConcept/instellingen: " + JSON.stringify({ a: store.get(GD)?.aiConcept, i: store.get(GD)?.instellingen }));
+lever(); await wacht(200);
+if (opslag.d.aiConcept?.t3?.tekst !== "verder getypt op de telefoon") fout("6c: concept van elders komt hier niet binnen");
+opslag.d.aiConcept = {}; await schrijfEnWacht();
+if (store.get(GD)?.aiConcept?.t3) fout("6d: concept na versturen niet weg op de server");
 
 console.log(fouten.length ? "FOUT:\n- " + [...new Set(fouten)].join("\n- ") : "✓ verplaatsen-test geslaagd");
 process.exit(fouten.length ? 1 : 0);
