@@ -69,6 +69,9 @@ jobs:
       - name: Test welkomstpagina, Lokaal, Demo en cookies en opslag (geen vermenging met je account)
         working-directory: tests
         run: node welkom.mjs
+      - name: Test lokale gegevens overzetten naar je account (samenvoegen zonder dubbele, via de synchronisatie)
+        working-directory: tests
+        run: node overzetten.mjs
   regels:
     # firestore.rules echt uitvoeren in de Firestore-emulator (Java) en controleren wie wat mag (tests/regels.mjs)
     runs-on: ubuntu-latest

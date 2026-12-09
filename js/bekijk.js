@@ -74,7 +74,7 @@ function toon() {
     $("#terugstuur").textContent = "💬 Versturen";
     $("#terugtekst").placeholder = `Je reactie aan ${info.agent || "AI"}…`;
     const c = $("#terugcitaat"); c.hidden = !info.laatste; c.textContent = info.laatste ? `${info.agent || "AI"}: ${info.laatste}` : "";
-    if (info.laatste) { const b = document.createElement("span"); b.className = "aiv-badge"; b.title = "Geschreven door een AI, niet door een mens"; b.textContent = "AI"; c.prepend(b, " "); c.dataset.aiGegenereerd = "ja"; c.dataset.aiNaam = info.agent || "AI"; }
+    if (info.laatste) { const b = document.createElement("span"); b.className = "aiv-badge"; b.title = "Geschreven door een AI, niet door een mens"; b.textContent = "AI (KI)"; c.prepend(b, " "); c.dataset.aiGegenereerd = "ja"; c.dataset.aiNaam = info.agent || "AI"; }
   }
   if (!info.live) { $("#goed").querySelector(".lang").textContent = "Afsluiten en goedkeuren"; $("#goed").querySelector(".kort").textContent = "Goedkeuren"; }
   $("#goed").disabled = klaar || info.klaar || !info.beoordelen;

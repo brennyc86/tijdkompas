@@ -17,6 +17,7 @@ import { kiesEmoji, voorstellen } from "./emoji.js";
 import { boodschappenWeergave, initBoodschappen, focusInvoer, winkelVelden, winkelOpen, boodschappenVandaag } from "./boodschappen.js";
 import { veiligeUrl, veiligeFoto, veiligGebruik, GRENS, veiligeBestanden } from "./veilig.js";
 import { initAdresZoeker } from "./adres.js";
+import { heeftInhoud, accountLeeg, telLokaal, voegSamen } from "./overzetten.js";
 import { leesSchema, volgendeCheck, volgendeMomenten, achterStand, veiligAanhaak, kortMoment, MARGE } from "./aanhaak.js";
 import { testlinkVan, insluitbaar } from "./testlink.js";
 import { spraakVak, voorleesKnop, spraakStart, spraakMelding, voorleesInstelling, vulStemKeuzes, voorleesBron } from "./spraak.js";
@@ -748,7 +749,7 @@ function render() {
     if (!render.gemeld?.[v + tekst]) { render.gemeld = { ...(render.gemeld || {}), [v + tekst]: 1 }; setTimeout(() => { toast.vast = true; waarschuw(`Pagina „${v}” kon niet worden opgebouwd: ${tekst} (${plek})`); }, 0); }
   }
   // v185: onder elke pagina: gemaakt met AI, met de AI-verklaring (AI-verordening art. 50)
-  main.innerHTML = banner + inhoud + `<footer class="aiv-voet"><span class="aiv-badge" aria-hidden="true">AI</span> Gemaakt met AI · <a href="ai-verklaring.html" target="_blank" rel="noopener">AI-verklaring</a></footer>`;
+  main.innerHTML = banner + inhoud + `<footer class="aiv-voet"><span class="aiv-badge" aria-hidden="true">AI (KI)</span> Gemaakt met AI · <a href="ai-verklaring.html" target="_blank" rel="noopener">AI-verklaring</a></footer>`;
   zetTerug(main);
   vulStemKeuzes(main);
   for (const a of antw) { const t = main.querySelector(`[data-aiantwoord="${CSS.escape(a.id)}"]`); if (t) { t.value = a.w; if (a.f) { t.focus(); try { t.setSelectionRange(a.p, a.p); } catch {} } } }
@@ -764,6 +765,7 @@ function render() {
       && Date.now() - new Date(d().takenSync || 0) > 2 * 60e3) setTimeout(() => doeTakenSync(true), 50);
   window.scrollTo(0, scroll);
   renderAccount(); renderBel();
+  lokaalNaStart();   // v186: lokale gegevens (van vóór het inloggen) aanbieden om over te zetten
   zetThema();
   if (dlg3.open && instOpen) tekenInst();
 }
@@ -1189,7 +1191,7 @@ function aiBeoordelenBlok(wacht = false) {
 // ---------- v185: eerlijk over AI (AI-verordening art. 50) ----------
 // Alles wat een AI schreef, krijgt het tekstlabel "AI" met de naam van de agent, en machineleesbaar data-ai-gegenereerd="ja".
 // Voorlezen (spraak.js) zegt erbij: "Bericht van AI-agent <naam>".
-const aiBadge = () => `<span class="aiv-badge" title="Geschreven door een AI, niet door een mens">AI</span>`;
+const aiBadge = () => `<span class="aiv-badge" title="Geschreven door een AI (kunstmatige intelligentie), niet door een mens">AI (KI)</span>`;
 const aiLabel = (naam, px = 13) => `<span class="aiv-label" data-ai-gegenereerd="ja" data-ai-model="${esc(naam)}">${aiBadge()} ${aiLogo(naam, px)} ${esc(naam)}</span>`;
 const aiTekstAttr = (naam) => ` data-ai-gegenereerd="ja" data-ai-naam="${esc(naam)}"`;
 /** Door een AI-agent aangemaakt (taak/deelproject uit aiNieuw): naam van de agent, anders "" */
@@ -3261,13 +3263,13 @@ function aiToegangBlok() {
             <input type="password" data-aiveld="aisleutel" placeholder="Plak hier je sleutel (${au.ai === "openai" ? "sk-…" : au.ai === "grok" ? "xai-…" : "AIza…"})" autocomplete="off" spellcheck="false" maxlength="200"></label>
           <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="knop klein prim" data-actie="aiAutoNu" title="Laat ${esc(t.naam)} nu meteen kijken of er iets voor hem is, en zie wat hij terugzegt">▶ Nu proberen</button><button type="button" class="knop klein" data-actie="aiAutoUit">Automatisch uitzetten</button></div>
           ${aiStand.get(t.id)?.auto ? `<div class="${aiStand.get(t.id).auto.ok ? "hint" : "waarsch"}" style="margin:0">${aiStand.get(t.id).auto.html}</div>` : ""}
-          <div class="hint">${aiBadge()} De gegevens van de taken die je aan ${esc(t.naam)} geeft, gaan dan naar ${esc(AINAAM[au.ai] || au.ai)}, onder de voorwaarden van die dienst; wat terugkomt krijgt het label AI.</div>
+          <div class="hint">${aiBadge()} De gegevens van de taken die je aan ${esc(t.naam)} geeft, gaan dan naar ${esc(AINAAM[au.ai] || au.ai)}, onder de voorwaarden van die dienst; wat terugkomt krijgt het label AI (KI).</div>
           <div class="hint">Je sleutel staat leesbaar alleen in je eigen account; bij de AI-link staat hij versleuteld, zodat alleen het doorgeefluik hem kan gebruiken. Wie de link heeft, ziet hem dus niet. Twijfel? Maak een nieuwe sleutel en plak die hier.</div></div>`;
         return `<label class="veld">🔔 Seintje als er iets voor ${esc(t.naam)} is <small class="hint">(optioneel: een webhook-adres, bijv. van n8n, Make, Zapier, Slack, Teams, Discord of ntfy.sh — die krijgt bericht bij een nieuwe taak, jouw antwoord of een teruggestuurde taak; de geheime link gaat niet mee)</small>
           <div class="feedurl"><input type="url" data-aiveld="sein" value="${esc(t.sein || "")}" placeholder="https://…" maxlength="500"><button type="button" class="knop klein" data-actie="aiSeinTest" ${t.sein ? "" : "disabled"}>Seintje testen</button></div></label>
         <div class="paneel aiauto"><b>⚡ Of: laat ${esc(t.naam)} automatisch antwoorden via Gemini of OpenAI (ChatGPT)</b>
           <div class="hint">Het doorgeefluik roept dan zelf de AI aan bij elk seintje (max. 30 keer per dag). Plak je eigen sleutel: <b>Gemini</b> gratis via <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> (zet geen betaling aan), <b>OpenAI</b> via <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">platform.openai.com/api-keys</a> (betaald per gebruik), <b>Grok</b> via <a href="https://console.x.ai" target="_blank" rel="noopener">console.x.ai</a>. De AI kan alleen tekst maken. <a href="ai-koppelen.html#gemini-automatisch" target="_blank" rel="noopener">Meer uitleg</a></div>
-          <div class="hint">${aiBadge()} Je geeft hiermee een AI toegang tot de taken van ${esc(t.naam)}: die gegevens gaan naar de dienst die je kiest; wat de AI schrijft krijgt het label AI.</div>
+          <div class="hint">${aiBadge()} Je geeft hiermee een AI toegang tot de taken van ${esc(t.naam)}: die gegevens gaan naar de dienst die je kiest; wat de AI schrijft krijgt het label AI (KI).</div>
           <div class="feedurl"><input type="password" data-aisleutelnieuw placeholder="Plak je API-sleutel (AIza…, sk-… of xai-…)" autocomplete="off" spellcheck="false" maxlength="200"><button type="button" class="knop klein prim" data-actie="aiAutoGemini" data-ai="gemini">Gemini automatisch</button><button type="button" class="knop klein prim" data-actie="aiAutoGemini" data-ai="openai">OpenAI automatisch</button><button type="button" class="knop klein prim" data-actie="aiAutoGemini" data-ai="grok">Grok automatisch</button></div></div>`; })()}
       <div class="hint">${n.length ? `${n.length} ${n.length === 1 ? "taak/project" : "taken/projecten"} gegeven${bo ? `, ${bo} ter beoordeling` : ""}` : "Nog niets aan deze agent gegeven"} · ${st.fout ? "" : st.bijgewerkt ? `✓ bijgewerkt ${esc(wanneer(st.bijgewerkt))}` : "nog niet gevuld"}</div>
       ${st.fout ? `<div class="waarsch" style="margin:0"><b>Deze AI-link werkt nog niet.</b> ${esc(st.fout)}${/permission|toestemming|rechten/i.test(st.fout) ? " — plak eerst de nieuwste Firebase-regels (zoals bij de abonneer-link)." : ""}</div>` : ""}
@@ -3317,12 +3319,68 @@ async function aiTestLink(t) {
     return { ok: false, html: `<b>Onverwacht antwoord</b> (${r.status}): ${esc(txt.slice(0, 200))}` };
   } catch { return { ok: false, html: `<b>Kon het doorgeefluik niet bereiken.</b> Werk het doorgeefluik bij (zie SETUP.md D1 → Bijwerken).` }; }
 }
+// ---------- v186: lokale gegevens overzetten naar je account ----------
+// Wie eerst Lokaal werkte en daarna inlogt, krijgt (zodra het account helemaal geladen is) de vraag of die gegevens naar het
+// account mogen: Overzetten / Later (volgende start weer) / Niet overzetten en lokaal wissen. Ook via Instellingen → Overig.
+// Het rekenwerk (samenvoegen zonder dubbele, id's) staat in overzetten.js. Vooraf een herstelpunt van het account. De lokale
+// kopie blijft als reserve staan (gemarkeerd als overgezet) en gaat pas bij de volgende start weg, als het overgezette ook echt
+// in het account staat; anders wordt het opnieuw aangeboden (dubbele komen er niet in). Voorbeelddata nooit.
+const LOKAAL = "tijdkompas_lokaal";
+const leesLokaal = () => { try { return JSON.parse(localStorage.getItem(LOKAAL) || "null"); } catch { return null; } };
+const lokaalKlaar = () => modus === "cloud" && ingelogd() && allesEchtGeladen() && !d().demo;
+let lokaalGevraagd = false;
+function lokaalNaStart() {
+  if (lokaalGevraagd || !lokaalKlaar()) return;
+  lokaalGevraagd = true;
+  const l = leesLokaal(); if (!l || typeof l !== "object") return;
+  if (l.overgezet) {
+    if (l.overgezet.uid !== sessie.ik) return;          // naar een ander account overgezet: daar hoort de reserve bij
+    const al = new Set([...d().taken, ...d().projecten].map(x => x.id)), ids = l.overgezet.ids || [];
+    if (!ids.length || ids.some(id => al.has(id))) { try { localStorage.removeItem(LOKAAL); } catch {} return; }
+    delete l.overgezet; try { localStorage.setItem(LOKAAL, JSON.stringify(l)); } catch {}   // niets aangekomen: opnieuw aanbieden
+  }
+  if (heeftInhoud(l)) setTimeout(() => lokaalVraag(l), 500);
+}
+function lokaalVraag(l = leesLokaal()) {
+  if (!heeftInhoud(l)) { toast("Er staan geen lokale gegevens (meer) in deze browser."); return; }
+  if (!lokaalKlaar()) { toast("Even wachten tot je account helemaal geladen is, en dan opnieuw."); return; }
+  const n = telLokaal(l), leeg = accountLeeg(d());
+  const wat = [n.lijsten && `${n.lijsten} ${n.lijsten === 1 ? "lijst" : "lijsten"}`, n.projecten && `${n.projecten} ${n.projecten === 1 ? "project" : "projecten"}`, n.taken && `${n.taken} ${n.taken === 1 ? "taak" : "taken"}`].filter(Boolean).join(", ");
+  let v = document.getElementById("lokaalDlg");
+  if (!v) { v = document.createElement("dialog"); v.id = "lokaalDlg"; v.className = "lokaaldlg"; document.body.append(v); }
+  v.innerHTML = `<form method="dialog"><h3 style="margin-top:0">💻 Lokale gegevens overzetten naar je account?</h3>
+    <p>In deze browser heb je lokaal gewerkt${wat ? `: ${esc(wat)}` : ""}. Die kun je nu naar je account (${esc(cloud.gebruiker?.email || "")}) halen, zodat je ze op al je apparaten hebt.</p>
+    <p class="hint">${leeg ? "Je account is nog leeg: alles komt erin, ook je instellingen, werktijden en boodschappen."
+      : "Je account heeft al gegevens: Tijdkompas voegt samen. Lijsten en mappen met dezelfde naam worden er één, en dezelfde taak of hetzelfde project in dezelfde lijst komt er niet dubbel in. Je eigen instellingen in het account blijven zoals ze zijn. Vooraf maakt Tijdkompas een herstelpunt."}
+      Koppelingen (agenda's, Drive) gaan niet mee; die stel je in je account opnieuw in.</p>
+    <div class="lokaalknoppen"><button value="over" class="knop prim">Overzetten</button><button value="later" class="knop">Later</button><button value="wis" class="knop gevaar">Niet overzetten en lokaal wissen</button></div></form>`;
+  v.onclose = () => { const k = v.returnValue; v.returnValue = ""; if (k === "over") lokaalOverzetten(); else if (k === "wis") lokaalWissen(); };
+  v.returnValue = ""; v.showModal();
+}
+async function lokaalOverzetten() {
+  const l = leesLokaal();
+  if (!heeftInhoud(l) || !lokaalKlaar()) { toast("Overzetten kan nu niet: geen lokale gegevens, of je account is nog niet helemaal geladen."); return; }
+  try { await maakHerstelpunt("Vóór het overzetten van je lokale gegevens"); } catch {}
+  const g = cloud.gebruiker || {};
+  const r = voegSamen(d(), l, { ik: sessie.ik, info: { naam: g.naam || "", email: g.email || "", foto: g.foto || "" }, nieuwId: uid });
+  opslag.vervang(r.data);
+  l.overgezet = { t: new Date().toISOString(), uid: sessie.ik, ids: r.ids.slice(0, 5000) };
+  try { localStorage.setItem(LOKAAL, JSON.stringify(l)); } catch {}
+  const t = r.telling, delen = [t.lijsten && `${t.lijsten} ${t.lijsten === 1 ? "lijst" : "lijsten"}`, t.lijstenSamen && `${t.lijstenSamen} samengevoegd`, t.projecten && `${t.projecten} ${t.projecten === 1 ? "project" : "projecten"}`, t.taken && `${t.taken} ${t.taken === 1 ? "taak" : "taken"}`, t.koers && `${t.koers} koersafspraken`].filter(Boolean);
+  toast(`✓ Overgezet naar je account${delen.length ? ": " + delen.join(", ") : ""}${t.dubbel ? ` (${t.dubbel} stond${t.dubbel === 1 ? "" : "en"} er al)` : ""}`);
+  render();
+}
+function lokaalWissen() {
+  if (!confirm("Je lokale gegevens in deze browser worden gewist en niet naar je account gezet. Dit kan niet ongedaan worden. Doorgaan?")) return;
+  try { localStorage.removeItem(LOKAAL); } catch {}
+  toast("Lokale gegevens gewist"); render();
+}
 /** v185 (AI-verordening art. 50, AVG): één keer uitleggen wat koppelen betekent, vóór de eerste AI-agent */
 const AI_KOPPEL_UITLEG = `Je koppelt een AI aan Tijdkompas.
 
 • De AI krijgt een geheime link. Daarmee leest hij de taken en projecten die jij aan hem geeft (titel, omschrijving, gesprek, deeltaken, deadline en links naar bijlagen). Wie de link heeft, kan die taken lezen; de link gaat via de Worker tijdkompas-agenda (Cloudflare) naar de AI-dienst die jij hem geeft (bijv. Anthropic, Google, OpenAI of xAI).
 • Laat je de AI automatisch werken met een eigen sleutel, dan gaan die taakgegevens naar de dienst die je kiest (Gemini, OpenAI, Grok of OpenRouter).
-• Alles wat de AI terugschrijft, staat in Tijdkompas met het label AI en zijn naam: je praat dan met een AI, niet met een mens.
+• Alles wat de AI terugschrijft, staat in Tijdkompas met het label AI (KI) en zijn naam: je praat dan met een AI, niet met een mens.
 • Je kunt de link altijd intrekken. Meer in de AI-verklaring (Instellingen → Overig).
 
 Doorgaan?`;
@@ -3504,7 +3562,8 @@ function instOverig() {
     <div>${modus === "lokaal" ? "💻 <b>Lokaal</b>: alles staat alleen in deze browser en gaat niet naar de cloud." : modus === "demo" ? "👀 <b>Demo</b>: voorbeelddata; wat je verandert wordt niet onthouden." : ingelogd() ? `☁️ <b>Ingelogd</b> als ${esc(cloud.gebruiker.email)}: je planning staat in je account.` : "Niet ingelogd."}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="knop klein" data-actie="cookies">🍪 Cookies en opslag</button>${modus !== "cloud" ? `<button type="button" class="knop klein" data-modus="welkom">Welkomstpagina</button>` : ""}</div>
     <div class="hint">Wat Tijdkompas in je browser bewaart (en wat Google of Microsoft zetten als je inlogt of koppelt), per groep aan of uit.</div>
-    <div class="aiv-voet"><span class="aiv-badge" aria-hidden="true">AI</span> Gemaakt met AI · <a href="ai-verklaring.html" target="_blank" rel="noopener">AI-verklaring</a> <small class="hint">— wat er met AI gemaakt is en welke gegevens naar welke AI-dienst gaan</small></div>
+    ${modus === "cloud" && ingelogd() && heeftInhoud(leesLokaal()) ? `<div>💻 <b>Lokale gegevens</b> in deze browser: ${esc(Object.entries(telLokaal(leesLokaal())).filter(([, n]) => n).map(([k, n]) => n + " " + (n === 1 ? { lijsten: "lijst", taken: "taak", projecten: "project" }[k] : k)).join(", "))}. <button type="button" class="knop klein" data-actie="lokaalOverzetten">Lokale gegevens overzetten</button></div>` : ""}
+    <div class="aiv-voet"><span class="aiv-badge" aria-hidden="true">AI (KI)</span> Gemaakt met AI · <a href="ai-verklaring.html" target="_blank" rel="noopener">AI-verklaring</a> <small class="hint">— wat er met AI gemaakt is en welke gegevens naar welke AI-dienst gaan</small></div>
   </div>
   <h3>Mails koppelen</h3>
   <div class="paneel" style="display:flex;flex-direction:column;gap:10px;font-size:14px">
@@ -6288,6 +6347,7 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
     }
     else if (a === "demo") { if (confirm("Huidige gegevens vervangen door voorbeelddata?")) opslag.demo(); }
     else if (a === "cookies") cookieVenster();
+    else if (a === "lokaalOverzetten") lokaalVraag();
     else if (a === "nieuwProject") openEditor(null, { type: "project" });
     else if (a === "nieuweAfspraak") openAfspraak();
     else if (a === "koersRapport") koersRapport();

@@ -1,5 +1,5 @@
 // Tijdkompas — browsertest (v185): eerlijk over AI (AI-verordening art. 50).
-//  - label "AI" + machineleesbaar data-ai-gegenereerd bij alles wat een AI schreef: Vragen, Nieuwe berichten, Ter beoordeling,
+//  - label "AI (KI)" (v186) + machineleesbaar data-ai-gegenereerd bij alles wat een AI schreef: Vragen, Nieuwe berichten, Ter beoordeling,
 //    'kan niet verder', laatste melding in de AI-lijst, taakvenster (actieblok, gesprek, logboek, deeltaken), bekijk-tabblad,
 //    en bij taken die een AI-agent zelf aanmaakte;
 //  - voorlezen zegt "Bericht van AI-agent <naam>";
@@ -70,7 +70,7 @@ await app.evaluate(async () => {
 await app.reload(); await app.waitForTimeout(1300);
 
 // 1. AI-scherm
-const heeftLabel = (sel) => app.evaluate((sel) => [...document.querySelectorAll(sel)].map(e => !!e.querySelector(".aiv-badge") && e.querySelector(".aiv-badge").textContent === "AI"), sel);
+const heeftLabel = (sel) => app.evaluate((sel) => [...document.querySelectorAll(sel)].map(e => !!e.querySelector(".aiv-badge") && e.querySelector(".aiv-badge").textContent === "AI (KI)"), sel);
 for (const [naam, sel] of [["Vragen", ".aivragen .airij"], ["Nieuwe berichten", ".aiberichten .airij"], ["Ter beoordeling", ".aiklaar"], ["kan niet verder", ".aiwachtrij"]]) {
   const l = await heeftLabel(sel);
   if (!l.length) fout(`${naam}: niets in beeld (${sel})`); else if (!l.every(Boolean)) fout(`${naam}: geen AI-label`); else ok(`${naam}: label AI`);
@@ -110,7 +110,7 @@ if (!voet || !/Gemaakt met AI/.test(await app.locator("footer.aiv-voet").textCon
 const bk = await ctx.newPage();
 await bk.goto(URL0 + "bekijk.html?taak=bm"); await bk.waitForTimeout(1300);
 const cit = await bk.evaluate(() => { const c = document.querySelector("#terugcitaat"); return { zicht: !c.hidden, badge: c.querySelector(".aiv-badge")?.textContent, ai: c.dataset.aiGegenereerd, sub: document.querySelector("#sub").textContent }; });
-if (!cit.zicht || cit.badge !== "AI" || cit.ai !== "ja" || !/AI-agent Claude|Nieuw bericht van AI-agent/.test(cit.sub)) fout("bekijk-tabblad: " + JSON.stringify(cit)); else ok("bekijk-tabblad: citaat met label AI");
+if (!cit.zicht || cit.badge !== "AI (KI)" || cit.ai !== "ja" || !/AI-agent Claude|Nieuw bericht van AI-agent/.test(cit.sub)) fout("bekijk-tabblad: " + JSON.stringify(cit)); else ok("bekijk-tabblad: citaat met label AI");
 await bk.close();
 // 6. eenmalige uitleg vóór de eerste AI-agent
 const u = await app.evaluate(async () => {

@@ -1290,3 +1290,7 @@ body.welkomopen{overflow:hidden}
 .aiv-voet a{color:inherit}
 .instellingen .aiv-voet,.paneel .aiv-voet{text-align:left;margin:0}
 .welkomvoet .aiv-badge{margin-right:2px}
+/* v186: lokale gegevens overzetten naar je account */
+.lokaaldlg{width:min(540px,calc(100vw - 24px))}
+.lokaaldlg form{padding:18px 20px;gap:4px}
+.lokaalknoppen{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
