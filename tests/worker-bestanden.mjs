@@ -151,8 +151,11 @@ items.set("L1/T1", { titel: sv("Presentatie"), ...bestandenVeld([id1]) });
   const d = await haal(j.url);
   const inhoud = new Uint8Array(await d.arrayBuffer());
   if (d.status !== 200 || inhoud.byteLength !== 1000) fout(`download: ${d.status}, ${inhoud.byteLength} bytes`);
-  if (d.headers.get("X-Content-Type-Options") !== "nosniff" || !/sandbox/.test(d.headers.get("Content-Security-Policy") || "")) fout("download: nosniff of sandbox-CSP ontbreekt");
-  if (!/^attachment; filename\*=UTF-8''schets\.pdf$/.test(d.headers.get("Content-Disposition") || "")) fout("download: geen attachment met de naam: " + d.headers.get("Content-Disposition"));
+  // v190: een PDF opent meteen in de browser (inline, met naam); de PDF-lezer werkt niet in een sandbox, dus daar alleen frame-ancestors
+  if (d.headers.get("X-Content-Type-Options") !== "nosniff" || d.headers.get("Content-Type") !== "application/pdf" || d.headers.get("Content-Security-Policy") !== "frame-ancestors 'none'") fout("pdf: nosniff, type of CSP klopt niet: " + d.headers.get("Content-Security-Policy"));
+  if (!/^inline; filename\*=UTF-8''schets\.pdf$/.test(d.headers.get("Content-Disposition") || "")) fout("pdf niet inline met de naam: " + d.headers.get("Content-Disposition"));
+  const dl = await haal(j.url + "&dl=1");
+  if (dl.status !== 200 || !/^attachment; filename\*=UTF-8''schets\.pdf$/.test(dl.headers.get("Content-Disposition") || "") || !/sandbox/.test(dl.headers.get("Content-Security-Policy") || "")) fout("dl=1: geen download met sandbox: " + dl.headers.get("Content-Disposition"));
   const u = new URL(j.url), s = u.searchParams.get("s"), tot = u.searchParams.get("tot");
   const ander = R2.m.keys().next().value.split("/")[2] === id1 ? [...R2.m.keys()][1].split("/")[2] : [...R2.m.keys()][0].split("/")[2];
   for (const [wat, url, st] of [
@@ -175,7 +178,15 @@ items.set("L1/T1", { titel: sv("Presentatie"), ...bestandenVeld([id1]) });
   items.set("L1/T1", { ...bestandenVeld([id1, jp.bestand.id]) });
   const [, jl] = await appVraag("link", { idToken: tok, lijst: "L1", taak: "T1", id: jp.bestand.id });
   const dp = await haal(jl.url);
-  if (dp.headers.get("Content-Type") !== "image/png" || !/^inline/.test(dp.headers.get("Content-Disposition") || "")) fout("afbeelding niet inline als image/png");
+  if (dp.headers.get("Content-Type") !== "image/png" || !/^inline/.test(dp.headers.get("Content-Disposition") || "") || !/sandbox/.test(dp.headers.get("Content-Security-Policy") || "")) fout("afbeelding niet inline als image/png met sandbox");
+  // tekst: inline als text/plain met sandbox; Word e.d.: download
+  for (const [naam, disp, type] of [["notities.md", /^inline/, "text/plain; charset=utf-8"], ["brief.docx", /^attachment/, null]]) {
+    const [, jx] = await upload({ naam });
+    items.set("L1/T1", { ...bestandenVeld([id1, jp.bestand.id, jx.bestand.id]) });
+    const [, lx] = await appVraag("link", { idToken: tok, lijst: "L1", taak: "T1", id: jx.bestand.id });
+    const dx = await haal(lx.url);
+    if (!disp.test(dx.headers.get("Content-Disposition") || "") || (type && dx.headers.get("Content-Type") !== type) || !/sandbox/.test(dx.headers.get("Content-Security-Policy") || "")) fout(`${naam}: ${dx.headers.get("Content-Disposition")} / ${dx.headers.get("Content-Type")}`);
+  }
 }
 
 // ---------- 4. verwijderen ----------

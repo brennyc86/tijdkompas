@@ -929,12 +929,12 @@ a.koersitem{text-decoration:none;color:inherit}
 .aiwachtrij+.aiwachtrij{border-top:1px solid var(--rand);padding-top:10px}
 .paneel.aiactie{border:1px solid var(--q-delegeren);background:color-mix(in srgb,var(--q-delegeren) 10%,var(--kaart));display:flex;flex-direction:column;gap:8px}
 .paneel.aiactie .aitekst{white-space:pre-wrap}
-.paneel.aiactie .aiknoppen{display:flex;gap:8px;flex-wrap:wrap}
+.paneel.aiactie .aiknoppen{display:flex;gap:12px 14px;flex-wrap:wrap}
 .aibeoordeel{border-left:3px solid var(--q-delegeren)}
 .airij{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--rand)}
 .airij .ibody{flex:1;min-width:0}
 .airij .ititel{font-weight:600;color:inherit;text-decoration:none}
-.aiknoppen{display:flex;gap:6px;flex-wrap:wrap}
+.aiknoppen{display:flex;gap:12px 14px;flex-wrap:wrap;align-items:center}
 /* v172: reageervak met 🔍 Bekijken en testen: tekstvak over de hele breedte, daaronder de knoppen (🔍 vooraan, zoals bij ter beoordeling) */
 .aiinvoer.metbekijk{flex-wrap:wrap}
 .aiinvoer.metbekijk>.spraakvak,.aiinvoer.metbekijk>textarea{flex-basis:100%}
@@ -1045,7 +1045,7 @@ dialog.mdlg{width:min(520px,calc(100vw - 16px));padding:14px;overflow:auto}
   .airij{flex-wrap:wrap}
   .airij .ibody{flex-basis:100%}
   .aiklaar .aiknoppen{margin-top:4px}
-  .aiklaar .aiknoppen .knop{flex:1 1 auto;justify-content:center;min-height:40px}
+  .aiklaar .aiknoppen .knop:not(.aidemp){flex:1 1 auto;justify-content:center;min-height:40px}
 }
 /* v139: toegang per AI-agent */
 .aitoegangen{border:0;padding:0;margin:8px 0}
@@ -1133,7 +1133,7 @@ body.bekijk{display:flex;flex-direction:column;height:100vh;height:100dvh;min-he
 .bkop .merknaam{font-family:Georgia,"Times New Roman",serif;color:var(--accent);font-weight:600}
 .btitel{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
 .btitel b,.btitel small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bknoppen{display:flex;gap:6px;flex:none;align-items:center}
+.bknoppen{display:flex;gap:12px;flex:none;align-items:center;flex-wrap:wrap}
 .bknoppen .knop{min-height:36px}
 .bekijk .kort{display:none}
 .bterug{display:flex;flex-direction:column;gap:6px;padding:8px 12px;background:var(--paneel);border-bottom:1px solid var(--rand);flex:none}
@@ -1310,3 +1310,7 @@ body.welkomopen{overflow:hidden}
 .aigedemptalleen{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .airij.aigedempt{opacity:.6}
 .aiprojkop .aiplus{margin-left:6px;padding:0 9px;line-height:1.5}
+/* v190: knoppen bij 'ter beoordeling' ruim uit elkaar; 🔇 Dempen los, uiterst rechts en rustig (niet per ongeluk i.p.v. Goedkeuren) */
+.aiknopscheid{flex:1 0 12px;align-self:stretch;min-width:12px;border-left:1px dashed var(--rand);margin-left:4px}
+.aiknoppen .aidemp{background:transparent;border-style:dashed;color:var(--meta);font-weight:normal;flex:0 0 auto;margin-left:auto}
+.bterugknoppen{gap:12px}

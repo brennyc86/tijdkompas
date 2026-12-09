@@ -34,7 +34,7 @@ export function voorleesKnop(sleutel = "", tekst = "", leestekst = "") {
 }
 
 // ---------- inspreken ----------
-let actief = null;   // { rec, vak, sleutel, basis, tekst, knop }
+let actief = null;   // { rec, vak, sleutel, pos, gebruikt, tussen, na, vorig, laatst, gehoord, herstart, stop, fout }
 let melder = (t) => { try { console.warn(t); } catch {} };
 /** Hoe Tijdkompas een korte melding toont (toast); standaard alleen in de console */
 export function spraakMelding(f) { if (typeof f === "function") melder = f; }
@@ -57,7 +57,11 @@ function huidigVak() {
   if (!actief) return null;
   if (actief.vak.isConnected) return actief.vak;
   const n = actief.sleutel ? document.querySelector(actief.sleutel) : null;
-  if (n) { actief.vak = n; zetStatus(true); }
+  if (n) {
+    // nieuw vak (de app tekende opnieuw): staat het tussenresultaat er niet precies zo in, dan is het geen tussenresultaat meer
+    const tu = actief.tussen; if (tu && n.value.slice(tu.pos, tu.pos + tu.ins.length) !== tu.ins) actief.tussen = null;
+    actief.vak = n; actief.gebruikt = false; actief.pos = Math.min(actief.pos ?? n.value.length, n.value.length); actief.na = n.value; zetStatus(true);
+  }
   return n;
 }
 function zetStatus(aan) {
@@ -66,20 +70,77 @@ function zetStatus(aan) {
   if (!aan || !w) return;
   w.classList.add("luistert");
   w.querySelector("[data-inspreek]")?.setAttribute("aria-pressed", "true");
-  if (!w.querySelector(".spraakstatus")) { const st = document.createElement("span"), k = document.createElement("small"); st.className = "spraakstatus"; st.setAttribute("role", "status"); k.textContent = "tik 🎤 om te stoppen"; st.append("● luistert… ", k); w.append(st); }
+  if (!w.querySelector(".spraakstatus")) { const st = document.createElement("span"), k = document.createElement("small"); st.className = "spraakstatus"; st.setAttribute("role", "status"); k.textContent = "typen mag; tik 🎤 om te stoppen"; st.append("● luistert… ", k); w.append(st); }
 }
-function schrijf(tussen) {
+// v190: dicteren blijft aan terwijl je typt, op Enter drukt of de cursor verplaatst. De herkende tekst komt op de plek waar je
+// cursor staat (of waar je het laatst dicteerde) en wat je zelf typt of verbetert, wordt nooit overschreven:
+//  - vaste (definitieve) tekst wordt één keer ingevoegd en is daarna gewoon jouw tekst;
+//  - het tussenresultaat (nog niet zeker) staat als één stuk in het vak (a.tussen = { pos, ins }) en wordt alleen
+//    vervangen als het nog precies zo in het vak staat; typ je ervoor, dan schuift het mee (zie gebruikerTypt).
+//  - stopt de browser zelf (stilte, Android doet dat snel), dan start het opnieuw zolang je in de laatste 45 s iets zei of typte.
+const STIL_MS = 45000, MAX_HERSTART = 40;
+const ZWAAR = new Set(["not-allowed", "service-not-allowed", "audio-capture", "network", "language-not-supported"]);
+function invoegPlek(a, vak) {
+  if (a.tussen) return a.tussen.pos;
+  if (a.gebruikt && typeof vak.selectionEnd === "number") return Math.min(vak.selectionEnd, vak.value.length);
+  return Math.min(a.pos ?? vak.value.length, vak.value.length);
+}
+/** Tekst in het vak zetten op plek pos (met spatie en hoofdletter waar nodig); geeft de ingevoegde tekst terug */
+function voegIn(a, vak, pos, tekst) {
+  const v = vak.value, voor = v.slice(0, pos), na = v.slice(pos);
+  let t = tekst.replace(/\s+/g, " ").trim();
+  if (!t) return "";
+  if (!voor.trim() || /[.!?]\s*$/.test(voor) || /\n\s*$/.test(voor)) t = t[0].toLocaleUpperCase("nl-NL") + t.slice(1);
+  let ins = (voor && !/\s$/.test(voor) ? " " : "") + t + (na && /^[\p{L}\p{N}]/u.test(na) ? " " : "");
+  const max = Number(vak.getAttribute?.("maxlength")) || 0;
+  if (max && v.length + ins.length > max) ins = ins.slice(0, Math.max(0, max - v.length));
+  if (!ins) return "";
+  // cursor van de gebruiker bewaren: stond hij op of na de plek, dan schuift hij mee
+  const focus = typeof document !== "undefined" && document.activeElement === vak;
+  const s0 = vak.selectionStart, s1 = vak.selectionEnd;
+  vak.value = voor + ins + na;
+  if (focus && typeof s0 === "number") { try { vak.setSelectionRange(s0 >= pos ? s0 + ins.length : s0, s1 >= pos ? s1 + ins.length : s1); } catch {} }
+  return ins;
+}
+function haalTussenWeg(a, vak) {
+  const tu = a.tussen; a.tussen = null;
+  if (!tu || vak.value.slice(tu.pos, tu.pos + tu.ins.length) !== tu.ins) return;   // al door jou veranderd: dan is het jouw tekst
+  const focus = typeof document !== "undefined" && document.activeElement === vak, s0 = vak.selectionStart, s1 = vak.selectionEnd, n = tu.ins.length;
+  vak.value = vak.value.slice(0, tu.pos) + vak.value.slice(tu.pos + n);
+  const schuif = (x) => x > tu.pos ? Math.max(tu.pos, x - n) : x;
+  if (focus && typeof s0 === "number") { try { vak.setSelectionRange(schuif(s0), schuif(s1)); } catch {} }
+  return tu.pos;
+}
+/** Nieuwe vaste tekst en het huidige tussenresultaat in het vak verwerken */
+function schrijf(a, nieuwVast, tussen) {
   const vak = huidigVak();
   if (!vak) { stopInspreken(); return; }
-  let t = (actief.tekst + (actief.tekst && tussen ? " " : "") + tussen).replace(/\s+/g, " ").trim();
-  if (!t) return;
-  if (!actief.basis.trim() || /[.!?]\s*$/.test(actief.basis)) t = t[0].toLocaleUpperCase("nl-NL") + t.slice(1);
-  const sep = actief.basis && !/\s$/.test(actief.basis) ? " " : "";
-  let w = actief.basis + sep + t;
-  const max = Number(vak.getAttribute("maxlength")) || 0;
-  if (max && w.length > max) w = w.slice(0, max);
-  vak.value = w;
-  vak.dispatchEvent(new window.Event("input", { bubbles: true }));
+  const was = vak.value;
+  const terug = haalTussenWeg(a, vak);
+  const caretOpPlek = a.gebruikt && document.activeElement === vak && vak.selectionStart === vak.selectionEnd;
+  let pos = terug ?? invoegPlek(a, vak);
+  const volgt = caretOpPlek && vak.selectionEnd === pos;   // jouw cursor staat waar gedicteerd wordt: dan schuift hij achter de nieuwe tekst
+  if (nieuwVast) { const ins = voegIn(a, vak, pos, nieuwVast); pos += ins.length; a.pos = pos; if (volgt) try { vak.setSelectionRange(pos, pos); } catch {} }
+  if (tussen) { const ins = voegIn(a, vak, pos, tussen); if (ins) a.tussen = { pos, ins }; if (volgt) try { vak.setSelectionRange(pos, pos); } catch {} }
+  a.na = vak.value;
+  if (vak.value !== was) { a.zelf = true; try { vak.dispatchEvent(new window.Event("input", { bubbles: true })); } finally { a.zelf = false; } }
+}
+/** Jij typt of verbetert iets in het vak terwijl je dicteert: tussenresultaat laten meeschuiven, niets overschrijven */
+function gebruikerTypt(vak) {
+  const a = actief; if (!a || a.zelf || vak !== huidigVak()) return;
+  a.gebruikt = true; a.laatst = Date.now();
+  const oud = a.na ?? "", nu = vak.value;
+  if (a.tussen && oud !== nu) {
+    // welk stuk van de oude tekst is veranderd? (gelijk begin en eind weglaten)
+    let b = 0; while (b < oud.length && b < nu.length && oud[b] === nu[b]) b++;
+    let e = 0; while (e < oud.length - b && e < nu.length - b && oud[oud.length - 1 - e] === nu[nu.length - 1 - e]) e++;
+    const t0 = a.tussen.pos, t1 = t0 + a.tussen.ins.length, eindOud = oud.length - e;
+    if (eindOud <= t0) a.tussen.pos += nu.length - oud.length;   // vóór het tussenresultaat getypt (bijv. Enter): schuift mee
+    else if (b >= t1) { /* erna: niets te doen */ }
+    else { a.tussen = null; a.slik = true; }                      // in het tussenresultaat zelf: dat is nu jouw tekst; de rest van die zin slaan we over
+  }
+  a.na = nu;
+  if (!a.tussen) a.pos = vak.selectionEnd ?? nu.length;
 }
 export function startInspreken(vak) {
   const R = Herkenner();
@@ -89,22 +150,39 @@ export function startInspreken(vak) {
   let rec;
   try { rec = new R(); } catch { melder(FOUTEN["service-not-allowed"]); return false; }
   rec.lang = "nl-NL"; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
-  const a = actief = { rec, vak, sleutel: sleutelVan(vak), basis: vak.value || "", tekst: "" };
+  const focus = typeof document !== "undefined" && document.activeElement === vak;
+  const a = actief = { rec, vak, sleutel: sleutelVan(vak), pos: focus ? vak.selectionEnd : vak.value.length, gebruikt: focus, tussen: null, na: vak.value,
+                       vorig: "", laatst: Date.now(), gehoord: false, herstart: 0, stop: false, fout: "" };
   rec.onresult = (e) => {
     if (actief !== a) return;
-    // steeds alles opnieuw opbouwen (vanaf 0): dan geen dubbele stukken als de browser eerdere resultaten herhaalt
+    // steeds alles van deze ronde opnieuw opbouwen (vanaf 0): dan geen dubbele stukken als de browser eerdere resultaten herhaalt
     let vast = "", tussen = "";
     for (let i = 0; i < e.results.length; i++) { const r = e.results[i], s = String(r[0]?.transcript || "").trim(); if (!s) continue; if (r.isFinal) vast += (vast ? " " : "") + s; else tussen += (tussen ? " " : "") + s; }
-    a.tekst = vast;
-    schrijf(tussen);
+    let nieuw = "";
+    if (vast.length > a.vorig.length) nieuw = vast.startsWith(a.vorig) ? vast.slice(a.vorig.length) : vast.slice(a.vorig.length);
+    if (vast.length >= a.vorig.length) a.vorig = vast;
+    if (vast || tussen) { a.gehoord = true; a.laatst = Date.now(); }
+    if (a.slik) { tussen = ""; if (nieuw) { nieuw = ""; a.slik = false; } }   // je verbeterde het tussenresultaat: jouw versie wint
+    schrijf(a, nieuw, tussen);
   };
   rec.onerror = (e) => {
     if (actief !== a) return;
     const f = e?.error || "";
     if (f === "aborted") return;
+    if (f === "no-speech" && a.gehoord && Date.now() - a.laatst < STIL_MS) return;   // even stil terwijl je typt: gewoon doorgaan
+    a.fout = f;
     melder(f === "no-speech" ? "Niets gehoord. Tik op 🎤 en spreek dan." : FOUTEN[f] || "Inspreken lukte niet" + (f ? ` (${f})` : "") + ".");
   };
-  rec.onend = () => { if (actief !== a) return; schrijf(""); const vak = huidigVak(); if (vak) vak.dispatchEvent(new window.Event("change", { bubbles: true })); actief = null; zetStatus(false); };
+  rec.onend = () => {
+    if (actief !== a) return;
+    const vak = huidigVak();
+    if (vak) { a.tussen = null; a.vorig = ""; a.slik = false; a.na = vak.value; }   // wat er nog als tussenresultaat stond, blijft gewoon staan
+    const door = !a.stop && !ZWAAR.has(a.fout) && !(a.fout === "no-speech") && vak && a.gehoord && Date.now() - a.laatst < STIL_MS
+      && a.herstart < MAX_HERSTART && !(typeof document !== "undefined" && document.hidden);
+    if (door) { a.herstart++; a.fout = ""; try { rec.start(); return; } catch {} }
+    if (vak) vak.dispatchEvent(new window.Event("change", { bubbles: true }));
+    actief = null; zetStatus(false);
+  };
   zetStatus(true);
   try { rec.start(); }
   catch (e) { actief = null; zetStatus(false); melder(FOUTEN[e?.name === "NotAllowedError" ? "not-allowed" : "service-not-allowed"]); return false; }
@@ -112,10 +190,10 @@ export function startInspreken(vak) {
 }
 export function stopInspreken() {
   if (!actief) return;
-  const a = actief;
+  const a = actief; a.stop = true;
   try { a.rec.stop(); } catch {}
   // onend volgt; komt die niet (sommige browsers), dan na een seconde toch netjes afronden
-  setTimeout(() => { if (actief === a) { try { a.rec.abort(); } catch {} schrijf(""); actief = null; zetStatus(false); } }, 1500);
+  setTimeout(() => { if (actief === a) { try { a.rec.abort(); } catch {} a.tussen = null; actief = null; zetStatus(false); } }, 1500);
 }
 export const spraakActief = () => !!actief;
 
@@ -341,6 +419,9 @@ export function spraakStart() {
       try { if (window.matchMedia?.("(pointer: fine)").matches) blok?.querySelector(".aiinvoer textarea")?.focus({ preventScroll: true }); } catch {}
     });
   });
+  // v190: typen, Enter en de cursor verplaatsen tijdens het dicteren (het luisteren blijft aan)
+  document.addEventListener("input", (e) => { if (actief && e.target === actief.vak) gebruikerTypt(e.target); }, true);
+  document.addEventListener("focusin", (e) => { if (actief && e.target === actief.vak) { actief.gebruikt = true; actief.laatst = Date.now(); } }, true);
   // weg van de pagina: stoppen met luisteren en voorlezen
   document.addEventListener("visibilitychange", () => { if (document.hidden) { stopInspreken(); stopVoorlezen(); } });
 }

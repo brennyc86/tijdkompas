@@ -19,6 +19,8 @@ async function context() {
   const ctx = await browser.newContext({ serviceWorkers: "block", viewport: { width: 1280, height: 900 } });
   await alsIngelogdeBrowser(ctx);
   await ctx.addInitScript(() => {
+    // v190: window.open vastleggen (bestand openen: eerst een leeg venster bij de klik, daarna het bestand erin)
+    window.__open = []; window.open = (u, n) => { const w = { u, n, dicht: false, document: { title: "", body: { style: {}, textContent: "" } }, location: { replace(x) { w.naar = x; } }, close() { w.dicht = true; } }; window.__open.push(w); return w; };
     window.__gezegd = [];
     window.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
     Object.defineProperty(window, "speechSynthesis", { configurable: true, value: { speaking: false, getVoices: () => [{ name: "NL", lang: "nl-NL", localService: true }],
@@ -77,6 +79,19 @@ const lijn = await app.evaluate(() => getComputedStyle(document.querySelectorAll
 if (lijn !== "1px") fout("geen dun lijntje tussen de berichten: " + lijn); else ok("dun lijntje tussen de berichten");
 
 if (process.env.TK_SHOT) await app.locator(".aiberichten").screenshot({ path: process.env.TK_SHOT });
+// 2b. v190: de bestandsnaam werkt overal hetzelfde (AI-overzicht, taakpaneel bovenin, onderaan): opent het bestand, niet de taak.
+// Zonder echte inlog lukt de link niet; we kijken of de klik bij het openen uitkomt (venster bij de klik, daarna netjes dicht + melding).
+const klikBestand = async (sel, wat) => {
+  await app.evaluate(() => { window.__open.length = 0; });
+  await app.locator(sel).first().click(); await app.waitForTimeout(600);
+  const r = await app.evaluate(() => ({ open: window.__open.map(w => ({ u: w.u, dicht: w.dicht, titel: w.document.title })), toast: document.querySelector("#toast")?.textContent || document.querySelector(".toast")?.textContent || "", dlgTitel: document.querySelector("#dlg[open] input[name=titel]")?.value || "" }));
+  if (r.open.length !== 1 || r.open[0].u !== "" || r.open[0].titel !== "nieuw-ontwerp.pdf" || !r.open[0].dicht) fout(`${wat}: geen nieuw venster bij de klik (of niet dicht na de fout): ` + JSON.stringify(r));
+  else if (!/Log eerst in|doorgeefluik|inlog/i.test(r.toast)) fout(`${wat}: geen melding na mislukte link: ` + JSON.stringify(r));
+  else ok(`${wat}: de bestandsnaam opent het bestand (nieuw tabblad bij de klik)`);
+  return r;
+};
+const r0 = await klikBestand('.aiberichten .aisindsbestand [data-bestandopen="bnieuw0001"]', "AI-overzicht");
+if (r0.dlgTitel) fout("AI-overzicht: klik op het bestand opende de taak");
 // 2. taakvenster: datum + tijd bij elk bestand, ● nieuw alleen bij het bestand van de agent na jouw laatste bericht
 await app.locator('[data-aiopen="s1"]').first().click(); await app.waitForTimeout(700);
 const rijen = await app.evaluate(() => [...document.querySelectorAll("#dlg .bestandrij")].map(r => ({ naam: r.querySelector("[data-bestandopen]")?.textContent, nieuw: !!r.querySelector(".bestandnieuw"), tekst: r.textContent.replace(/\s+/g, " ") })));
@@ -86,6 +101,12 @@ else if (!rij("nieuw-ontwerp.pdf").nieuw || rij("oud-ontwerp.pdf").nieuw || rij(
 else if (!rijen.every(r => /(vandaag|gisteren|[a-z]+ \d+[- ]).*\d\d:\d\d/.test(r.tekst))) fout("taakvenster: datum en tijd ontbreken: " + JSON.stringify(rijen.map(r => r.tekst)));
 else ok("taakvenster: elk bestand met datum en tijd; ● nieuw alleen bij het nieuwe bestand van de agent");
 const paneel = await app.evaluate(() => document.querySelector("#dlg .aiberichtnieuw")?.querySelectorAll(".aisinds").length || 0);
+await klikBestand('#dlg .aiberichtnieuw [data-bestandopen="bnieuw0001"]', "taakpaneel bovenin");
+await klikBestand('#dlg .bestandrij [data-bestandopen="bnieuw0001"]:not([data-bestanddl])', "onderaan in de taak");
+await app.evaluate(() => { window.__open.length = 0; });
+await app.locator('#dlg .bestandrij [data-bestandopen="bnieuw0001"][data-bestanddl]').click(); await app.waitForTimeout(500);
+if (await app.evaluate(() => window.__open.length)) fout("⬇ downloaden opent toch een (leeg) tabblad"); else ok("⬇ downloaden: geen leeg tabblad");
+
 if (paneel !== 4) fout("taakvenster: paneel 'Nieuw bericht' toont niet alles sinds jouw laatste bericht (" + paneel + ")"); else ok("taakvenster: paneel 'Nieuw bericht' toont alles sinds jouw laatste bericht");
 await app.keyboard.press("Escape"); await app.waitForTimeout(300);
 
@@ -95,6 +116,19 @@ await bk.goto(URL0 + "bekijk.html?taak=s2"); await bk.waitForTimeout(1300);
 const cit = await bk.evaluate(() => { const c = document.querySelector("#terugcitaat"); return { zicht: !c.hidden, n: c.querySelectorAll(".bsinds").length, label: [...c.querySelectorAll(".bsinds")].every(r => r.dataset.aiGegenereerd === "ja" && r.querySelector(".aiv-badge")), tekst: c.textContent }; });
 if (!cit.zicht || cit.n !== 2 || !cit.label || !/twee opties/.test(cit.tekst)) fout("bekijk-tabblad: " + JSON.stringify(cit)); else ok("bekijk-tabblad: beide berichten sinds jouw laatste bericht, elk met label");
 await bk.close();
+// v190: in het bekijk-tabblad is het bestand ook klikbaar (het open Tijdkompas-tabblad vraagt de link op)
+const bk2 = await ctx.newPage();
+await bk2.goto(URL0 + "bekijk.html?taak=s1"); await bk2.waitForTimeout(1300);
+await bk2.locator("#terug").click(); await bk2.waitForTimeout(400);   // het reageervak (met wat de agent stuurde) openen
+const kb = bk2.locator('#terugcitaat .bsinds button.linkknop');
+if (!(await kb.count())) fout("bekijk-tabblad: bestand niet klikbaar");
+else {
+  await kb.first().click(); await bk2.waitForTimeout(1500);
+  const rb = await bk2.evaluate(() => ({ open: window.__open.map(w => ({ u: w.u, dicht: w.dicht })), melding: document.querySelector("#melding")?.textContent || "" }));
+  if (rb.open.length !== 1 || !rb.open[0].dicht || !/Log eerst in|doorgeefluik|inlog/i.test(rb.melding)) fout("bekijk-tabblad: bestand openen loopt niet via Tijdkompas: " + JSON.stringify(rb));
+  else ok("bekijk-tabblad: bestand klikbaar; Tijdkompas-tabblad haalt de link op (zonder inlog: nette melding)");
+}
+await bk2.close();
 // 4. v187: Google-venster dicht of tegengehouden → begrijpelijke uitleg (geen kale "Venster gesloten"), met het soort fout erbij
 const gv = await app.evaluate(async () => {
   const k = await import("/js/koppeling.js");

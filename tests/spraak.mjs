@@ -70,8 +70,15 @@ main.innerHTML = S.spraakVak(`<textarea name="notitie"></textarea>`);
 klik(main.querySelector("[data-inspreek]"));
 laatste.zeg([["boodschappen doen", true]]);
 ok(main.querySelector("textarea").value === "Boodschappen doen", `leeg vak: "${main.querySelector("textarea").value}"`);
-laatste.onend();
-ok(!S.spraakActief(), "onend van de browser zet het luisteren niet uit");
+// v190: stopt de browser zelf (stilte; Android doet dat snel) terwijl je net nog sprak, dan luistert het gewoon verder
+const hh = laatste; let opnieuw = 0; hh.start = () => { opnieuw++; };
+hh.onend();
+ok(S.spraakActief() && opnieuw === 1 && main.querySelector(".spraakvak.luistert"), "onend van de browser na net gesproken tekst: luistert niet verder");
+hh.zeg([["en nog wat", true]]);
+ok(main.querySelector("textarea").value === "Boodschappen doen en nog wat", `na herstart niet verder achteraan: "${main.querySelector("textarea").value}"`);
+klik(main.querySelector("[data-inspreek]"));   // zelf stoppen: daarna géén herstart
+await new Promise(r => echteTimeout(r, 10));
+ok(!S.spraakActief() && opnieuw === 1, "na zelf stoppen toch opnieuw gestart");
 
 // foutmeldingen
 for (const [code, verwacht] of [["not-allowed", /toestemming/i], ["audio-capture", /microfoon/i], ["service-not-allowed", /toetsenbord/i], ["no-speech", /Niets gehoord/]]) {

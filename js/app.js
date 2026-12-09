@@ -349,6 +349,12 @@ function matrixVenster(it, soort = "eisenhower") {
 }
 // Klik op een matrix-label, waar dan ook (lijst, project, editor): eerst afhandelen, zodat de taak zelf niet opengaat
 document.addEventListener("click", (e) => {
+  const b = e.target.closest?.("[data-bestandopen][data-bestandtaak]"); if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  const x = taak(b.dataset.bestandtaak) || project(b.dataset.bestandtaak);
+  if (x) bestandOpenen(x, b.dataset.bestandopen, { download: !!b.dataset.bestanddl }); else toast("Deze taak staat niet (meer) in Tijdkompas");
+}, true);
+document.addEventListener("click", (e) => {
   const t = e.target.closest?.("[data-mfocus]"); if (!t) return;
   e.preventDefault(); e.stopPropagation();
   const it = t.dataset.mtype === "project" ? project(t.dataset.mfocus) : taak(t.dataset.mfocus);
@@ -1321,7 +1327,7 @@ function aiSindsHtml(x, sleutel) {
   const html = (eerder ? `<div class="hint aisindseerder">… en ${eerder} eerder${eerder === 1 ? " bericht" : "e berichten"} sinds jouw laatste bericht (zie het gesprek)</div>` : "")
     + lijst.map(v => {
       const naam = v.naam || std, kop = `<small class="hint aisindskop">${aiBadge()} ${esc(naam)} · ${esc(fmtWanneer(v.t))}${v.vraag ? " · ❓ vraag" : ""}</small>`;
-      if (v.bestand) return `<div class="aisinds aisindsbestand"${aiTekstAttr(naam)}>${meer ? kop : ""}<div>${bestandIcoon(v.bestand.type)} <a href="#" data-aiopen="${x.id}" data-aitype="${x.type}" title="Open de taak om het bestand te openen">${esc(v.bestand.naam)}</a> <span class="bestandnieuw" title="Nieuwer dan jouw laatste bericht">● nieuw</span> <small class="hint">${esc(grootteTekst(v.bestand.grootte))}${meer ? "" : " · " + esc(fmtWanneer(v.t))}</small></div></div>`;
+      if (v.bestand) return `<div class="aisinds aisindsbestand"${aiTekstAttr(naam)}>${meer ? kop : ""}<div>${bestandIcoon(v.bestand.type)} ${bestandKnop(x, v.bestand)} <span class="bestandnieuw" title="Nieuwer dan jouw laatste bericht">● nieuw</span> <small class="hint">${esc(grootteTekst(v.bestand.grootte))}${meer ? "" : " · " + esc(fmtWanneer(v.t))}</small></div></div>`;
       return `<div class="aisinds"${aiTekstAttr(naam)}>${meer ? kop : ""}<div class="aitekst"${aiTekstAttr(naam)}>${tekstMetLinks(v.tekst)}</div></div>`;
     }).join("");
   return sleutel ? leesBij(sleutel, html) : html;   // voorlezen leest de .aitekst-delen ("Bericht van AI-agent <naam>: …")
@@ -1343,14 +1349,15 @@ function aiInvoer(x, vak, knoppen) {
   const bk = aiBekijkKnop(x);
   return bk ? `<div class="aiinvoer metbekijk">${spraakVak(vak)}<div class="aiknoppen">${bk}${knoppen}</div></div>` : `<div class="aiinvoer">${spraakVak(vak)}${knoppen}</div>`;
 }
-function aiKlaarKnoppen(x, goedTekst = "✓ Goedkeuren") {
+/** extra (v190): knoppen die er los van horen (🔇 Dempen) — uiterst rechts, na een scheiding, nooit naast of onder Goedkeuren */
+function aiKlaarKnoppen(x, goedTekst = "✓ Goedkeuren", extra = "") {
   const naam = esc(agentNaam(aiAgent(x))), test = testlinkVan(x), lk = aiLiveKnop(x);
   const wachtLive = lk.includes("⏳");   // akkoord al gegeven (oude knop 🚀 of 'Alles live zetten'): de agent is ermee bezig
   const bekijk = aiBekijkKnop(x);
   const goed = (test || aiLiveOpen(x)) && !wachtLive
     ? `<button type="button" class="knop klein prim" data-aigoedlive="${x.id}" data-aitype="${x.type}" title="Goedkeuren en ${naam} akkoord geven om het live te zetten; daarmee is de taak voor jou af (${naam} meldt zich alleen nog als het niet lukt)">🚀 Goedkeuren en live zetten</button>`
     : `${wachtLive ? lk : ""}<button type="button" class="knop klein prim" data-aigoed="${x.id}" data-aitype="${x.type}">${goedTekst}</button>`;
-  return `<div class="aiknoppen">${bekijk}${goed}<button type="button" class="knop klein" data-aiterug="${x.id}" data-aitype="${x.type}">↩ Terug naar ${naam}</button></div>`;
+  return `<div class="aiknoppen">${bekijk}${goed}<button type="button" class="knop klein" data-aiterug="${x.id}" data-aitype="${x.type}">↩ Terug naar ${naam}</button>${extra ? `<span class="aiknopscheid" aria-hidden="true"></span>${extra}` : ""}</div>`;
 }
 /** Eén kaart per taak ter beoordeling: titel, agent, wat hij schreef (volledig, met enters en links) en de knoppen */
 function aiKlaarKaart(x) {
@@ -1358,7 +1365,7 @@ function aiKlaarKaart(x) {
   const stil = aiGedempt(x);
   return `<div class="airij aiklaar${stil ? " aigedempt" : ""}" data-id="${x.id}" data-type="${x.type}"><div class="ibody">${stil ? `<small class="hint">🔇 gedempt</small> ` : ""}<a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">${aiLabel(naam)}${delen.at(-1)?.t ? " · " + esc(fmtTijd(delen.at(-1).t)) : ""}${test ? " · 🔍 staat in een testomgeving" : ""}</small> ${delen.length ? "" : voorleesKnop("k:" + x.id, "", `${x.titel}: AI-agent ${naam} is klaar, ter beoordeling.`)}
     ${aiSindsHtml(x, "k:" + x.id)}
-    ${aiKlaarKnoppen(x)} <button type="button" class="knop klein aidemp" data-actie="aiDemp" data-w="${x.id}" title="${stil ? "Weer gewoon tonen en meetellen" : "Verbergen tot je tijd hebt om te testen; komt vanzelf terug als de agent een nieuw bericht of een vraag stuurt"}">${stil ? "🔔 Weer tonen" : "🔇 Dempen"}</button></div></div>`;
+    ${aiKlaarKnoppen(x, undefined, `<button type="button" class="knop klein aidemp" data-actie="aiDemp" data-w="${x.id}" title="${stil ? "Weer gewoon tonen en meetellen" : "Verbergen tot je tijd hebt om te testen; komt vanzelf terug als de agent een nieuw bericht of een vraag stuurt"}">${stil ? "🔔 Weer tonen" : "🔇 Dempen"}</button>`)}</div></div>`;
 }
 const aiItem = (id, type) => type === "project" ? project(id) : taak(id);
 function aiLog(x, tekst, door = "jij") {
@@ -1407,7 +1414,7 @@ function bekijkInfo(x) {
            // v172: bij een vraag of nieuw bericht toont het bekijk-tabblad 'Reageren' (met de tekst van de agent erbij)
            vraag: aiVraagOpen(x), bericht: !aiVraagOpen(x) && aiBerichtNieuw(x), laatste: String([...(x.ai?.chat || [])].reverse().find(c => c.van === "ai")?.tekst || "").slice(0, 2000),
            // v187: alles sinds jouw laatste bericht (berichten, toelichting, bestanden met datum en tijd)
-           sinds: aiSindsIk(x).lijst.map(v => ({ wanneer: fmtWanneer(v.t), vraag: !!v.vraag, tekst: v.bestand ? "" : v.tekst.slice(0, 2000), bestand: v.bestand ? String(v.bestand.naam) : "" })),
+           sinds: aiSindsIk(x).lijst.map(v => ({ wanneer: fmtWanneer(v.t), vraag: !!v.vraag, tekst: v.bestand ? "" : v.tekst.slice(0, 2000), bestand: v.bestand ? String(v.bestand.naam) : "", bestandId: v.bestand ? String(v.bestand.id) : "", bekijkbaar: !!v.bestand && bestandBekijkbaar(v.bestand) })),
            concept: conceptVan(x.id).slice(0, 4000) };   // v184: half getypt antwoord, zodat je in het bekijk-tabblad verder kunt
 }
 try {
@@ -1423,6 +1430,13 @@ try {
       kanaal.postMessage({ soort: "conceptok", vraag: m.vraag }); return;
     }
     if (m.soort !== "doe" || m.aan !== bekijkTab) return;
+    if (m.actie === "bestand") {   // v190: downloadlink voor een bestand bij deze taak (alleen jouw eigen tabbladen op deze site)
+      const b = mag && (x.bestanden || []).find(y => y.id === m.tekst);
+      if (!b) { kanaal.postMessage({ soort: "gedaan", vraag: m.vraag, ok: false, tekst: "Dit bestand staat niet (meer) bij de taak." }); return; }
+      bestandLink(x, b.id).then(url => kanaal.postMessage({ soort: "gedaan", vraag: m.vraag, ok: true, tekst: url + (bestandBekijkbaar(b) ? "" : "&dl=1") }),
+        e => kanaal.postMessage({ soort: "gedaan", vraag: m.vraag, ok: false, tekst: String(e?.message || e).slice(0, 300) }));
+      return;
+    }
     let ok = false, tekst = "";
     if (!mag) tekst = "Deze taak staat niet (meer) in Tijdkompas.";
     else if (x.status === "klaar") tekst = "Deze taak is al goedgekeurd.";
@@ -4297,7 +4311,6 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
     const iq = b.dataset.iq;
     if (iq) { lees(); Object.assign(c, iq === "nog" ? { impact: null, inspanning: null } : { impact: IMPACTVAKKEN[iq].impact, inspanning: IMPACTVAKKEN[iq].inspanning }); teken(); return; }
     if (b.dataset.projlive || b.dataset.projgoed) { lees(); if (projectAlles(b.dataset.projlive ? "live" : "goed", item)) teken(); return; }
-    if (b.dataset.bestandopen) { bestandOpenen(item, b.dataset.bestandopen); return; }
     if (b.dataset.bestandweg) { lees(); bestandVerwijderen(item, b.dataset.bestandweg, () => { c.bestanden = structuredClone(item.bestanden || []); teken(); }); return; }
     const a = b.dataset.actie;
     if (a === "linkBij") {
@@ -4380,7 +4393,7 @@ function bestandenBlok(c, item, nieuw) {
   if (!l.length && reden && nieuw) return `<div><div class="veld" style="font-size:13px;color:var(--meta);margin-bottom:6px">📎 Bestanden</div><div class="hint">${esc(reden)}</div></div>`;
   return `<div class="bestanden"><div class="veld" style="font-size:13px;color:var(--meta);margin-bottom:6px">📎 Bestanden${l.length ? ` <small class="hint">(${l.length})</small>` : ""}</div>
     <div class="lijst">${l.map(b => `<div class="linkrij bestandrij"><span>${bestandIcoon(b.type)}</span>
-      <button type="button" class="linkknop" data-bestandopen="${esc(b.id)}" title="Openen of downloaden">${esc(b.naam)}</button>
+      ${bestandKnop(item, b)}${item ? `<button type="button" class="x bestanddl" data-bestandopen="${esc(b.id)}" data-bestandtaak="${esc(item.id)}" data-bestanddl="1" aria-label="${esc(b.naam)} downloaden" title="Downloaden">⬇</button>` : ""}
       ${bestandNieuw(item, b) ? `<span class="bestandnieuw" title="Nieuwer dan jouw laatste bericht aan ${esc(b.door || "de agent")}">● nieuw</span>` : ""}
       <span class="hint">${esc(grootteTekst(b.grootte))}${b.van === "ai" ? ` · van ${esc(b.door || "de agent")}` : ""}${b.tijd ? ` · ${esc(fmtWanneer(b.tijd))}` : ""}</span>
       <button type="button" class="x" data-bestandweg="${esc(b.id)}" aria-label="Bestand verwijderen" title="Verwijderen">✕</button></div>`).join("")}</div>
@@ -4401,11 +4414,26 @@ async function bestandenToevoegen(x, files, klaar) {
   }
   if (n) toast(n === 1 ? "📎 Bestand toegevoegd" : `📎 ${n} bestanden toegevoegd`);
 }
-async function bestandOpenen(x, id) {
-  // eerst een (leeg) venster openen, anders houdt een telefoon het tegen als pop-up; daarna de downloadlink erin
-  const w = window.open("", "_blank", "noopener=no");
-  try { const url = await bestandLink(x, id); if (w) { w.opener = null; w.location.href = url; } else location.href = url; }
-  catch (e) { w?.close(); toast(e.message || String(e)); }
+/** v190: PDF, afbeeldingen en tekst laat de browser meteen zien (Worker tijdkompas-agenda geeft ze 'inline'); de rest is een download */
+function bestandBekijkbaar(b) { return /^(application\/pdf|image\/(png|jpeg|gif|webp)|text\/)/.test(String(b?.type || "")); }
+/** v190: overal dezelfde knop voor een bestand (AI-overzicht, taakpaneel bovenin, onderaan in de taak) */
+function bestandKnop(x, b) {
+  if (!x || !b) return esc(b?.naam || "");
+  return `<button type="button" class="linkknop" data-bestandopen="${esc(b.id)}" data-bestandtaak="${esc(x.id)}" title="${bestandBekijkbaar(b) ? "Openen in een nieuw tabblad (daar kun je het ook opslaan)" : "Downloaden"}">${esc(b.naam)}</button>`;
+}
+async function bestandOpenen(x, id, { download = false } = {}) {
+  const b = (x?.bestanden || []).find(y => y.id === id);
+  if (!b) { toast("Dit bestand staat niet (meer) bij de taak"); return; }
+  const tonen = !download && bestandBekijkbaar(b);
+  // eerst (bij de klik zelf) een venster openen, anders houdt de browser het tegen als pop-up; daarna het bestand erin
+  const w = tonen ? window.open("", "_blank") : null;
+  if (w) try { w.document.title = b.naam; w.document.body.style.cssText = "font:16px system-ui,sans-serif;padding:24px;color:#555"; w.document.body.textContent = `„${b.naam}” openen…`; } catch {}
+  try {
+    const url = await bestandLink(x, id) + (tonen ? "" : "&dl=1");
+    if (w) { w.opener = null; w.location.replace(url); }
+    else if (tonen) toast(`„${b.naam}” staat klaar`, { label: "Openen", f: () => window.open(url, "_blank", "noopener") });   // pop-up tegengehouden
+    else { const a = document.createElement("a"); a.href = url; a.rel = "noopener"; a.download = b.naam; document.body.append(a); a.click(); a.remove(); }   // download: deze pagina blijft staan
+  } catch (e) { w?.close(); toast(e.message || String(e)); }
 }
 async function bestandVerwijderen(x, id, klaar) {
   const b = (x.bestanden || []).find(y => y.id === id); if (!b) return;

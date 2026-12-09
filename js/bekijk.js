@@ -45,6 +45,16 @@ async function doe(actie, tekst = "") {
     kanaal.postMessage({ soort: "doe", aan: tab, id, vraag, actie, tekst });
   });
 }
+/** v190: bestand openen; dit tabblad heeft geen inlog, dus het open Tijdkompas-tabblad vraagt de (tijdelijke) link op */
+async function bestandOpenen(bid, naam, tonen) {
+  const w = tonen ? window.open("", "_blank") : null;
+  if (w) try { w.document.title = naam; w.document.body.textContent = `„${naam}” openen…`; } catch {}
+  const r = await doe("bestand", bid);
+  const url = r?.ok && /^https:\/\/[^/]+\/bestand\/[A-Za-z0-9_-]+\/b[a-z0-9]+\?/.test(r.tekst) ? r.tekst : "";
+  if (!url) { w?.close(); if (!r) geenTijdkompas(); else meld(r.tekst || "Het bestand kon niet worden geopend.", "fout"); return; }
+  if (w) { w.opener = null; w.location.replace(url); }
+  else { const a = document.createElement("a"); a.href = url; a.rel = "noopener"; a.target = tonen ? "_blank" : ""; document.body.append(a); a.click(); a.remove(); }
+}
 function geenTijdkompas() {
   const m = meld("Tijdkompas staat niet open in deze browser, dus deze knop kan niets doen. Open Tijdkompas (met dezelfde inlog) en probeer het opnieuw, of keur het daar goed. ", "fout");
   m.append(link("Tijdkompas openen ↗", "./#ai"));
@@ -81,7 +91,12 @@ function toon() {
     if (sinds.length) for (const v of sinds) {
       const r = document.createElement("div"); r.className = "bsinds"; r.dataset.aiGegenereerd = "ja"; r.dataset.aiNaam = info.agent || "AI";
       const kop = document.createElement("small"); kop.append(badge(), ` ${info.agent || "AI"} · ${v.wanneer || ""}${v.vraag ? " · ❓ vraag" : ""}`);
-      const tk = document.createElement("div"); tk.textContent = v.bestand ? `📎 ${v.bestand}  ● nieuw` : v.tekst;
+      const tk = document.createElement("div");
+      if (v.bestand && /^b[a-z0-9]{8,40}$/.test(String(v.bestandId || ""))) {   // v190: klikbaar; het Tijdkompas-tabblad haalt de link op
+        const kb = document.createElement("button"); kb.type = "button"; kb.className = "linkknop"; kb.textContent = v.bestand; kb.title = v.bekijkbaar ? "Openen in een nieuw tabblad" : "Downloaden";
+        kb.addEventListener("click", () => bestandOpenen(v.bestandId, v.bestand, !!v.bekijkbaar));
+        tk.append("📎 ", kb, "  ● nieuw");
+      } else tk.textContent = v.bestand ? `📎 ${v.bestand}  ● nieuw` : v.tekst;
       r.append(kop, tk); c.append(r);
     } else if (info.laatste) { c.append(badge(), ` ${info.agent || "AI"}: ${info.laatste}`); c.dataset.aiGegenereerd = "ja"; c.dataset.aiNaam = info.agent || "AI"; }
   }

@@ -68,6 +68,28 @@ const stand = () => app.evaluate(() => ({
   vink: document.querySelector(".aigedemptvink")?.textContent.trim() || "" }));
 // 1. gegroepeerd per project
 if (process.env.TK_SHOT) await app.screenshot({ path: process.env.TK_SHOT, fullPage: true });
+// v190: knoppen bij 'ter beoordeling' in één rij met ruimte ertussen; 🔇 Dempen los (uiterst rechts), nooit naast of onder Goedkeuren
+for (const breed of [1280, 390]) {
+  await app.setViewportSize({ width: breed, height: 900 }); await app.waitForTimeout(300);
+  const k = await app.evaluate(() => {
+    const kaart = document.querySelector(".aiklaar"), rij = kaart?.querySelector(".aiknoppen");
+    if (!rij) return null;
+    const knoppen = [...rij.querySelectorAll(".knop")].map(b => ({ t: b.textContent.trim(), r: b.getBoundingClientRect().toJSON() }));
+    return { knoppen, dempInRij: !!rij.querySelector(".aidemp"), laatste: knoppen.at(-1)?.t, rijR: rij.getBoundingClientRect().right };
+  });
+  if (!k) { fout(`${breed}px: geen knoppenrij bij ter beoordeling`); continue; }
+  const goed = k.knoppen.find(x => /Goedkeuren/.test(x.t)), demp = k.knoppen.find(x => /Dempen/.test(x.t));
+  const naast = k.knoppen.slice(1).map((x, i) => { const v = k.knoppen[i]; return Math.abs(x.r.top - v.r.top) < 4 ? x.r.left - v.r.right : null; }).filter(x => x !== null);
+  const onder = goed && demp && demp.r.top >= goed.r.bottom - 1 && demp.r.left < goed.r.right && demp.r.right > goed.r.left;
+  const vlak = goed && demp && Math.abs(demp.r.top - goed.r.top) < 4 && demp.r.left - goed.r.right < 40;
+  if (!k.dempInRij || !/Dempen/.test(k.laatste)) fout(`${breed}px: Dempen niet als laatste in de knoppenrij: ` + JSON.stringify(k.knoppen.map(x => x.t)));
+  else if (naast.some(g => g < 12)) fout(`${breed}px: knoppen te dicht op elkaar: ` + JSON.stringify(naast));
+  else if (onder || vlak) fout(`${breed}px: Dempen staat direct onder of naast Goedkeuren: ` + JSON.stringify({ goed: goed.r, demp: demp.r }));
+  else if (Math.abs(demp.r.right - k.rijR) > 2) fout(`${breed}px: Dempen staat niet rechts: ` + JSON.stringify({ demp: demp.r.right, rij: k.rijR }));
+  else ok(`${breed}px: knoppen ruim uit elkaar (≥ 12 px), 🔇 Dempen los rechts, niet bij Goedkeuren`);
+  if (process.env.TK_SHOTS) await app.locator(".aiklaar").first().screenshot({ path: `${process.env.TK_SHOTS}/tk-knoppen-${breed}.png` });
+}
+await app.setViewportSize({ width: 1280, height: 900 }); await app.waitForTimeout(300);
 let s = await stand();
 if (s.klaarKop.length !== 3 || !/App 1 ＋$/.test(s.klaarKop[0]) || !/Gewoon project 1 ＋$/.test(s.klaarKop[1]) || !/Website 1 ＋$/.test(s.klaarKop[2])) fout("Ter beoordeling niet per project (App, Gewoon project, Website), met ＋: " + JSON.stringify(s.klaarKop));
 else ok("Ter beoordeling per project, alfabetisch: " + s.klaarKop.join(" / "));

@@ -653,8 +653,11 @@ async function leesBegrensd(r, max) {
 //   Agent:           POST /ai/<sleutel>/bestand?taak=<id>&naam=<bestandsnaam>  (body = het bestand), alleen voor taken op zijn
 //                    link; komt als melding binnen (zoals een bericht) en de app zet het bij de taak. Downloaden: de 'url' bij
 //                    elk bestand op de AI-link (24 uur geldig).
-//   Download:        GET /bestand/<taak>/<id>?tot=<ms>&s=<handtekening>  (HMAC met TK_SLEUTEL; altijd als download, met
-//                    nosniff en een sandbox-CSP, zodat een bestand nooit als pagina van het doorgeefluik kan draaien).
+//   Download:        GET /bestand/<taak>/<id>?tot=<ms>&s=<handtekening>[&dl=1]  (HMAC met TK_SLEUTEL). Altijd nosniff.
+//                    PDF, afbeeldingen en platte tekst toont de browser meteen (inline, v190); de rest — en alles met dl=1 —
+//                    als download. Nooit html/svg (staan niet in BESTAND_TYPES); tekst gaat als text/plain.
+//                    Sandbox-CSP op alles behalve PDF: de PDF-lezer van Chrome weigert in een sandbox (lege pagina). Een PDF
+//                    kan hier geen pagina-script draaien, en dit domein heeft geen cookies of inlog om te stelen.
 const BESTAND_MAX = 20 * 1000 * 1000, BESTANDEN_PER_TAAK = 30, LINK_APP = 60 * 60e3, LINK_AI = 24 * 60 * 60e3;
 const BESTAND_PAD = /^\/bestand\/([A-Za-z0-9_-]{1,128})\/(b[a-z0-9]{8,40})$/;
 const BESTAND_KOP = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "private, no-store",
@@ -709,9 +712,10 @@ async function geefBestand(req, taak, id, env) {
   const o = await env.BESTANDEN.getWithMetadata(`taken/${taak}/${id}`, { type: "stream" });
   if (!o?.value) return new Response("Bestand bestaat niet (meer)", { status: 404, headers: BESTAND_KOP });
   const info = bestandNaam(o.metadata?.naam) || { naam: id, type: "application/octet-stream" };
-  const inline = /^image\/(png|jpeg|gif|webp)$/.test(info.type);
+  const type = info.type.startsWith("text/") ? "text/plain; charset=utf-8" : info.type, pdf = type === "application/pdf";
+  const inline = q.get("dl") !== "1" && (pdf || /^image\/(png|jpeg|gif|webp)$/.test(type) || type.startsWith("text/plain"));
   if (req.method === "HEAD") { try { await o.value.cancel(); } catch {} }
-  return new Response(req.method === "HEAD" ? null : o.value, { headers: { ...BESTAND_KOP, "Content-Type": inline ? info.type : info.type.startsWith("text/") ? "text/plain; charset=utf-8" : info.type,
+  return new Response(req.method === "HEAD" ? null : o.value, { headers: { ...BESTAND_KOP, ...(pdf && inline ? { "Content-Security-Policy": "frame-ancestors 'none'" } : {}), "Content-Type": type,
     ...(Number.isFinite(+o.metadata?.grootte) ? { "Content-Length": String(+o.metadata.grootte) } : {}), "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(info.naam)}` } });
 }
 /** Bestand uit de vraag lezen (begrensd) en in KV zetten → { id, naam, grootte, type } of { fout, status } */
