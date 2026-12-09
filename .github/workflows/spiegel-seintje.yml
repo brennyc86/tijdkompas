@@ -1,0 +1,19 @@
+# Na elke push naar main: de spiegel brennyc86/tijdkompas-nl (= https://tijdkompas.nl) meteen laten bijwerken, zodat
+# tijdkompas.nl en brennyc86.github.io/tijdkompas altijd dezelfde versie draaien (zie tools/spiegel/spiegel.yml).
+# Zonder geheim SPIEGEL_TOKEN doet deze stap niets: de spiegel kijkt dan zelf elke 5 minuten.
+name: Seintje naar de spiegel (tijdkompas.nl)
+on:
+  push:
+    branches: [main]
+permissions: {}
+jobs:
+  seintje:
+    runs-on: ubuntu-latest
+    steps:
+      - name: tijdkompas-nl direct laten bijwerken
+        env:
+          T: ${{ secrets.SPIEGEL_TOKEN }}
+        run: |
+          if [ -z "$T" ]; then echo "Geen SPIEGEL_TOKEN: de spiegel werkt binnen ongeveer 5 minuten zelf bij."; exit 0; fi
+          curl -sf -o /dev/null -X POST -H "Authorization: Bearer $T" -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/brennyc86/tijdkompas-nl/dispatches -d '{"event_type":"spiegel"}'

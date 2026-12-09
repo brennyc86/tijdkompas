@@ -1,0 +1,72 @@
+# Tijdkompas — spiegel voor https://tijdkompas.nl  (v187)
+#
+# Dit bestand hoort in de repo brennyc86/tijdkompas-nl op de plek .github/workflows/spiegel.yml.
+# De bron staat in brennyc86/tijdkompas (tools/spiegel/spiegel.yml); pas hem daar aan en kopieer hem hierheen.
+#
+# Waarom: GitHub Pages kan per repo maar één adres bedienen. Met het eigen domein op brennyc86/tijdkompas stuurde
+# https://brennyc86.github.io/tijdkompas/ alles door naar tijdkompas.nl, en een service worker kan zichzelf niet bijwerken
+# via een doorverwijzing: op github.io bleef daardoor een oude versie hangen (v176), terwijl de werk-inlog (Microsoft)
+# alleen op github.io werkt. Nu:
+#   - https://brennyc86.github.io/tijdkompas/  = GitHub Pages van brennyc86/tijdkompas (main), zonder eigen domein
+#   - https://tijdkompas.nl/                   = GitHub Pages van deze repo, met precies dezelfde bestanden
+# Deze workflow kijkt elke 5 minuten (en direct na een seintje vanuit brennyc86/tijdkompas) of main daar veranderd is,
+# en zet dan dezelfde bestanden hier live. Er is geen sleutel nodig: brennyc86/tijdkompas is openbaar.
+name: Spiegel van brennyc86/tijdkompas
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+  repository_dispatch:
+    types: [spiegel]
+
+permissions:
+  contents: write     # bestand BRON bijwerken (houdt ook de geplande taak actief)
+  pages: write
+  id-token: write
+
+concurrency:
+  group: spiegel
+  cancel-in-progress: false
+
+jobs:
+  spiegel:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.uitrol.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nieuwe versie in brennyc86/tijdkompas?
+        id: kijk
+        run: |
+          set -e
+          BRON=$(git ls-remote https://github.com/brennyc86/tijdkompas.git refs/heads/main | cut -f1)
+          test -n "$BRON"
+          echo "bron=$BRON" >> "$GITHUB_OUTPUT"
+          if [ "$(cat BRON 2>/dev/null)" = "$BRON" ] && [ "${{ github.event_name }}" = "schedule" ]; then echo "nieuw=nee" >> "$GITHUB_OUTPUT"; else echo "nieuw=ja" >> "$GITHUB_OUTPUT"; fi
+      - name: Bestanden ophalen
+        if: steps.kijk.outputs.nieuw == 'ja'
+        run: |
+          set -e
+          git clone -q https://github.com/brennyc86/tijdkompas.git /tmp/bron
+          git -C /tmp/bron checkout -q "${{ steps.kijk.outputs.bron }}"
+          rm -rf /tmp/bron/.git /tmp/bron/.github
+          echo "tijdkompas.nl" > /tmp/bron/CNAME
+      - uses: actions/configure-pages@v5
+        if: steps.kijk.outputs.nieuw == 'ja'
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.kijk.outputs.nieuw == 'ja'
+        with:
+          path: /tmp/bron
+      - id: uitrol
+        if: steps.kijk.outputs.nieuw == 'ja'
+        uses: actions/deploy-pages@v4
+      - name: Onthouden welke versie live staat
+        if: steps.kijk.outputs.nieuw == 'ja'
+        run: |
+          echo "${{ steps.kijk.outputs.bron }}" > BRON
+          git config user.name "tijdkompas-spiegel"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add BRON
+          git diff --cached --quiet || (git commit -q -m "Spiegel van brennyc86/tijdkompas@${{ steps.kijk.outputs.bron }}" && git push -q)

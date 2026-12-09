@@ -6,8 +6,18 @@ AI taken krijgt staat in `ai.md`.
 
 ## Wat het is
 Tijdkompas is een planner (taken, projecten, agenda, boodschappen, AI-agenten) als **statische web-app
-zonder build-stap**, live op https://tijdkompas.nl/ (GitHub Pages vanaf `main`, bestand `CNAME`; het oude adres https://brennyc86.github.io/tijdkompas/ stuurt
-door). Gebruik relatieve paden of `location.origin`, nooit een vast adres van de app; haal `CNAME` nooit weg.
+zonder build-stap**, live op **twee adressen die altijd dezelfde versie moeten draaien** (Brendan, 9 dec 2026):
+https://tijdkompas.nl/ en https://brennyc86.github.io/tijdkompas/ (daar werkt de werk-inlog met Microsoft; elk adres heeft
+zijn eigen opslag in de browser). Gebruik relatieve paden of `location.origin`, nooit een vast adres van de app.
+- Overgangsstand (tot Brendan de spiegel heeft aangezet, zie `tools/spiegel/spiegel.yml`): `main` heeft het bestand `CNAME`
+  en github.io stuurt door naar tijdkompas.nl. Een service worker kan zich niet bijwerken via een doorverwijzing, dus op
+  github.io blijft dan een oude versie hangen.
+- Eindstand (v187-plan): brennyc86/tijdkompas (`main`) = github.io, **zonder** `CNAME` en zonder eigen domein (zet het er
+  nooit meer in: dan stuurt github.io weer door). tijdkompas.nl = repo brennyc86/tijdkompas-nl, een automatische spiegel
+  (workflow `tools/spiegel/spiegel.yml`, elke 5 minuten + direct na een push via `.github/workflows/spiegel-seintje.yml`).
+  Nooit iets rechtstreeks in brennyc86/tijdkompas-nl zetten; alles gaat via `main` hier.
+- Nieuwe inlog- of API-instellingen gelden voor **beide** herkomsten: Firebase (geautoriseerde domeinen), Google OAuth
+  (JavaScript-herkomsten), de herkomstenlijst `HERKOMST` in de Worker, en Azure (redirect-URI; voor tijdkompas.nl bewust nog niet).
 `main` staat dus meteen live, op dezelfde site als alle gegevens van de gebruiker: daarom komt er niets op `main` zonder
 dat de eigenaar het heeft bekeken (zie Vaste regels, punt 4).
 Taal in code, commentaar, commits en UI: **Nederlands**.
