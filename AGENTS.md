@@ -9,10 +9,7 @@ Tijdkompas is een planner (taken, projecten, agenda, boodschappen, AI-agenten) a
 zonder build-stap**, live op **twee adressen die altijd dezelfde versie moeten draaien** (Brendan, 9 dec 2026):
 https://tijdkompas.nl/ en https://brennyc86.github.io/tijdkompas/ (daar werkt de werk-inlog met Microsoft; elk adres heeft
 zijn eigen opslag in de browser). Gebruik relatieve paden of `location.origin`, nooit een vast adres van de app.
-- Overgangsstand (tot Brendan de spiegel heeft aangezet, zie `tools/spiegel/spiegel.yml`): `main` heeft het bestand `CNAME`
-  en github.io stuurt door naar tijdkompas.nl. Een service worker kan zich niet bijwerken via een doorverwijzing, dus op
-  github.io blijft dan een oude versie hangen.
-- Eindstand (v187-plan): brennyc86/tijdkompas (`main`) = github.io, **zonder** `CNAME` en zonder eigen domein (zet het er
+- Stand sinds 9 dec 2026 (spiegel actief): brennyc86/tijdkompas (`main`) = github.io, **zonder** `CNAME` en zonder eigen domein (zet het er
   nooit meer in: dan stuurt github.io weer door). tijdkompas.nl = repo brennyc86/tijdkompas-nl, een automatische spiegel
   (workflow `tools/spiegel/spiegel.yml`, elke 5 minuten + direct na een push via `.github/workflows/spiegel-seintje.yml`).
   Nooit iets rechtstreeks in brennyc86/tijdkompas-nl zetten; alles gaat via `main` hier.
