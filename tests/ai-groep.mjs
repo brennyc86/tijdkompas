@@ -46,7 +46,9 @@ await app.evaluate(async () => {
     ai: { aan: true, agent: "a-claude", status: "bezig", deeltaken: [], chat: [], log: [], opmerking: "", ...ai }, ...extra });
   const pr = (id, titel) => ({ id, type: "project", titel, overzicht: lijst, status: "open", looptijd: "kort", notitie: "", urgent: false, belangrijk: true, deadline: "", streef: "", links: [], gedeeldMet: [],
     ai: { aan: true, agent: "a-claude", status: "bezig", deeltaken: [], chat: [], log: [], opmerking: "" } });
-  d.projecten.push(pr("pw", "Website"), pr("pa", "App"));
+  d.projecten.push(pr("pw", "Website"), pr("pa", "App"), pr("pl", "Leeg project"), { ...pr("pg", "Gewoon project"), ai: undefined });
+  // v189: 'Leeg project' heeft niets op het AI-scherm (alles af) → geen knopje; 'Gewoon project' is geen AI-project, met één AI-taak erin
+  d.taken.push(t("lk", "Al af", { status: "open" }, { project: "pl", status: "klaar" }), t("g1", "Gewone AI-taak", { status: "beoordelen", agent: "a-claude" }, { project: "pg" }));
   d.taken.push(
     t("w1", "Kop bouwen", { status: "beoordelen", log: [{ id: "l1", t: iso(9), door: "Claude", tekst: "Kop staat klaar" }] }, { project: "pw" }),
     t("w2", "Kleur kiezen", { chat: [{ id: "c1", t: iso(8), van: "ai", naam: "Claude", vraag: true, tekst: "Blauw of groen?" }] }, { project: "pw" }),
@@ -67,20 +69,43 @@ const stand = () => app.evaluate(() => ({
 // 1. gegroepeerd per project
 if (process.env.TK_SHOT) await app.screenshot({ path: process.env.TK_SHOT, fullPage: true });
 let s = await stand();
-if (s.klaarKop.length !== 2 || !/^.*App 1$/.test(s.klaarKop[0]) || !/Website 1$/.test(s.klaarKop[1])) fout("Ter beoordeling niet per project (App, Website): " + JSON.stringify(s.klaarKop));
+if (s.klaarKop.length !== 3 || !/App 1 ＋$/.test(s.klaarKop[0]) || !/Gewoon project 1 ＋$/.test(s.klaarKop[1]) || !/Website 1 ＋$/.test(s.klaarKop[2])) fout("Ter beoordeling niet per project (App, Gewoon project, Website), met ＋: " + JSON.stringify(s.klaarKop));
 else ok("Ter beoordeling per project, alfabetisch: " + s.klaarKop.join(" / "));
 const kopVoor = await app.evaluate(() => { const k = document.querySelector('.aivragen [data-aiprojkop="pw"]'), r = document.querySelector('.aivragen [data-aiopen="w2"]'); return !!(k && r && (k.compareDocumentPosition(r) & Node.DOCUMENT_POSITION_FOLLOWING)); });
 if (!kopVoor) fout("Vragen: geen projectkopje boven de vraag"); else ok("Vragen: onder het kopje van hun project");
 // 2. projectknopjes
-if (s.chips.length !== 3 || !/App\+$/.test(s.chips[0]) || !/Website\+$/.test(s.chips[1]) || s.chips[2] !== "Losse taken+") fout("projectknopjes: " + JSON.stringify(s.chips)); else ok("projectknopjes bovenaan: " + s.chips.join(", "));
+if (s.chips.length !== 5 || !/App\+$/.test(s.chips[0]) || !/Gewoon project\+$/.test(s.chips[1]) || !/Website\+$/.test(s.chips[2]) || s.chips[3] !== "Losse taken+" || s.chips[4] !== "Alles uit-" || s.chips.some(c => /Leeg project/.test(c))) fout("projectknopjes: " + JSON.stringify(s.chips)); else ok("projectknopjes bovenaan: " + s.chips.join(", "));
 await app.locator('.aiprojchips [data-w="pw"]').click(); await app.waitForTimeout(400);
 s = await stand();
 if (s.klaar.includes("w1") || s.vragen.includes("w2") || !s.klaar.includes("a1") || !s.berichten.includes("l1") || !s.uit.includes("pw")) fout("Website uitzetten: " + JSON.stringify(s));
 else ok("Website uit: zijn taken weg uit Ter beoordeling en Vragen, App en losse taken blijven; keuze in instellingen.aiProjUit");
 await app.reload(); await app.waitForTimeout(1200); s = await stand();
 if (s.klaar.includes("w1") || !s.chips.some(c => /Website-$/.test(c))) fout("keuze niet onthouden na herladen: " + JSON.stringify(s.chips)); else ok("keuze onthouden na herladen");
+if (!s.chips.includes("Alles aan-")) fout("met iets uit hoort de knop 'Alles aan' te zijn: " + JSON.stringify(s.chips));
 await app.locator('.aiprojchips [data-actie="aiProjAlles"]').click(); await app.waitForTimeout(400); s = await stand();
-if (!s.klaar.includes("w1") || s.uit.length) fout("Alles tonen: " + JSON.stringify(s)); else ok("Alles tonen zet alles weer aan");
+if (!s.klaar.includes("w1") || s.uit.length || !s.chips.includes("Alles uit-")) fout("Alles aan: " + JSON.stringify(s)); else ok("Alles aan zet alles weer aan; knop wordt 'Alles uit'");
+await app.locator('.aiprojchips [data-actie="aiProjAlles"]').click(); await app.waitForTimeout(400); s = await stand();
+if (s.klaar.length || s.vragen.length || s.berichten.length || !s.chips.includes("Alles aan-") || s.chips.filter(c => /-$/.test(c) && !/^Alles/.test(c)).length !== 4) fout("Alles uit: " + JSON.stringify(s)); else ok("Alles uit verbergt alles; knop wordt 'Alles aan'");
+await app.locator('.aiprojchips [data-actie="aiProjAlles"]').click(); await app.waitForTimeout(400);
+// v189: ＋ bij de projectkop opent een nieuwe taak in dat project (AI-project: hoort vanzelf bij de agent; gewoon project: agent voorgekozen)
+for (const [pid, verwacht] of [["pw", "ai-project"], ["pg", "a-claude"]]) {
+  await app.locator(`.aiprojkop[data-aiprojkop="${pid}"] [data-aitaakin]`).first().click(); await app.waitForTimeout(500);
+  const ed = await app.evaluate(() => { const g = document.querySelector("#dlg[open]"); if (!g) return null;
+    const sel = g.querySelector("select[name=project], [data-veld=project] select, select#project"); return { open: true, tekst: g.textContent.slice(0, 4000), agentAan: [...g.querySelectorAll("button[data-aiagent]")].find(b => /accent/.test(b.getAttribute("style") || ""))?.textContent || "" }; });
+  if (!ed) { fout("＋ bij " + pid + ": geen venster"); continue; }
+  const titel = pid === "pw" ? "Website" : "Gewoon project";
+  if (!ed.tekst.includes(titel)) fout(`＋ bij ${pid}: project niet voorgekozen`);
+  else {
+    // opslaan en kijken wat er echt is aangemaakt
+    await app.fill('#dlg[open] input[name="titel"]', "Via plus " + pid);
+    await app.locator('#dlg[open] button[value="ok"]').first().click(); await app.waitForTimeout(700);
+    const nt = await app.evaluate((pid) => (JSON.parse(localStorage.getItem("tijdkompas_v1") || "{}").taken || []).find(t => t.titel === "Via plus " + pid), pid);
+    if (!nt || nt.project !== pid) fout(`＋ bij ${pid}: taak niet in het project opgeslagen: ` + JSON.stringify(nt && { project: nt.project }));
+    else if (verwacht === "a-claude" && !(nt.ai?.aan && nt.ai.agent === "a-claude")) fout(`＋ bij ${pid}: geen AI-taak voor Claude: ` + JSON.stringify(nt.ai));
+    else ok(`＋ bij ${titel}: nieuwe taak in dat project${verwacht === "a-claude" ? ", meteen voor agent Claude" : " (AI-project: hoort vanzelf bij de agent)"}`);
+  }
+  if (await app.locator("#dlg[open]").count()) { await app.keyboard.press("Escape"); await app.waitForTimeout(300); }
+}
 // 3. dempen
 const voor = Number(s.teller || 0);
 await app.locator('.aiklaar[data-id="a1"] [data-actie="aiDemp"]').click(); await app.waitForTimeout(400); s = await stand();

@@ -1176,17 +1176,17 @@ function aiGroepen(lijst, html, gek, info) {
   for (const x of lijst.filter(aiProjAan)) { const k = aiProjSleutel(x.alles || x); if (!groepen.has(k)) groepen.set(k, { p: aiHoofd(x.alles || x), l: [] }); groepen.get(k).l.push(x); }
   const volg = [...groepen.values()].sort((a, b) => !a.p - !b.p || !!vanGekoppeld(a.p) - !!vanGekoppeld(b.p) || (a.p && b.p ? alfa(a.p, b.p) : 0));
   if (volg.length === 1 && !volg[0].p) return aiSplits(volg[0].l, html, gek, info);
-  return volg.map(g => `<div class="aiprojkop${g.p && vanGekoppeld(g.p) ? " elders" : ""}"${g.p ? ` data-aiprojkop="${esc(g.p.id)}"` : ` data-aiprojkop="-"`}>${g.p ? `${pIcoon(g.p)} ${esc(g.p.titel)}` : "Losse taken"} <small class="hint">${g.l.filter(x => !x.alles).length}</small></div>`
+  return volg.map(g => `<div class="aiprojkop${g.p && vanGekoppeld(g.p) ? " elders" : ""}"${g.p ? ` data-aiprojkop="${esc(g.p.id)}"` : ` data-aiprojkop="-"`}>${g.p ? `${pIcoon(g.p)} ${esc(g.p.titel)}` : "Losse taken"} <small class="hint">${g.l.filter(x => !x.alles).length}</small>${g.p && g.p.status !== "klaar" ? ` <button type="button" class="knop klein gtoevoeg aiplus" data-aitaakin="${esc(g.p.id)}" title="Nieuwe AI-taak in „${esc(g.p.titel)}”" aria-label="Nieuwe AI-taak in ${esc(g.p.titel)}">＋</button>` : ""}</div>`
     + aiSplits(g.l, html, gek, info)).join("");
 }
 /** Knopjes bovenaan het AI-scherm: per project aan/uit (alleen als er meer dan één groep is) */
 function aiProjChips() {
-  const items = [...d().projecten, ...d().taken].filter(x => isAi(x) && (x.status !== "klaar" || x.ai?.aan || aiVraagOpen(x)));
-  const groepen = new Map(); for (const x of items) { const k = aiProjSleutel(x); if (!groepen.has(k)) groepen.set(k, { p: aiHoofd(x), n: 0 }); groepen.get(k).n++; }
+  // v189: alleen projecten (en losse taken) waar op het AI-scherm echt iets voor klaarstaat
+  const groepen = new Map(); for (const x of new Set(aiSchermItems())) { const k = aiProjSleutel(x); if (!groepen.has(k)) groepen.set(k, { p: aiHoofd(x), n: 0 }); groepen.get(k).n++; }
   if (groepen.size < 2) return "";
-  const uit = aiProjUit();
+  const uit = aiProjUit(), ietsUit = [...groepen.keys()].some(k => uit.has(k));
   const volg = [...groepen.entries()].sort(([, a], [, b]) => !a.p - !b.p || !!vanGekoppeld(a.p) - !!vanGekoppeld(b.p) || (a.p && b.p ? alfa(a.p, b.p) : 0));
-  return `<div class="afchips aiprojchips" role="group" aria-label="Projecten tonen of verbergen">${volg.map(([k, g]) => `<button type="button" class="chip${uit.has(k) ? "" : " aan"}" data-actie="aiProj" data-w="${esc(k)}" aria-pressed="${!uit.has(k)}" title="${uit.has(k) ? "Weer tonen" : "Verbergen"} op het AI-scherm">${g.p ? `${vanGekoppeld(g.p) ? "🔗 " : ""}${pIcoon(g.p)} ${esc(g.p.titel)}` : "Losse taken"}</button>`).join("")}${uit.size ? `<button type="button" class="chip" data-actie="aiProjAlles">Alles tonen</button>` : ""}</div>`;
+  return `<div class="afchips aiprojchips" role="group" aria-label="Projecten tonen of verbergen">${volg.map(([k, g]) => `<button type="button" class="chip${uit.has(k) ? "" : " aan"}" data-actie="aiProj" data-w="${esc(k)}" aria-pressed="${!uit.has(k)}" title="${uit.has(k) ? "Weer tonen" : "Verbergen"} op het AI-scherm">${g.p ? `${vanGekoppeld(g.p) ? "🔗 " : ""}${pIcoon(g.p)} ${esc(g.p.titel)}` : "Losse taken"}</button>`).join("")}<button type="button" class="chip aiprojalles" data-actie="aiProjAlles" data-w="${ietsUit ? "aan" : "uit"}" data-alle="${esc([...groepen.keys()].join(" "))}">${ietsUit ? "Alles aan" : "Alles uit"}</button></div>`;
 }
 /** Gedempte taken ter beoordeling (instellingen.aiGedempt: { id: tijdstip }, gaat mee naar je andere apparaten). Gedempt tot je hem
  *  weer aanzet, of tot de agent daarna een nieuw bericht of een vraag stuurt: dan wil hij iets van je, en komt de taak vanzelf terug. */
@@ -1199,12 +1199,24 @@ function aiDemp(x, aan) {
   const ok = Object.entries(g).filter(([id]) => taak(id) || project(id)).sort((a, b) => String(b[1]).localeCompare(String(a[1]))).slice(0, 200);
   d().instellingen = { ...(d().instellingen || {}), aiGedempt: Object.fromEntries(ok) }; bewaar();
 }
-function aiWerkBlok() {
+/** Wat onder 'Je AI-agenten' staat (mee bezig / klaar om opgepakt te worden), vóór het projectfilter */
+function aiWerkItems() {
   // uit álle lijsten (ook die je bovenaan hebt uitgezet of van je gekoppelde account): wat niet in beeld is, licht
   // een AI-project met taken die allemaal af (goedgekeurd) zijn, hoeft hier niet meer: daar valt niets op te pakken
   const projectAf = (p) => { const t = [...takenVan(p.id), ...deelprojecten(p.id).flatMap(dp => [dp, ...takenVan(dp.id)])]; return t.length > 0 && t.every(x => x.status === "klaar"); };
-  const alle = [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && isAi(x) && !aiActie(x)
+  return [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && isAi(x) && !aiActie(x)
     && !(x.type === "taak" && wachtNogOp(x).length) && !(x.type === "project" && projectAf(x))).sort((a, b) => !zichtbaar(a) - !zichtbaar(b));
+}
+/** v189: alles wat op het AI-scherm in een lijst kan staan (ter beoordeling, vragen, nieuwe berichten, je agenten), vóór het projectfilter */
+function aiSchermItems() {
+  const tonen = voorkeur.lees("aiGedemptTonen", false);
+  const klaar = [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && isAi(x) && aiStatus(x) === "beoordelen" && (tonen || !aiGedempt(x)));
+  const vragen = [...d().projecten, ...d().taken].filter(x => (x.status !== "klaar" || x.ai?.aan) && isAi(x) && aiVraagOpen(x));
+  const berichten = [...d().projecten, ...d().taken].filter(x => isAi(x) && aiBerichtLos(x));
+  return [...klaar, ...vragen, ...berichten, ...aiWerkItems()];
+}
+function aiWerkBlok() {
+  const alle = aiWerkItems();
   const bezig = alle.filter(x => aiStatus(x) === "bezig"), klaar = alle.filter(x => aiStatus(x) !== "bezig");
   if (!alle.length) return "";
   const rij = (x) => { const h = x.type === "taak" ? itemRij(x) : projectRij(x); return aiLaatstRegel(x, zichtbaar(x) ? h : h.replace('class="item', 'class="item buitenfilter')); };
@@ -6329,6 +6341,16 @@ async function hoofdKlik(e) {
     if (p) openEditor(null, { type: "project", looptijd: "kort", ouder: p.id, overzicht: p.overzicht, urgent: !!p.urgent, belangrijk: p.belangrijk ?? true });
     return;
   }
+  const ait = e.target.closest("[data-aitaakin]");
+  if (ait) {                                            // v189: AI-scherm, ＋ bij een projectkop: nieuwe AI-taak in dat project
+    const p = project(ait.dataset.aitaakin); if (!p) return;
+    // in een AI-project hoort een taak vanzelf bij de agent; anders de agent die in dit project het meest werkt
+    const tel = {}; for (const x of [p, ...deelprojecten(p.id), ...takenVan(p.id), ...deelprojecten(p.id).flatMap(dp => takenVan(dp.id))]) { const a = isAi(x) && aiAgent(x); if (a) tel[a] = (tel[a] || 0) + 1; }
+    const agent = Object.entries(tel).sort((a, b) => b[1] - a[1])[0]?.[0] || "";
+    openEditor(null, { project: p.id, overzicht: p.overzicht, urgent: !!p.urgent, belangrijk: p.belangrijk ?? true,
+      ...(p.ai?.aan || !agent ? {} : { ai: { aan: true, agent, ...ikDoor(), status: "open", deeltaken: [], log: [], chat: [] } }) });
+    return;
+  }
   const ti = e.target.closest("[data-taakin]");
   if (ti) {                                             // Taken per project: direct een taak in dit (deel)project toevoegen
     const p = project(ti.dataset.taakin);
@@ -6567,7 +6589,10 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
       const uit = aiProjUit(); uit.has(w) ? uit.delete(w) : uit.add(w);
       d().instellingen = { ...(d().instellingen || {}), aiProjUit: [...uit].slice(0, 200) }; bewaar();
     }
-    else if (a === "aiProjAlles") { d().instellingen = { ...(d().instellingen || {}), aiProjUit: [] }; bewaar(); }
+    else if (a === "aiProjAlles") {   // v189: één knop — alles aan, of alles (wat nu in beeld kan komen) uit
+      const alle = String(el.dataset.alle || "").split(" ").filter(Boolean);
+      d().instellingen = { ...(d().instellingen || {}), aiProjUit: w === "uit" ? [...new Set([...aiProjUit(), ...alle])].slice(0, 200) : [] }; bewaar();
+    }
     else if (a === "aiDemp" && w) { const x = taak(w) || project(w); if (x) { const nu = aiGedempt(x); aiDemp(x, !nu); toast(nu ? "🔔 Weer zichtbaar" : "🔇 Gedempt: hij komt terug als de agent iets nieuws stuurt, of via 'gedempte tonen'"); } }
     else if (a === "aiGedemptTonen") { voorkeur.zet("aiGedemptTonen", !!el.checked); render(); }
     else if (a === "blijvend") {
