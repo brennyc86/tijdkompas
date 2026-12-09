@@ -13,6 +13,10 @@ zijn eigen opslag in de browser). Gebruik relatieve paden of `location.origin`, 
   nooit meer in: dan stuurt github.io weer door). tijdkompas.nl = repo brennyc86/tijdkompas-nl, een automatische spiegel
   (workflow `tools/spiegel/spiegel.yml`, elke 5 minuten + direct na een push via `.github/workflows/spiegel-seintje.yml`).
   Nooit iets rechtstreeks in brennyc86/tijdkompas-nl zetten; alles gaat via `main` hier.
+  Na elke push naar `main` (zolang er geen geheim `SPIEGEL_TOKEN` is): start de spiegel zelf met
+  `curl -s -H "Authorization: token <git-token>" -X POST https://api.github.com/repos/brennyc86/tijdkompas-nl/actions/workflows/spiegel.yml/dispatches -d '{"ref":"main"}'`
+  (de 5-minuten-cron van GitHub is onbetrouwbaar) en controleer dat https://tijdkompas.nl/sw.js dezelfde versie geeft als github.io; faalt de
+  run op deploy-pages (storing bij GitHub), dan opnieuw draaien.
 - Nieuwe inlog- of API-instellingen gelden voor **beide** herkomsten: Firebase (geautoriseerde domeinen), Google OAuth
   (JavaScript-herkomsten), de herkomstenlijst `HERKOMST` in de Worker, en Azure (redirect-URI; voor tijdkompas.nl bewust nog niet).
 `main` staat dus meteen live, op dezelfde site als alle gegevens van de gebruiker: daarom komt er niets op `main` zonder
