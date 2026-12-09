@@ -73,8 +73,17 @@ function toon() {
     $("#terug").querySelector(".lang").textContent = `💬 Reageren aan ${info.agent || "AI"}`; $("#terug").querySelector(".kort").textContent = "💬 Reageren";
     $("#terugstuur").textContent = "💬 Versturen";
     $("#terugtekst").placeholder = `Je reactie aan ${info.agent || "AI"}…`;
-    const c = $("#terugcitaat"); c.hidden = !info.laatste; c.textContent = info.laatste ? `${info.agent || "AI"}: ${info.laatste}` : "";
-    if (info.laatste) { const b = document.createElement("span"); b.className = "aiv-badge"; b.title = "Geschreven door een AI, niet door een mens"; b.textContent = "AI (KI)"; c.prepend(b, " "); c.dataset.aiGegenereerd = "ja"; c.dataset.aiNaam = info.agent || "AI"; }
+    const c = $("#terugcitaat"), badge = () => { const b = document.createElement("span"); b.className = "aiv-badge"; b.title = "Geschreven door een AI, niet door een mens"; b.textContent = "AI (KI)"; return b; };
+    // v187: alles wat de agent stuurde sinds jouw laatste bericht (licht gescheiden), anders zijn laatste bericht
+    const sinds = Array.isArray(info.sinds) ? info.sinds.filter(v => v && (v.tekst || v.bestand)) : [];
+    c.textContent = ""; c.hidden = !sinds.length && !info.laatste;
+    if (sinds.length) { c.dataset.aiGegenereerd = "ja"; c.dataset.aiNaam = info.agent || "AI"; }
+    if (sinds.length) for (const v of sinds) {
+      const r = document.createElement("div"); r.className = "bsinds"; r.dataset.aiGegenereerd = "ja"; r.dataset.aiNaam = info.agent || "AI";
+      const kop = document.createElement("small"); kop.append(badge(), ` ${info.agent || "AI"} · ${v.wanneer || ""}${v.vraag ? " · ❓ vraag" : ""}`);
+      const tk = document.createElement("div"); tk.textContent = v.bestand ? `📎 ${v.bestand}  ● nieuw` : v.tekst;
+      r.append(kop, tk); c.append(r);
+    } else if (info.laatste) { c.append(badge(), ` ${info.agent || "AI"}: ${info.laatste}`); c.dataset.aiGegenereerd = "ja"; c.dataset.aiNaam = info.agent || "AI"; }
   }
   if (!info.live) { $("#goed").querySelector(".lang").textContent = "Afsluiten en goedkeuren"; $("#goed").querySelector(".kort").textContent = "Goedkeuren"; }
   $("#goed").disabled = klaar || info.klaar || !info.beoordelen;

@@ -72,6 +72,9 @@ jobs:
       - name: Test lokale gegevens overzetten naar je account (samenvoegen zonder dubbele, via de synchronisatie)
         working-directory: tests
         run: node overzetten.mjs
+      - name: Test alles sinds jouw laatste bericht in het AI-overzicht, bestanden met datum en nieuw-teken
+        working-directory: tests
+        run: node sinds.mjs
   regels:
     # firestore.rules echt uitvoeren in de Firestore-emulator (Java) en controleren wie wat mag (tests/regels.mjs)
     runs-on: ubuntu-latest

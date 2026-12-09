@@ -1201,7 +1201,7 @@ function aiBerichtenBlok(lijst) {
   return `<div class="paneel aibeoordeel aiberichten"><h3 style="margin-top:0">💬 Nieuwe berichten van je agenten</h3>
     ${aiSplits(lijst, x => { const v = x.ai.chat.at(-1);
       return `<div class="airij"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">${aiLabel(v.naam || agentNaam(aiAgent(x)))} · ${esc(v.t ? fmtTijd(v.t) : "")}${x.status === "klaar" ? " · al goedgekeurd" : ""}</small>
-        ${leesBij("b:" + x.id, `<div class="aitekst"${aiTekstAttr(v.naam || agentNaam(aiAgent(x)))}>${tekstMetLinks(v.tekst)}</div>`)}
+        ${aiSindsHtml(x, "b:" + x.id)}
         ${aiInvoer(x, `<textarea data-aiantwoord="${x.id}" data-concept="${x.id}" rows="1" placeholder="Reageren (hoeft niet)…"></textarea>`, `<button type="button" class="knop klein" data-aiantwoordstuur="${x.id}" data-aitype="${x.type}">${aiStuurKnop(x, "Reageren", true)}</button>
         <button type="button" class="knop klein" data-aigelezen="${x.id}" data-aitype="${x.type}">✓ Gelezen</button>`)}</div></div>`; })}</div>`;
 }
@@ -1210,7 +1210,7 @@ function aiVragenBlok(lijst) {
   return `<div class="paneel aibeoordeel aivragen"><h3 style="margin-top:0">❓ Vragen van je agenten ${voorleesKnop("alle", "Lees alle vragen voor")}</h3>
     ${aiSplits(lijst, x => { const v = x.ai.chat.at(-1);
       return `<div class="airij"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">${aiLabel(v.naam || agentNaam(aiAgent(x)))}</small>
-        ${leesBij("v:" + x.id, `<div class="aitekst"${aiTekstAttr(v.naam || agentNaam(aiAgent(x)))}>${tekstMetLinks(v.tekst)}</div>`)}
+        ${aiSindsHtml(x, "v:" + x.id)}
         ${aiInvoer(x, `<textarea data-aiantwoord="${x.id}" data-concept="${x.id}" rows="2" placeholder="Je antwoord…"></textarea>`, `<button type="button" class="knop klein prim" data-aiantwoordstuur="${x.id}" data-aitype="${x.type}">${aiStuurKnop(x, "Antwoorden", true)}</button>`)}</div></div>`; })}</div>`;
 }
 function aiKlaarBlok() {
@@ -1238,17 +1238,40 @@ function tekstMetLinks(t) {
     return (u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(schoon)}</a>` : esc(schoon)) + esc(deel.slice(schoon.length));
   }).join("");
 }
-/** Wat de agent bij het klaarmelden schreef: zijn toelichting (logboek, zonder 'Status: …' e.d.) en zijn laatste bericht in het
- *  gesprek sinds jouw laatste bericht. Oudste eerst; dubbel weggelaten. */
-function aiKlaarTekst(x) {
-  const chat = x.ai?.chat || [], ikT = String([...chat].reverse().find(m => m.van === "ik")?.t || "");
-  const ber = [...chat].reverse().find(m => m.van === "ai" && !m.vraag && String(m.t || "") > ikT);
-  const log = [...(x.ai?.log || [])].reverse().find(l => l.door && l.door !== "jij");
-  const toel = log ? String(log.tekst || "").split(" — ").filter(d => !/^(Status: .*|Bericht \(zie gesprek\)|Vraag gesteld \(zie gesprek\)|Deeltaken bijgewerkt \(.*|Bestand: .*)$/.test(d)).join(" — ").trim() : "";
-  const uit = [];
-  if (toel && !(ber && ber.tekst.includes(toel))) uit.push({ t: log.t, tekst: toel });
-  if (ber) uit.push({ t: ber.t, tekst: ber.tekst });
-  return uit.sort((a, b) => String(a.t || "").localeCompare(String(b.t || "")));
+/** v187: tijdstip van jouw laatste bericht in het gesprek ("" als je nog niets schreef) */
+const aiIkT = (x) => String([...(x?.ai?.chat || [])].reverse().find(m => m.van === "ik")?.t || "");
+/** v187: datum en tijd ("vandaag 14:05", "ma 7 december 09:12") */
+const fmtWanneer = (iso) => iso && !isNaN(Date.parse(iso)) ? fmtDatum(dagStr(new Date(iso))) + " " + fmtTijd(iso) : "";
+/** v187: is dit bestand van de agent nieuwer dan jouw laatste bericht in die taak? */
+const bestandNieuw = (x, b) => b?.van === "ai" && !!b.tijd && String(b.tijd) > aiIkT(x);
+// logboekdelen die geen inhoud zijn (staan al elders, of zijn alleen een status); 'Live gezet' hoort daar ook bij
+const LOGRUIS = /^(Status: .*|Bericht \(zie gesprek\)|Vraag gesteld \(zie gesprek\)|Deeltaken bijgewerkt \(.*|Bestand: .*|(✅\s*|🚀\s*)?live gezet\b.*)$/i;
+/** v187: alles wat de agent je stuurde sinds jouw laatste bericht: berichten en vragen uit het gesprek, zijn toelichting uit het
+ *  logboek (zonder status/'Live gezet') en zijn bestanden. Oudste eerst; hooguit max stuks (eerder = hoeveel er niet bij staan). */
+function aiSindsIk(x, max = 8) {
+  const ikT = aiIkT(x), chat = (x?.ai?.chat || []).filter(m => m.van === "ai" && String(m.t || "") > ikT);
+  const log = (x?.ai?.log || []).filter(l => l.door && l.door !== "jij" && String(l.t || "") > ikT)
+    .map(l => ({ t: l.t, naam: String(l.door).replace(/ \(.*\)$/, ""), tekst: String(l.tekst || "").split(" — ").map(d => d.trim()).filter(d => d && !LOGRUIS.test(d)).join(" — ") }))
+    .filter(l => l.tekst && !chat.some(m => String(m.tekst || "").includes(l.tekst)));
+  const best = (x?.bestanden || []).filter(b => bestandNieuw(x, b)).map(b => ({ t: b.tijd, naam: b.door, bestand: b }));
+  const alles = [...chat.map(m => ({ t: m.t, naam: m.naam, tekst: String(m.tekst || ""), vraag: !!m.vraag })), ...log, ...best]
+    .sort((a, b) => String(a.t || "").localeCompare(String(b.t || "")));
+  return { lijst: alles.slice(-max), eerder: Math.max(0, alles.length - max) };
+}
+/** Wat de agent bij het klaarmelden schreef (oude naam; v187: alles sinds jouw laatste bericht, zonder bestanden) */
+const aiKlaarTekst = (x) => aiSindsIk(x).lijst.filter(v => !v.bestand);
+/** v187: de berichten sinds jouw laatste bericht als HTML, licht gescheiden; elk bericht met het label AI (KI). */
+function aiSindsHtml(x, sleutel) {
+  const { lijst, eerder } = aiSindsIk(x), std = agentNaam(aiAgent(x));
+  if (!lijst.length) return "";
+  const meer = lijst.length > 1;
+  const html = (eerder ? `<div class="hint aisindseerder">… en ${eerder} eerder${eerder === 1 ? " bericht" : "e berichten"} sinds jouw laatste bericht (zie het gesprek)</div>` : "")
+    + lijst.map(v => {
+      const naam = v.naam || std, kop = `<small class="hint aisindskop">${aiBadge()} ${esc(naam)} · ${esc(fmtWanneer(v.t))}${v.vraag ? " · ❓ vraag" : ""}</small>`;
+      if (v.bestand) return `<div class="aisinds aisindsbestand"${aiTekstAttr(naam)}>${meer ? kop : ""}<div>${bestandIcoon(v.bestand.type)} <a href="#" data-aiopen="${x.id}" data-aitype="${x.type}" title="Open de taak om het bestand te openen">${esc(v.bestand.naam)}</a> <span class="bestandnieuw" title="Nieuwer dan jouw laatste bericht">● nieuw</span> <small class="hint">${esc(grootteTekst(v.bestand.grootte))}${meer ? "" : " · " + esc(fmtWanneer(v.t))}</small></div></div>`;
+      return `<div class="aisinds"${aiTekstAttr(naam)}>${meer ? kop : ""}<div class="aitekst"${aiTekstAttr(naam)}>${tekstMetLinks(v.tekst)}</div></div>`;
+    }).join("");
+  return sleutel ? leesBij(sleutel, html) : html;   // voorlezen leest de .aitekst-delen ("Bericht van AI-agent <naam>: …")
 }
 /** Knoppen bij iets dat ter beoordeling staat (v166). Met testomgeving (testlink of open deeltaak 'Live zetten'):
  *  🔍 Bekijken en testen (nieuw tabblad, alleen met testlink) · 🚀 Goedkeuren en live zetten · ↩ Terug. Anders: ✓ Goedkeuren · ↩ Terug. */
@@ -1278,9 +1301,9 @@ function aiKlaarKnoppen(x, goedTekst = "✓ Goedkeuren") {
 }
 /** Eén kaart per taak ter beoordeling: titel, agent, wat hij schreef (volledig, met enters en links) en de knoppen */
 function aiKlaarKaart(x) {
-  const naam = agentNaam(aiAgent(x)), delen = aiKlaarTekst(x), test = testlinkVan(x);
+  const naam = agentNaam(aiAgent(x)), delen = aiSindsIk(x).lijst, test = testlinkVan(x);
   return `<div class="airij aiklaar" data-id="${x.id}" data-type="${x.type}"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">${aiLabel(naam)}${delen.at(-1)?.t ? " · " + esc(fmtTijd(delen.at(-1).t)) : ""}${test ? " · 🔍 staat in een testomgeving" : ""}</small> ${delen.length ? "" : voorleesKnop("k:" + x.id, "", `${x.titel}: AI-agent ${naam} is klaar, ter beoordeling.`)}
-    ${delen.length ? leesBij("k:" + x.id, delen.map(v => `<div class="aitekst"${aiTekstAttr(naam)}>${tekstMetLinks(v.tekst)}</div>`).join("")) : ""}
+    ${aiSindsHtml(x, "k:" + x.id)}
     ${aiKlaarKnoppen(x)}</div></div>`;
 }
 const aiItem = (id, type) => type === "project" ? project(id) : taak(id);
@@ -1329,6 +1352,8 @@ function bekijkInfo(x) {
            beoordelen: aiTerBeoordeling(x), live: !!testlinkVan(x) || aiLiveOpen(x), open,
            // v172: bij een vraag of nieuw bericht toont het bekijk-tabblad 'Reageren' (met de tekst van de agent erbij)
            vraag: aiVraagOpen(x), bericht: !aiVraagOpen(x) && aiBerichtNieuw(x), laatste: String([...(x.ai?.chat || [])].reverse().find(c => c.van === "ai")?.tekst || "").slice(0, 2000),
+           // v187: alles sinds jouw laatste bericht (berichten, toelichting, bestanden met datum en tijd)
+           sinds: aiSindsIk(x).lijst.map(v => ({ wanneer: fmtWanneer(v.t), vraag: !!v.vraag, tekst: v.bestand ? "" : v.tekst.slice(0, 2000), bestand: v.bestand ? String(v.bestand.naam) : "" })),
            concept: conceptVan(x.id).slice(0, 4000) };   // v184: half getypt antwoord, zodat je in het bekijk-tabblad verder kunt
 }
 try {
@@ -1790,7 +1815,7 @@ function aiActieBlok(c) {
   if (nieuwBer) setTimeout(() => aiZetGelezen(c), 0);   // je hebt hem nu voor je
   const ber = nieuwBer ? (() => { const v = c.ai.chat.at(-1);
     return `<div class="paneel aiactie aiberichtnieuw"><b>💬 Nieuw bericht van ${aiLabel(v.naam || agentNaam(aiAgent(c)))}</b> <small class="hint">${esc(v.t ? fmtDatum(dagStr(new Date(v.t))) + " " + fmtTijd(v.t) : "")}</small> ${voorleesKnop("tb:" + c.id)}
-      <div class="aitekst"${aiTekstAttr(v.naam || agentNaam(aiAgent(c)))}>${esc(v.tekst)}</div>
+      ${aiSindsHtml(c)}
       ${aiInvoer(c, `<textarea data-aichattekst data-concept="${c.id}" rows="2" placeholder="Reageren (hoeft niet)…"></textarea>`, `<button type="button" class="knop klein" data-aichatstuur="${c.id}" data-aitype="${c.type}">${aiStuurKnop(c, "Reageren", true)}</button>`)}
       <a href="#" class="hint" data-naargesprek>Hele gesprek bekijken ↓</a></div>`; })() : "";
   if (!a || a === "bericht") return ber;
@@ -1800,11 +1825,11 @@ function aiActieBlok2(c, a) {
   const naam = esc(agentNaam(aiAgent(c)));
   if (a === "vraag") { const v = c.ai.chat.at(-1);
     return `<div class="paneel aiactie"><b>❓ ${aiLabel(v.naam || agentNaam(aiAgent(c)))} heeft een vraag</b> <small class="hint">${esc(v.t ? fmtDatum(dagStr(new Date(v.t))) + " " + fmtTijd(v.t) : "")}</small> ${voorleesKnop("tv:" + c.id)}
-      <div class="aitekst"${aiTekstAttr(v.naam || agentNaam(aiAgent(c)))}>${esc(v.tekst)}</div>
+      ${aiSindsHtml(c)}
       ${aiInvoer(c, `<textarea data-aichattekst data-concept="${c.id}" rows="3" placeholder="Je antwoord aan ${naam}…"></textarea>`, `<button type="button" class="knop klein prim" data-aichatstuur="${c.id}" data-aitype="${c.type}">${aiStuurKnop(c, "Antwoorden", true)}</button>`)}
       <a href="#" class="hint" data-naargesprek>Hele gesprek bekijken ↓</a></div>`; }
-  return `<div class="paneel aiactie"><b>👀 ${aiLabel(agentNaam(aiAgent(c)))} is klaar — ter beoordeling</b> ${voorleesKnop("tk:" + c.id, "", aiKlaarTekst(c).length ? "" : `AI-agent ${agentNaam(aiAgent(c))} is klaar, ter beoordeling.`)}
-    ${aiKlaarTekst(c).map(v => `<div class="aitekst"${aiTekstAttr(agentNaam(aiAgent(c)))}>${tekstMetLinks(v.tekst)}</div>`).join("")}
+  return `<div class="paneel aiactie"><b>👀 ${aiLabel(agentNaam(aiAgent(c)))} is klaar — ter beoordeling</b> ${voorleesKnop("tk:" + c.id, "", aiSindsIk(c).lijst.length ? "" : `AI-agent ${agentNaam(aiAgent(c))} is klaar, ter beoordeling.`)}
+    ${aiSindsHtml(c)}
     ${aiKlaarKnoppen(c, "✓ Goedkeuren en afvinken")}</div>`;
 }
 function aiGesprek(c) {
@@ -4302,7 +4327,8 @@ function bestandenBlok(c, item, nieuw) {
   return `<div class="bestanden"><div class="veld" style="font-size:13px;color:var(--meta);margin-bottom:6px">📎 Bestanden${l.length ? ` <small class="hint">(${l.length})</small>` : ""}</div>
     <div class="lijst">${l.map(b => `<div class="linkrij bestandrij"><span>${bestandIcoon(b.type)}</span>
       <button type="button" class="linkknop" data-bestandopen="${esc(b.id)}" title="Openen of downloaden">${esc(b.naam)}</button>
-      <span class="hint">${esc(grootteTekst(b.grootte))}${b.van === "ai" ? ` · van ${esc(b.door || "de agent")}` : ""}</span>
+      ${bestandNieuw(item, b) ? `<span class="bestandnieuw" title="Nieuwer dan jouw laatste bericht aan ${esc(b.door || "de agent")}">● nieuw</span>` : ""}
+      <span class="hint">${esc(grootteTekst(b.grootte))}${b.van === "ai" ? ` · van ${esc(b.door || "de agent")}` : ""}${b.tijd ? ` · ${esc(fmtWanneer(b.tijd))}` : ""}</span>
       <button type="button" class="x" data-bestandweg="${esc(b.id)}" aria-label="Bestand verwijderen" title="Verwijderen">✕</button></div>`).join("")}</div>
     ${reden ? `<div class="hint">${esc(reden)}</div>` : `<div class="linkrij bestandkies">
       <label class="knop klein">📎 Bestand toevoegen<input type="file" multiple data-bestandkies accept="${esc(bestandAccept)}" hidden></label>

@@ -1294,3 +1294,10 @@ body.welkomopen{overflow:hidden}
 .lokaaldlg{width:min(540px,calc(100vw - 24px))}
 .lokaaldlg form{padding:18px 20px;gap:4px}
 .lokaalknoppen{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+
+/* v187: alles wat een agent stuurde sinds jouw laatste bericht, licht gescheiden; bestanden met datum en ● nieuw */
+.aisinds+.aisinds{border-top:1px solid var(--rand);margin-top:6px;padding-top:6px}
+.aisindskop{display:block;margin-bottom:2px}
+.aisindseerder{margin-bottom:4px}
+.bestandnieuw{color:#b8860b;font-weight:700;font-size:12px;white-space:nowrap}
+.bsinds+.bsinds{border-top:1px solid var(--rand);margin-top:6px;padding-top:6px}.bsinds small{display:block;opacity:.8}
