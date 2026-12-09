@@ -10,9 +10,10 @@
 // (laatst gesynchroniseerd ↔ dit apparaat ↔ bestand), zodat twee apparaten elkaars werk niet overschrijven.
 import { opslag, bewaar, isIk } from "./data.js";
 import { verbindingen, heeft, api, VerlopenFout } from "./koppeling.js";
+import { sfx } from "./toestemming.js";
 
 const BESTAND = "tijdkompas.json";
-const OPSLAG = "tk_schijf";
+const OPSLAG = "tk_schijf" + sfx;   // v182: per modus apart
 const PERSOONLIJK_WEG = ["leden", "ledenInfo", "uitgenodigd", "eigenaar", "slot"];
 
 export const schijf = { bezig: false, fouten: {}, verlopen: new Map(), laatst: {} };

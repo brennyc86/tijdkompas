@@ -5,6 +5,7 @@
 // Alles draait in de browser: Google Identity Services (token-client) en MSAL.js (Microsoft).
 // Er is geen eigen server; tokens blijven op dit apparaat.
 import { CONFIG } from "./config.js";
+import { modus, sfx, mag } from "./toestemming.js";
 
 const G_SCOPES = {
   basis: ["openid", "email", "profile"],
@@ -62,13 +63,14 @@ export function zetIds(v) { try { localStorage.setItem("tk_clientids", JSON.stri
 // ---------- verbindingen (per apparaat) ----------
 // Welke koppelingen er zijn (account, doelen) hoort bij het hele Tijdkompas en gaat via de app mee naar de cloud
 // (koppelHaak), zodat elke inlog en elk apparaat ze ziet. De toegangssleutels (tokens) blijven op het apparaat.
-const VSLEUTEL = "tk_verbindingen", VAN = "tk_verbindingenVan";
+// v182: per modus apart (Lokaal: tk_verbindingen_lokaal …), zodat Lokaal nooit de koppelingen van je account gebruikt
+const VSLEUTEL = "tk_verbindingen" + sfx, VAN = "tk_verbindingenVan" + sfx;
 export const koppelHaak = { wijzig: null };
-export function verbindingen() { try { return JSON.parse(localStorage.getItem(VSLEUTEL) || "[]"); } catch { return []; } }
+export function verbindingen() { if (modus === "demo") return []; try { return JSON.parse(localStorage.getItem(VSLEUTEL) || "[]"); } catch { return []; } }   // Demo: nooit je echte agenda's
 const zonderSleutel = ({ token, verloopt, ...r }) => r;
 export const gedeeldeKoppelingen = () => verbindingen().map(zonderSleutel);
 // Sleutels per koppeling apart bewaard, zodat ze bij wisselen van account of Tijdkompas op dit apparaat niet verloren gaan
-const SLEUTELS = "tk_sleutels";
+const SLEUTELS = "tk_sleutels" + sfx;
 function sleutels() { try { return JSON.parse(localStorage.getItem(SLEUTELS) || "{}"); } catch { return {}; } }
 function bewaarV(lijst, stil = false) {
   try { localStorage.setItem(VSLEUTEL, JSON.stringify(lijst)); } catch {}
@@ -113,14 +115,21 @@ function laadScript(src, integriteit = "") {
 
 // Scripts vooraf laden: een inlog-popup moet direct bij de klik openen, anders blokkeert de browser hem
 export function voorbereiden() {
-  if (ids().google) googleClient().catch(() => {});
-  if (ids().microsoft) msClient().catch(() => {});
+  if (ids().google && !koppelenUit("google")) googleClient().catch(() => {});
+  if (ids().microsoft && !koppelenUit("microsoft")) msClient().catch(() => {});
+}
+/** v182: mag er gekoppeld worden? "" = ja, anders de reden (Demo, of uitgezet in de cookie-instellingen) */
+export function koppelenUit(soort) {
+  if (modus === "demo") return "In de Demo kun je niets koppelen: kies Lokaal of log in.";
+  if (!mag("koppel." + soort)) return `Koppelen met ${soort === "google" ? "Google" : "Microsoft"} staat uit in je cookie-instellingen (Instellingen → Cookies en opslag).`;
+  return "";
 }
 
 // ================= Google =================
 let gClient = null, gWacht = null;
 async function googleClient() {
   if (gClient) return gClient;
+  if (koppelenUit("google")) throw new Error(koppelenUit("google"));
   await laadScript("https://accounts.google.com/gsi/client");
   gClient = google.accounts.oauth2.initTokenClient({
     client_id: ids().google, scope: scopesVoor(G_SCOPES, ["agenda"]).join(" "), include_granted_scopes: true,
@@ -131,7 +140,8 @@ async function googleClient() {
 }
 function vraagGoogleToken(opties) {
   if (!ids().google) return Promise.reject(new Error("Google-koppeling is nog niet ingesteld (client-ID ontbreekt)"));
-  if (!gClient) { googleClient(); return Promise.reject(new Error("Google wordt nog geladen — klik nog een keer")); }
+  if (koppelenUit("google")) return Promise.reject(new Error(koppelenUit("google")));
+  if (!gClient) { googleClient().catch(() => {}); return Promise.reject(new Error("Google wordt nog geladen — klik nog een keer")); }
   return new Promise((ok, fout) => {
     gWacht = (r) => { gWacht = null; r.error ? fout(new Error(r.error_description || r.error)) : ok(r); };
     gClient.requestAccessToken(opties);   // opent de popup: moet synchroon binnen de klik gebeuren
@@ -240,6 +250,7 @@ function msVrijmaken() {
 }
 async function msClient() {
   if (msal) return msal;
+  if (koppelenUit("microsoft")) throw new Error(koppelenUit("microsoft"));
   await laadScript(MSAL_URL, MSAL_SRI);
   const pca = new window.msal.PublicClientApplication({
     auth: { clientId: ids().microsoft, authority: "https://login.microsoftonline.com/common", redirectUri: new URL("auth.html", location.href).href },
@@ -251,7 +262,8 @@ async function msClient() {
 /** Koppelt een Microsoft-account (werk/school of persoonlijk) voor de gevraagde doelen. Bestaande doelen blijven behouden. */
 export async function koppelMs(doelen = ["agenda"], email = "") {
   if (!ids().microsoft) throw new Error("Microsoft-koppeling is nog niet ingesteld (client-ID ontbreekt)");
-  if (!msal) { msClient(); throw new Error("Microsoft wordt nog geladen — klik nog een keer"); }
+  if (koppelenUit("microsoft")) throw new Error(koppelenUit("microsoft"));
+  if (!msal) { msClient().catch(() => {}); throw new Error("Microsoft wordt nog geladen — klik nog een keer"); }
   const oudV = email ? verbindingen().find(x => x.id === "ms:" + email.toLowerCase()) : null;
   const alle = [...new Set([...(oudV ? doelenVan(oudV) : []), ...doelen])];
   msVrijmaken();

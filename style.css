@@ -1234,3 +1234,48 @@ body.bekijk{display:flex;flex-direction:column;height:100vh;height:100dvh;min-he
 .botsrij{flex-wrap:wrap}
 .botsrij > span:nth-child(2){flex:1 1 220px;min-width:0}
 .botsrij .botsknop{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
+
+/* ---------- v182: welkomstpagina, Lokaal/Demo-balk, cookies en opslag ---------- */
+.tkwelkom{position:fixed;inset:0;z-index:60;background:radial-gradient(ellipse at 50% 0%,var(--kaart2),var(--bg) 70%);overflow:auto;display:flex;align-items:flex-start;justify-content:center;padding:max(24px,env(safe-area-inset-top)) 16px 140px}
+.tkwelkom[hidden]{display:none}
+body.welkomopen{overflow:hidden}
+.welkomvak{width:min(560px,100%);margin-top:min(10vh,80px);display:flex;flex-direction:column;align-items:stretch;gap:14px;text-align:center;position:relative}
+.welkomterug{align-self:flex-start}
+.welkomkop{display:flex;align-items:center;justify-content:center;gap:14px}
+.welkomkop h1{font-size:40px;letter-spacing:.02em}
+.kompas.groot{width:52px;height:52px;border-width:3px}
+.kompas.groot::before{top:5px;bottom:5px;width:10px;margin-left:-5px}
+.welkomsub{margin:0 auto 8px;max-width:30em;color:var(--meta);font-size:16px;line-height:1.5}
+.welkomgoogle{justify-content:center;font-size:18px;padding:15px 20px;border-radius:14px;gap:12px;min-height:56px}
+.welkomgoogle svg{background:#fff;border-radius:50%;padding:3px;width:28px;height:28px;flex:none}
+.welkomgoogle:disabled{opacity:.5;cursor:not-allowed}
+.welkomhint{margin:0;font-size:13px}
+.welkommelding{margin:0;padding:10px 12px;border-radius:10px;background:var(--kaart2);border:1px solid var(--rand);font-size:14px}
+.linkknop{background:none;border:0;padding:0;color:var(--accent);text-decoration:underline;cursor:pointer;font:inherit}
+.welkomkeuzes{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:18px}
+.welkomkeuze{display:flex;flex-direction:column;gap:4px;text-align:left;padding:12px 14px;border-radius:12px;border:1px solid var(--rand);background:transparent;color:var(--meta);cursor:pointer;font-size:13px;line-height:1.4;min-height:48px}
+.welkomkeuze b{color:var(--tekst);font-size:15px}
+.welkomkeuze:hover,.welkomkeuze:focus-visible{background:var(--kaart);border-color:var(--accent)}
+.welkomvoet{margin:22px 0 0;font-size:13px;color:var(--zacht)}
+.welkomvoet a{color:var(--meta)}
+@media (max-width:420px){.welkomkop h1{font-size:32px}.welkomkeuzes{gap:8px}.welkomkeuze{padding:10px}}
+.modusbalk{flex-wrap:wrap}
+.modusbalk.lokaal{border-color:var(--groen)}
+.modusbalk.demo{border-color:var(--oranje)}
+.modusbalk span{flex:1 1 220px}
+.modusbalk .knop{margin-left:0}
+.cookiebalk{position:fixed;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));z-index:70;margin:0 auto;max-width:860px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 14px;border-radius:14px;background:var(--paneel);border:1px solid var(--rand);box-shadow:var(--schaduw);font-size:13px;line-height:1.45}
+.cookiebalk>div:first-child{flex:1 1 300px}
+.cookieknoppen{display:flex;gap:8px;flex-wrap:wrap}
+@media (max-width:860px){.cookiebalk{bottom:calc(76px + env(safe-area-inset-bottom))}body.welkomopen .cookiebalk{bottom:max(12px,env(safe-area-inset-bottom))}}
+.cookiedlg{z-index:80}
+.ckgroep{border:1px solid var(--rand);border-radius:12px;padding:10px 12px;background:var(--kaart)}
+.ckgroep .hint{margin:4px 0 0}
+.ckkop{display:flex;gap:8px;align-items:center;cursor:pointer;font-size:15px}
+.ckkop input,.ckitem input{width:18px;height:18px;flex:none;accent-color:var(--accent)}
+.ckgroep details{margin-top:6px}
+.ckgroep summary{cursor:pointer;color:var(--meta);font-size:13px}
+.ckitem{display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--rand);font-size:13px;line-height:1.45;cursor:pointer}
+.ckitem input{margin-top:2px}
+.ckmelding{margin:6px 0 0;padding:5px 8px;border-radius:8px;background:var(--kaart2);font-size:12px;color:var(--meta)}
+.ckknoppen{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}

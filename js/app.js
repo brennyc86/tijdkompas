@@ -1,5 +1,7 @@
 // Tijdkompas — gebruikersinterface
 import "./kader.js";   // eerst: niet starten in een frame van een andere site (clickjacking)
+import { modus, mag } from "./toestemming.js";   // v182: modus (cloud/lokaal/demo) en wat er bewaard mag worden; bewaakt de opslag vanaf het begin
+import { startWelkom, modusBalk, openWelkom, cookieVenster, toonWelkom } from "./welkom.js";
 import { opslag, bewaar, KWADRANTEN, kwadrant, IMPACTVAKKEN, impactVak, isAi, aiStatus, AISTATUS, aiProject, aiAgent, agentNaam, overzicht, project, taak, takenVan, projectVoortgang, isLang, deelprojecten, ouderVan, projectIcoon, zelfInTePlannen, allesVan,
          nieuweTaak, nieuwProject, werkBij, verwijder, koppel, rondAf, heropen, voorAfVan, linkInfo, kalibratie, uid, locatie, effectieveLocatie, sessie,
          map, submappen, lijstenIn, lijstenOnder, mappenOnder, mapPad, boom, lijstVolgorde, idsVan,
@@ -7,7 +9,7 @@ import { opslag, bewaar, KWADRANTEN, kwadrant, IMPACTVAKKEN, impactVak, isAi, ai
 import { aiLogo, aiSoort } from "./ailogo.js";
 import { familieHaak, planAutomatisch, werkGeplandBij, doelDatum, harde, prioriteit, googleLink, outlookLink, maakIcs, leesIcs, dagStr, dagIndeling, eventSoort, SOORTEN,
   AFWIJKING, aftrekken, maakRuimte, magWijkenVoor, wijkbaar, plekGebonden, plaatsMetWijken, telt, isHerinnering, buitenBeschikbaarheid, regelVoor, rolKeuze, afspraakSleutel, standaardTijden, afwijkingOp, afwijkingDatums, zetAfwijking, dagTijden, tijdenZonder, tijdenMet, effLijst, rolBotsingen, planStatus, grootsteGat, voorstellen as planVoorstellen, botsingen, raster, metVoorrang, plaatsVanaf, vrijkomend, vrijeTijd, trekAllesNaarVoren, nogNodig, plaatsBlok, haalBlokWeg, plekVan, doorGelinktIngepland, reisRond, plaatsVan, herkenLocatie } from "./plan.js";
-import { ids, verbindingen as alleVerbindingen, heeft, isVerlopen, voorbereiden, koppelGoogle, koppelMs, vernieuw, ontkoppel, zonderDoel, koppelHaak, neemGedeeldeOver, blijvendHaak, maakBlijvend, blijvendMogelijk, vernieuwStil } from "./koppeling.js";
+import { ids, verbindingen as alleVerbindingen, heeft, isVerlopen, voorbereiden, koppelGoogle, koppelMs, vernieuw, ontkoppel, zonderDoel, koppelHaak, neemGedeeldeOver, blijvendHaak, maakBlijvend, blijvendMogelijk, vernieuwStil, vergeetSleutels } from "./koppeling.js";
 import { schijf, opSchijf, startSchijf, schijfVerbindingen, verplaats, synchroniseerAlles, naamVan, lijstWeg } from "./schijf.js";
 import { verversAgendas, zetNaarAgendas, verversLinks, linkBron, doelAgendaVan, standaardAgenda, agendaNaam, AGENDA_STANDAARD, eigenAgenda, viaEigenaar, vingerafdruk, kanVerplaatsen, verplaatsAgendaAfspraak, schrijfAgendas, maakAfspraak, verwijderAgendaAfspraak, kanVerwijderen, wijzigAgendaAfspraak, zetReisNaarAgendas, reisNaarAgendaAan, haalReisUitAgendas, reisStand, reisSleutel, reisDoel } from "./sync.js";
 import { syncTaken, takenVerbindingen, koppelTakenlijst, takenlijstVan, takenVerbindingVan, takenBesluit, dubbelDaar, dubbelDaarUitvoeren } from "./takensync.js";
@@ -83,9 +85,11 @@ function bewaakScroll(root) {
 [main, dlg, dlg2, dlg3].forEach(r => r && bewaakScroll(r));
 
 // ---------- voorkeuren per kijker (geen gedeelde staat) ----------
+// v182: staan voorkeuren uit (cookies en opslag), dan alleen in het geheugen van dit tabblad (toestemming.js houdt het tegen)
+const voorkeurGeheugen = new Map();
 const voorkeur = {
-  lees(k, std) { try { const v = localStorage.getItem("tk_" + k); return v == null ? std : JSON.parse(v); } catch { return std; } },
-  zet(k, v) { try { localStorage.setItem("tk_" + k, JSON.stringify(v)); } catch {} },
+  lees(k, std) { if (voorkeurGeheugen.has(k)) return voorkeurGeheugen.get(k) ?? std; try { const v = localStorage.getItem("tk_" + k); return v == null ? std : JSON.parse(v); } catch { return std; } },
+  zet(k, v) { voorkeurGeheugen.set(k, v); try { localStorage.setItem("tk_" + k, JSON.stringify(v)); } catch {} },
 };
 let actief = voorkeur.lees("actief", null);
 
@@ -734,7 +738,7 @@ function render() {
   // Een fout in één onderdeel mag de pagina niet laten 'hangen' (knop wel gekleurd, maar je bleef op de vorige pagina):
   // dan de pagina tóch tonen met een melding wat er misging, zodat het te herstellen is.
   let banner = "", inhoud = "";
-  try { banner = sessieBanner(); } catch (e) { console.error(e); banner = ""; }
+  try { banner = modusBalk() + sessieBanner(); } catch (e) { console.error(e); banner = ""; }
   try { inhoud = weergaves[v](); }
   catch (e) {
     console.error(e);
@@ -792,7 +796,7 @@ opCloud(() => {
 opSchijf(() => { if (document.activeElement?.matches?.("input,select,textarea")) renderAccount(); else render(); });
 
 function demoBanner() {
-  return d().demo ? `<div class="banner"><span>🧭 Je kijkt naar <b>voorbeelddata</b>. Speel ermee — en begin schoon zodra je zover bent.</span>
+  return d().demo && modus !== "demo" ? `<div class="banner"><span>🧭 Je kijkt naar <b>voorbeelddata</b>. Speel ermee — en begin schoon zodra je zover bent.</span>
     <button class="knop klein" data-actie="leeg">Begin met lege planner</button></div>` : "";
 }
 function snelInvoer(ph = "Nieuwe taak… bv. Offerte sturen ~45m !u ^vr #presentatie") {
@@ -3391,7 +3395,13 @@ function takenBlok(id) {
 
 function instOverig() {
   const bm = `javascript:(()=>{let t=document.title.replace(/ - [^-]*(Gmail|Outlook)[^-]*$/,'').replace(/^(Mail|E-mail) - /,'');window.open('${location.origin + location.pathname}?nieuw=1&titel='+encodeURIComponent(t)+'&url='+encodeURIComponent(location.href),'tijdkompas','width=720,height=820')})()`;
-  return `<h3 style="margin-top:0">Mails koppelen</h3>
+  return `<h3 style="margin-top:0">Hoe je Tijdkompas gebruikt</h3>
+  <div class="paneel" style="display:flex;flex-direction:column;gap:8px;font-size:14px">
+    <div>${modus === "lokaal" ? "💻 <b>Lokaal</b>: alles staat alleen in deze browser en gaat niet naar de cloud." : modus === "demo" ? "👀 <b>Demo</b>: voorbeelddata; wat je verandert wordt niet onthouden." : ingelogd() ? `☁️ <b>Ingelogd</b> als ${esc(cloud.gebruiker.email)}: je planning staat in je account.` : "Niet ingelogd."}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="knop klein" data-actie="cookies">🍪 Cookies en opslag</button>${modus !== "cloud" ? `<button type="button" class="knop klein" data-modus="welkom">Welkomstpagina</button>` : ""}</div>
+    <div class="hint">Wat Tijdkompas in je browser bewaart (en wat Google of Microsoft zetten als je inlogt of koppelt), per groep aan of uit.</div>
+  </div>
+  <h3>Mails koppelen</h3>
   <div class="paneel" style="display:flex;flex-direction:column;gap:10px;font-size:14px">
     <div>Sleep deze knop naar je bladwijzerbalk. Open een mail in Gmail of Outlook (web) en klik erop: er opent een nieuwe taak met de mail als link.</div>
     <div><a class="bookmarklet" href="${esc(bm)}" data-bookmarklet>＋ Tijdkompas</a></div>
@@ -3506,12 +3516,13 @@ function koppelBanner() {
 }
 function renderAccount() {
   const k = $("#accountKnop"), g = cloud.gebruiker;
-  k.querySelector(".accountTekst").textContent = g ? g.naam.split(" ")[0] + (cloud.fout ? " !" : cloud.bezig ? " ⟳" : "") : "Inloggen";
+  k.querySelector(".accountTekst").textContent = g ? g.naam.split(" ")[0] + (cloud.fout ? " !" : cloud.bezig ? " ⟳" : "") : modus === "lokaal" ? "Lokaal" : modus === "demo" ? "Demo" : "Inloggen";
   k.querySelector(".avatar").innerHTML = g?.foto ? `<img src="${esc(g.foto)}" alt="" referrerpolicy="no-referrer">` : g ? esc(g.naam[0].toUpperCase()) : "⌂";
   k.title = g ? `${g.email}${cloud.fout ? " · " + cloud.fout : ""}` : "Inloggen";
 }
 $("#belKnop")?.addEventListener("click", () => meldingenVenster());
 $("#accountKnop").addEventListener("click", () => {
+  if (modus !== "cloud") { openWelkom(); return; }   // v182: Lokaal/Demo: de welkomstpagina (inloggen, Lokaal, Demo)
   const g = cloud.gebruiker;
   dlg.innerHTML = `<form method="dialog"><div class="dkop"><h2>${g ? "Je account" : "Inloggen bij Tijdkompas"}</h2><button type="button" class="sluit" data-sluit aria-label="Sluiten">×</button></div>
   <div class="dlijf">
@@ -6029,7 +6040,7 @@ async function herstelpunten() {
 }
 async function maakHerstelpunt(reden = "") {
   try {
-    if (d().demo || !(d().taken || []).length || !magAfstemmen()) return false;
+    if (modus === "demo" || d().demo || !(d().taken || []).length || !magAfstemmen()) return false;   // Demo: nooit iets bewaren
     const l = await herstelpunten(); if (!reden && l[0] && Date.now() - l[0].t < 3 * 36e5) return false;   // gewoon: hooguit elke 3 uur
     const db = await hpOpen(), st = db.transaction("punten", "readwrite").objectStore("punten");
     st.put({ t: Date.now(), reden, p: (d().projecten || []).length, n: (d().taken || []).length, data: structuredClone(d()) });
@@ -6171,6 +6182,7 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
       zetThema(); toast("Alles gewist — je begint opnieuw"); location.hash = "#vandaag"; render();
     }
     else if (a === "demo") { if (confirm("Huidige gegevens vervangen door voorbeelddata?")) opslag.demo(); }
+    else if (a === "cookies") cookieVenster();
     else if (a === "nieuwProject") openEditor(null, { type: "project" });
     else if (a === "nieuweAfspraak") openAfspraak();
     else if (a === "koersRapport") koersRapport();
@@ -6630,8 +6642,11 @@ function zetThema() {
 zetThema();
 render();
 voorbereiden();
-cloudStart();
+// v182: Lokaal en Demo laden de inlogdienst niet (dan kan er ook niets naar de cloud); staat inloggen uit, dan ook niet
+if (modus === "cloud" && mag("inlog.sessie")) cloudStart();
 startSchijf();
+startWelkom({ cloud, opCloud, cloudStart, login, foutTekst, uitloggen, toast, render, verbindingen: alleVerbindingen, voorbereiden, koppelingenWeg: vergeetSleutels,
+  accountVenster: () => $("#accountKnop").click() });
 verbindingen().filter(isVerlopen).forEach(v => verlopenSessies.set(v.id, v));
 // Google geeft een toegangssleutel die een uur geldig is, en een nieuwe vragen mag alleen tijdens een klik (pop-upregels).
 // Daarom: bij je eerstvolgende klik of toets, als een Google-koppeling (bijna) verlopen is, ongemerkt een nieuwe sleutel vragen.

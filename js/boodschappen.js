@@ -368,7 +368,8 @@ const ketenNaam = (k) => esc(idx?.ketens[k]?.c || "");
 const ketenNaamN = (n) => esc(idx?.ketens.find(k => k.n === n)?.c || n);
 const DAG = ["zo", "ma", "di", "wo", "do", "vr", "za"];
 const sindsTekst = (v) => { if (!v) return ""; const x = new Date(v + "T12:00"), dgn = Math.round((Date.now() - x) / 864e5); return dgn <= 0 ? "sinds vandaag" : dgn === 1 ? "sinds gisteren" : dgn < 7 ? "sinds " + DAG[x.getDay()] : "sinds " + x.getDate() + "/" + (x.getMonth() + 1); };
-const voorkeur = { lees(k, s) { try { const v = localStorage.getItem("tk_bs_" + k); return v == null ? s : JSON.parse(v); } catch { return s; } }, zet(k, v) { try { localStorage.setItem("tk_bs_" + k, JSON.stringify(v)); } catch {} } };
+const bsGeheugen = new Map();   // v182: staan voorkeuren uit (cookies en opslag), dan alleen in het geheugen van dit tabblad
+const voorkeur = { lees(k, s) { if (bsGeheugen.has(k)) return bsGeheugen.get(k) ?? s; try { const v = localStorage.getItem("tk_bs_" + k); return v == null ? s : JSON.parse(v); } catch { return s; } }, zet(k, v) { bsGeheugen.set(k, v); try { localStorage.setItem("tk_bs_" + k, JSON.stringify(v)); } catch {} } };
 
 /** Beste keuze voor een item: vastgezette supermarkt, anders de goedkoopste (op prijs per liter/kilo) */
 function besteVoor(it) {

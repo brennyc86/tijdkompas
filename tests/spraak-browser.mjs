@@ -2,6 +2,7 @@
 // Serveert de repo zelf via page.route (geen webserver nodig). Web Speech wordt nagebootst (headless heeft geen microfoon/stem).
 // Draai met:  cd tests && node spraak-browser.mjs   (schermafdrukken in TK_SHOTS, standaard /tmp)
 import { createRequire } from "module";
+import { alsIngelogdeBrowser } from "./browser-start.mjs";
 import fs from "fs";
 import path from "path";
 const require = createRequire(import.meta.url);
@@ -16,6 +17,7 @@ const TYPE = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css
 const browser = await pw.chromium.launch({ executablePath: chrome });
 async function context(breed, nep = true) {
   const ctx = await browser.newContext({ serviceWorkers: "block", viewport: { width: breed, height: breed < 500 ? 800 : 900 }, ...(breed < 500 ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
+  await alsIngelogdeBrowser(ctx);   // v182: geen welkomstpagina, alles toegestaan
   await ctx.route("**/*", (r) => {
     const u = new URL(r.request().url());
     if (u.host !== "tk.test") return r.abort();

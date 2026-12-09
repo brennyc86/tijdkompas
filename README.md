@@ -98,7 +98,8 @@ Planner voor werk, privé en hobby's: projecten en taken, de Eisenhower-matrix (
 - **Zakelijk + privé**: log in met het ene account en koppel het andere erbij; daarna kom je met beide in hetzelfde Tijdkompas.
 - **Lijsten delen**: nodig iemand uit op e-mailadres; die ziet de uitnodiging zodra hij inlogt. Alle leden zien en bewerken de taken en projecten van die lijst live.
 - In een gedeelde lijst kies je per taak **wie het doet**; de planner plant alleen jouw eigen taken in. Je werktijden en locaties blijven persoonlijk.
-- Zonder inloggen werkt alles ook, dan alleen in deze browser.
+- Niet ingelogd? Dan opent Tijdkompas met een welkomstpagina: **Inloggen met Google**, of klein daaronder **Lokaal** (begint leeg, alles alleen in deze browser, nooit naar de cloud) en **Demo** (voorbeelddata; wat je verandert, wordt niet onthouden). Bij Lokaal en Demo staat bovenin een balk die dat zegt.
+- **Cookies en opslag**: alles wat Tijdkompas in je browser bewaart (en wat Google of Microsoft zetten bij inloggen of koppelen) staat per groep met uitleg; per groep of onderdeel aan of uit, onderdelen die elkaar nodig hebben gaan mee aan of uit. Te wijzigen via Instellingen → Overig of de link op de welkomstpagina.
 - **Opslag per lijst in je eigen Google Drive of OneDrive** (verborgen app-map): bijvoorbeeld je werklijst in je zakelijke OneDrive. Zo'n lijst is persoonlijk; de cloud kent dan alleen naam, icoon en kleur. Wijzigingen van meerdere apparaten worden per taak samengevoegd.
 - Titels en plaatsen van agenda-afspraken gaan nooit naar de cloud, alleen tijden.
 
@@ -178,4 +179,4 @@ Een Content-Security-Policy in `index.html` laat alleen scripts van de app zelf 
 `.github/CODEOWNERS` vraagt bij elke wijziging (en in het bijzonder `firestore.rules`, `worker/` en `.github/`) om de goedkeuring van de eigenaar.
 De afspraken voor wie aan de code werkt staan in [`AGENTS.md`](AGENTS.md).
 
-Statische site zonder build-stap: `js/data.js` (model + opslag), `js/plan.js` (dagindeling, inroosteren, .ics), `js/cloud.js` (Firebase: inloggen, Firestore-opslag als verschil-synchronisatie, delen), `js/koppeling.js` + `js/sync.js` (Google Agenda / Outlook), `js/schijf.js` (lijsten in eigen Drive/OneDrive, 3-wegs samenvoegen), `js/app.js` (UI), `js/boodschappen.js` + `js/prijzen.js` (boodschappenlijst en prijsvergelijking). Beveiligingsregels: `firestore.rules`.
+Statische site zonder build-stap: `js/data.js` (model + opslag), `js/plan.js` (dagindeling, inroosteren, .ics), `js/cloud.js` (Firebase: inloggen, Firestore-opslag als verschil-synchronisatie, delen), `js/koppeling.js` + `js/sync.js` (Google Agenda / Outlook), `js/schijf.js` (lijsten in eigen Drive/OneDrive, 3-wegs samenvoegen), `js/app.js` (UI), `js/toestemming.js` + `js/welkom.js` (Lokaal/Demo/inloggen, welkomstpagina, cookies en opslag), `js/boodschappen.js` + `js/prijzen.js` (boodschappenlijst en prijsvergelijking). Beveiligingsregels: `firestore.rules`.

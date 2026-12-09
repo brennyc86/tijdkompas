@@ -249,6 +249,7 @@ const schoon = (x) => JSON.parse(JSON.stringify(x));
 const ikInfo = () => ({ naam: cloud.gebruiker.naam, email: cloud.gebruiker.email, foto: cloud.gebruiker.foto || "" });
 
 async function aangemeld(u) {
+  cloud.authBekend = true;   // v182: Firebase weet nu of je bent ingelogd (de welkomstpagina wacht daarop)
   cloud.melding = "";
   cloud.gebruiker = {
     uid: u.uid, naam: u.displayName || u.email || "Gebruiker", email: (u.email || u.providerData.find(p => p.email)?.email || "").toLowerCase(),
@@ -282,6 +283,7 @@ async function aangemeld(u) {
   abonneer();
 }
 function afgemeld() {
+  cloud.authBekend = true;
   const wasIn = !!cloud.gebruiker;
   stop(); cloud.gebruiker = null; cloud.uitnodigingen = []; sessie.ik = null; sessie.email = ""; cloud.melding = ""; sessie.familie = []; cloud.familie = []; cloud.aliasInfo = {}; cloud.hoofdInfo = null; cloud.hoofdUid = null;
   if (wasIn) { vergeet(); try { localStorage.removeItem(TITELS); } catch {} opslag.demo(); }   // gegevens van het account niet op dit apparaat laten staan

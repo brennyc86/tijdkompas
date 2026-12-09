@@ -1,4 +1,5 @@
 // Tijdkompas — afstemming met externe agenda's (ophalen + ingeplande blokken wegschrijven)
+import { sfx } from "./toestemming.js";
 import { opslag, bewaar, overzicht, locatie, sessie } from "./data.js";
 import { verbindingen as alleVerbindingen, heeft, VerlopenFout, NetwerkFout, isNetwerkFout, agendaLijst, haalAfspraken, zetAfspraak, verwijderAfspraak, verplaatsAfspraak, wijzigAfspraak } from "./koppeling.js";
 import { omschrijving, leesIcs, familieHaak, dagIndeling } from "./plan.js";
@@ -274,7 +275,7 @@ function reisTitelAgenda(r) {
 }
 let reisBezig = false;
 /** Uitkomst van de laatste keer wegschrijven (om te laten zien wat er gebeurde) */
-export const reisStand = (() => { try { return JSON.parse(localStorage.getItem("tk_reisStand") || "null") || {}; } catch { return {}; } })();
+export const reisStand = (() => { try { return JSON.parse(localStorage.getItem("tk_reisStand" + sfx) || "null") || {}; } catch { return {}; } })();
 export async function zetReisNaarAgendas({ dagen = 14, poging = 0 } = {}) {
   if (reisBezig) return { nieuw: 0, weg: 0, fouten: [], bezig: true };
   if (!reisNaarAgendaAan()) return { nieuw: 0, weg: 0, fouten: [], reden: "uit" };
@@ -330,7 +331,7 @@ export async function zetReisNaarAgendas({ dagen = 14, poging = 0 } = {}) {
     d().bezet.forEach(e => { if (eigen.has(e.extId)) e.eigen = true; });
     if (verlopen.size) fouten.push("Je agenda-koppeling is verlopen: log opnieuw in (Instellingen → Agenda's & accounts)");
     Object.assign(reisStand, { t: new Date().toISOString(), totaal, staat, nieuw, weg, wacht, zonderDoel, fout: [...new Set(fouten)][0] || "" });
-    try { localStorage.setItem("tk_reisStand", JSON.stringify(reisStand)); } catch {}
+    try { localStorage.setItem("tk_reisStand" + sfx, JSON.stringify(reisStand)); } catch {}
     bewaar();
   } finally { reisBezig = false; }
   return { nieuw, weg, fouten: [...new Set(fouten)], totaal, staat, wacht, zonderDoel, netwerk: netwerk.size };

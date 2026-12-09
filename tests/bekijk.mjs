@@ -6,6 +6,7 @@
 // Nodig: lokale webserver in de repo (python3 -m http.server 18732) en Chromium via playwright-core.
 // Draai met:  cd tests && node bekijk.mjs   (schermafdrukken in TK_SHOTS, standaard /tmp)
 import { createRequire } from "module";
+import { alsIngelogdeBrowser } from "./browser-start.mjs";
 import fs from "fs";
 import path from "path";
 const require = createRequire(import.meta.url);
@@ -21,6 +22,7 @@ const fouten = [], fout = (x) => { fouten.push(x); console.log("  ✗ " + x); };
 const browser = await pw.chromium.launch({ executablePath: chrome });
 async function context(breed) {
   const ctx = await browser.newContext({ serviceWorkers: "block", viewport: { width: breed, height: breed < 500 ? 800 : 900 }, ...(breed < 500 ? { isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
+  await alsIngelogdeBrowser(ctx);   // v182: geen welkomstpagina, alles toegestaan
   if (!process.env.TK_URL) await ctx.route("**/*", (r) => {   // eerst registreren: de testomgeving-route hieronder gaat voor
     const u = new URL(r.request().url());
     if (u.host !== "tk.test") return r.abort();

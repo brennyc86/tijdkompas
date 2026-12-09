@@ -10,6 +10,7 @@
 import fs from "fs";
 import path from "path";
 import { createRequire } from "module";
+import { alsIngelogdeBrowser } from "./browser-start.mjs";
 
 const require = createRequire(import.meta.url);
 // Zonder TK_URL serveert de test de repo zelf via page.route (geen webserver nodig), zoals spraak-browser.mjs
@@ -88,6 +89,7 @@ try {
     const ctx = await browser.newContext({ serviceWorkers: "block", viewport: { width: mt.width, height: mt.height }, isMobile: mt.width < 700, hasTouch: true, deviceScaleFactor: 2,
       userAgent: mt.safe ? "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1" : undefined });
     await serveer(ctx);
+    await alsIngelogdeBrowser(ctx);   // v182: geen welkomstpagina, alles toegestaan
     const page = await ctx.newPage();
     const paginaFouten = [];
     page.on("pageerror", e => paginaFouten.push(String(e.message || e)));

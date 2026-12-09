@@ -3,15 +3,19 @@
 // Google Drive (verborgen app-map) bewaard, zodat al je apparaten dezelfde planning zien.
 
 import { ontsmet } from "./veilig.js";
+import { modus, DATASLEUTEL } from "./toestemming.js";
 
-const SLEUTEL = "tijdkompas_v1";
+// v182: per modus een eigen plek (toestemming.js): tijdkompas_v1 = kopie van je account (en, zonder inlog, de oude lokale
+// planning van vóór v182), tijdkompas_lokaal = Lokaal (nooit naar de cloud), Demo alleen in dit tabblad (sessionStorage).
+const SLEUTEL = DATASLEUTEL;
+const OPSLAG = () => modus === "demo" ? sessionStorage : localStorage;
 
 // Wie is er ingelogd (Firebase-uid), of null in lokale modus.
 // ik = het Tijdkompas (hoofdaccount) waarvan je de gegevens ziet; familie = alle inlogs die daarbij horen
 // (bijv. je privé-, werk- en hobby-account), zodat taken van elk van die inlogs als "van mij" tellen.
 export const sessie = { ik: null, familie: [], email: "" };   // email: waarmee je nu bent ingelogd
 /** Herstelpunten (kopieën van al je gegevens) op dit apparaat: IndexedDB-database. Eén naam voor app.js en cloud.js. */
-export const HP_DB = "tijdkompas_herstel";
+export const HP_DB = modus === "lokaal" ? "tijdkompas_herstel_lokaal" : "tijdkompas_herstel";   // Demo maakt er geen (app.js)
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
@@ -143,14 +147,31 @@ const luisteraars = new Set();
 
 function laad() {
   try {
-    const ruw = localStorage.getItem(SLEUTEL);
+    const ruw = OPSLAG().getItem(SLEUTEL);
     if (ruw) {
       const d = JSON.parse(ruw);
       if (d.demo && (d.versie || 1) < 2) return demoData();   // oude voorbeelddata: vervangen door nieuwe
       return normaliseer(d);
     }
   } catch (e) { /* privévenster of beschadigd: begin met demo */ }
+  if (modus === "lokaal") {
+    // Lokaal begint leeg. Stond er van vóór v182 een planning in deze browser zonder inlog (tijdkompas_v1, geen voorbeelddata
+    // en geen lijsten van een account), dan begint Lokaal met een kopie daarvan; tijdkompas_v1 zelf blijft ongemoeid.
+    const oud = oudeLokalePlanning();
+    if (oud) { const d = normaliseer(oud); try { localStorage.setItem(SLEUTEL, JSON.stringify(d)); } catch {} return d; }
+    return leeg();
+  }
   return demoData();
+}
+/** De planning van vóór v182 die zonder inlog in deze browser stond (tijdkompas_v1): geen voorbeelddata, met inhoud, en
+ *  geen lijst met een eigenaar (dan is het een kopie van een account). Anders null. */
+export function oudeLokalePlanning() {
+  try {
+    const d = JSON.parse(localStorage.getItem("tijdkompas_v1") || "null");
+    if (!d || d.demo || !Array.isArray(d.overzichten)) return null;
+    if (d.overzichten.some(o => o?.eigenaar) || (d.mappen || []).some(m => m?.eigenaar)) return null;
+    return (d.taken?.length || d.projecten?.length || d.overzichten.length) ? d : null;
+  } catch { return null; }
 }
 
 /** Titel van een ingepland blok: bij een taak in een project "Project: taak" (zo staat het ook in je agenda) */
@@ -172,7 +193,7 @@ function blokTitelsBij() {
 export function bewaar({ stil = false } = {}) {
   blokTitelsBij();
   if (!stil) data.gewijzigd = new Date().toISOString();
-  try { localStorage.setItem(SLEUTEL, JSON.stringify(data)); } catch (e) {}
+  try { OPSLAG().setItem(SLEUTEL, JSON.stringify(data)); } catch (e) {}
   luisteraars.forEach(f => f({ stil }));
 }
 
