@@ -3,58 +3,241 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Tijdkompas op twee plekken — werk en privé</title>
+<title>Tijdkompas op kantoor — eerlijk in kaart</title>
 <style>
-  :root { --bg:#ffffff; --tekst:#111; --zacht:#3d4650; --accent:#0b4f8a; --kaart:#eef3f8; --lijn:#c9d4df; --ja:#146c2e; --nee:#a4161a; --deels:#8a5a00; --nav:56px; }
+  :root { --bg:#fff; --tekst:#121417; --zacht:#454d57; --accent:#0b4f8a; --accent2:#e8f0f8; --lijn:#c9d4df; --ja:#146c2e; --nee:#a4161a; --deels:#8a5a00; --keuze:#b4540a; --keuzebg:#fff4e8; --nav:56px; }
   * { box-sizing:border-box; }
-  html, body { margin:0; height:100%; background:var(--bg); color:var(--tekst); font:18px/1.42 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--tekst); font:18px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   #dias { display:flex; height:calc(100% - var(--nav)); overflow-x:auto; overflow-y:hidden; scroll-snap-type:x mandatory; -webkit-overflow-scrolling:touch; scrollbar-width:none; overscroll-behavior-x:contain; }
   #dias::-webkit-scrollbar { display:none; }
-  section { flex:0 0 100%; height:100%; overflow-y:auto; scroll-snap-align:start; scroll-snap-stop:always; padding:14px 16px 10px; }
+  section { flex:0 0 100%; height:100%; overflow-y:auto; scroll-snap-align:start; scroll-snap-stop:always; padding:14px 16px 8px; position:relative; }
   .binnen { max-width:680px; margin:0 auto; }
-  .nr { color:var(--zacht); font-size:15px; font-weight:600; margin:0 0 4px; }
-  h1 { font-size:30px; line-height:1.15; margin:14px 0 10px; color:var(--accent); }
-  h2 { font-size:23px; line-height:1.2; margin:0 0 10px; color:var(--accent); }
+  .nr { color:var(--zacht); font-size:14px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; margin:0 0 4px; }
+  h1 { font-size:32px; line-height:1.12; margin:10px 0; }
+  h2 { font-size:23px; line-height:1.2; margin:0 0 8px; color:var(--accent); }
   p { margin:6px 0; }
   ul, ol { margin:6px 0; padding-left:22px; }
-  li { margin:5px 0; }
-  .kaart { background:var(--kaart); border:1px solid var(--lijn); border-radius:10px; padding:8px 12px; margin:8px 0; }
+  li { margin:4px 0; }
+  .kaart { background:var(--accent2); border-radius:10px; padding:8px 12px; margin:8px 0; }
   .kern { border-left:5px solid var(--accent); }
   .zacht { color:var(--zacht); }
+  .klein { font-size:16px; }
   .ja { color:var(--ja); font-weight:700; } .nee { color:var(--nee); font-weight:700; } .deels { color:var(--deels); font-weight:700; }
+  /* titeldia en hoofdstukken */
+  section.omslag, section.hoofdstuk { background:linear-gradient(160deg, #0b4f8a, #062a4a); color:#fff; }
+  section.omslag .nr, section.hoofdstuk .nr { color:#bcd3ea; }
+  section.omslag h1, section.hoofdstuk h1 { color:#fff; }
+  section.hoofdstuk .binnen { padding-top:18vh; }
+  section.hoofdstuk .groot { font-size:64px; font-weight:800; color:#7fb2e5; line-height:1; }
+  .omslag .kaart { background:rgba(255,255,255,.12); color:#fff; }
+  /* keuze */
+  .keuze { border:2px dashed var(--keuze); background:var(--keuzebg); border-radius:10px; padding:6px 12px; margin:8px 0; }
+  .keuze .kop { display:inline-block; background:var(--keuze); color:#fff; font-size:14px; font-weight:800; letter-spacing:.06em; padding:1px 8px; border-radius:6px; }
+  .tag { display:inline-block; background:var(--keuze); color:#fff; font-size:13px; font-weight:800; padding:0 6px; border-radius:5px; vertical-align:2px; }
+  .advies { margin:4px 0; }
+  .advies b { color:var(--keuze); }
+  /* gegevenskaart */
+  dl.gk { margin:4px 0; display:grid; grid-template-columns:1fr; gap:0; }
+  dl.gk dt { font-weight:800; font-size:14px; text-transform:uppercase; letter-spacing:.04em; color:var(--accent); margin-top:6px; }
+  dl.gk dd { margin:0; }
   .eis { list-style:none; padding:0; }
   .eis li { display:flex; gap:10px; align-items:flex-start; }
-  .eis li > b:first-child { flex:0 0 26px; text-align:center; font-size:20px; }
-  .brug { display:flex; flex-direction:column; align-items:stretch; gap:6px; margin:8px 0; }
+  .eis li > b:first-child { flex:0 0 24px; text-align:center; font-size:20px; }
+  .brug { display:flex; flex-direction:column; gap:6px; margin:8px 0; }
   .blok { border:2px solid var(--accent); border-radius:10px; padding:6px 10px; text-align:center; }
   .blok b { display:block; }
   .pijl { text-align:center; font-weight:700; color:var(--accent); }
-  .raster { display:grid; grid-template-columns:auto repeat(4, 34px); gap:4px 6px; align-items:center; font-size:17px; }
+  .raster { display:grid; grid-template-columns:auto repeat(4, 32px); gap:4px 6px; align-items:center; font-size:17px; }
   .raster .k { font-weight:700; text-align:center; }
   .raster .s { text-align:center; font-size:20px; }
-  code { font-size:16px; background:var(--kaart); padding:0 3px; border-radius:3px; }
+  code { font-size:15px; background:var(--accent2); padding:0 3px; border-radius:3px; word-break:break-word; }
+  #balk { position:fixed; top:0; left:0; height:4px; background:#f2b84b; width:0; z-index:2; transition:width .2s; }
   nav { position:fixed; left:0; right:0; bottom:0; height:var(--nav); display:flex; align-items:center; justify-content:center; gap:16px; background:#f4f6f8; border-top:1px solid var(--lijn); padding-bottom:env(safe-area-inset-bottom); }
   nav a { width:64px; height:46px; display:inline-flex; align-items:center; justify-content:center; border-radius:10px; background:var(--accent); color:#fff; font-size:24px; text-decoration:none; }
-  #teller { min-width:70px; text-align:center; font-weight:600; }
+  #teller { min-width:76px; text-align:center; font-weight:700; }
   @media (min-width:700px) { html, body { font-size:20px; } h2 { font-size:28px; } }
   @media print {
     @page { size:390px 760px; margin:0; }
-    html, body { height:auto; font-size:18px; }
+    html, body { height:auto; font-size:18px; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
     #dias { display:block; height:auto; overflow:visible; }
     section { height:760px; overflow:hidden; break-after:page; page-break-after:always; padding:22px 18px; }
-    nav { display:none; }
+    nav, #balk { display:none; }
   }
 </style>
 </head>
 <body>
+<div id="balk"></div>
 <main id="dias">
 
+<!-- ================= OMSLAG ================= -->
+<section class="omslag"><div class="binnen">
+  <p class="nr">Tijdkompas · versie 3 · 9 dec 2026 · app v181</p>
+  <h1>Tijdkompas op kantoor</h1>
+  <p>Hoe het nu werkt, waar je gegevens staan, en hoe het past bij wat kantoor wil.</p>
+  <div class="kaart"><p><b>Advies:</b> één app op twee plekken (optie B), met een <b>brug</b> tussen werk en privé. Begin nu met werkregels in de huidige app (optie C).</p></div>
+  <p style="color:#bcd3ea">Veeg naar links of tik op de pijlen. Alles is nagelopen in de code van v181.</p>
+</div></section>
+
 <section><div class="binnen">
-  <p class="nr">Tijdkompas · analyse · versie 2 · 8 dec 2026</p>
-  <h1>Tijdkompas op twee plekken</h1>
-  <p>Werk en privé gescheiden, en toch één planner.</p>
-  <div class="kaart kern"><p>Advies: <b>optie B</b>. Dezelfde app, één keer bij jou en één keer bij kantoor, met een <b>brug</b> ertussen.</p></div>
-  <p class="zacht">Veeg naar links of tik op de pijlen.</p>
+  <p class="nr">Inhoud</p>
+  <h2>Wat je in deze dia's vindt</h2>
+  <ol>
+    <li>Hoe Tijdkompas nu werkt</li>
+    <li>Accounts koppelen: hoe dat nu gaat</li>
+    <li>Je eisen en de drie risico's</li>
+    <li>De opties A t/m E</li>
+    <li>Optie B uitgewerkt, met de brug</li>
+    <li>AI voor werk en de Microsoft-route</li>
+    <li>Toets, advies en stappen</li>
+    <li>Alle keuzes op een rij</li>
+    <li>Bijlage: welke gegevens staan waar</li>
+  </ol>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Leeswijzer</p>
+  <h2>Keuzes herken je hieraan</h2>
+  <div class="keuze"><span class="kop">KEUZE</span>
+    <p>Hier kunnen we zelf kiezen. Je ziet de mogelijkheden en mijn advies, apart voor <b>privé</b> en voor <b>kantoor</b>.</p></div>
+  <p>Voor privé mag het gemak zwaarder wegen. Op kantoor gaan regels en controle voor.</p>
+  <p class="zacht">"In aanbouw" betekent: gebouwd, maar nog niet live (v182).</p>
+</div></section>
+
+<!-- ================= 1. NU ================= -->
+<section class="hoofdstuk"><div class="binnen">
+  <div class="groot">1</div>
+  <h1>Hoe Tijdkompas nu werkt</h1>
+  <p>De onderdelen en wie wat doet.</p>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Nu · onderdelen</p>
+  <h2>Vijf bouwstenen</h2>
+  <ol>
+    <li><b>De app</b>: GitHub Pages, op tijdkompas.nl. Alleen code.</li>
+    <li><b>Inloggen en opslag</b>: Firebase, in jouw Google Cloud-project.</li>
+    <li><b>Worker tijdkompas-agenda</b>: jouw Cloudflare.</li>
+    <li><b>Koppelingen</b>: Google en Microsoft, rechtstreeks vanuit de browser.</li>
+    <li><b>AI-links</b>: per agent een geheime link.</li>
+  </ol>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Nu · opslag</p>
+  <h2>Waar staan je gegevens?</h2>
+  <ul>
+    <li>In <b>Firestore</b> van jouw Firebase-project. Volgens de handleiding staat dat in Nederland (europe-west4); dat heb ik niet in de console nagekeken.</li>
+    <li>Elk apparaat heeft een <b>kopie</b> in de browser.</li>
+    <li>Versleuteld door Google, maar niet met een eigen sleutel. Jij als eigenaar van het project en Google kunnen er technisch bij.</li>
+  </ul>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Nu · agenda</p>
+  <h2>Je agenda</h2>
+  <ul>
+    <li>De app haalt afspraken <b>rechtstreeks</b> bij Google of Outlook op.</li>
+    <li>Daarna staan ze <b>met titel en plaats</b> in je gebruikersdocument in Firestore, zodat elk apparaat dezelfde agenda ziet.</li>
+    <li>Ook je <b>werkafspraken</b>.</li>
+  </ul>
+  <p class="zacht">Uitzondering: lijsten in je eigen Drive/OneDrive. Daarvan gaan alleen de tijden naar de cloud.</p>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Nu · Worker</p>
+  <h2>Wat de Worker doet</h2>
+  <ul>
+    <li>Haalt <b>gepubliceerde agenda's</b> (.ics) op, omdat de browser dat niet zelf mag.</li>
+    <li>Geeft je <b>abonneer-link</b> door: je ingeplande blokken als agenda.</li>
+    <li>Bedient de <b>AI-links</b> en verstuurt <b>seintjes</b>.</li>
+    <li>Bewaart <b>bestanden</b> in de KV-opslag tijdkompas-bestanden.</li>
+  </ul>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Nu · Worker</p>
+  <h2>Wat de Worker níet kan</h2>
+  <ul>
+    <li>Hij heeft <b>geen eigen toegang</b> tot je lijsten en agenda.</li>
+    <li>Hij leest alleen met een sleutel (AI-link, abonneer-link), of met jouw inlog bij bestanden.</li>
+  </ul>
+  <p>Wel bewaart hij in Cloudflare een paar geheimen: de Google-clientsleutel, een eigen versleutelsleutel en een OpenAI-sleutel.</p>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Nu · AI</p>
+  <h2>Hoe een AI meedoet</h2>
+  <ul>
+    <li>Elke agent heeft een <b>geheime link</b>. Daarop staan alleen de taken die je aan die agent gaf, met het gesprek.</li>
+    <li>Wie de link heeft, kan lezen en melden. <b>Welke</b> AI dat is, kan Tijdkompas niet zien.</li>
+    <li>Ook mogelijk: de Worker roept zelf <b>Gemini, OpenAI, Grok of OpenRouter</b> aan.</li>
+  </ul>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Nu · seintje</p>
+  <h2>Het seintje</h2>
+  <ul>
+    <li>Een agent krijgt een seintje via een webhook naar keuze, bijv. ntfy.sh.</li>
+    <li>Het adres staat <b>versleuteld</b> bij de AI-link.</li>
+    <li>Het bericht zelf bevat de naam van de agent en de <b>titels</b> van de taken.</li>
+    <li>Bij ntfy.sh kan iedereen die de naam van het onderwerp kent, meelezen. ntfy bewaart berichten enkele uren.</li>
+  </ul>
+</div></section>
+
+<!-- ================= 2. KOPPELEN ================= -->
+<section class="hoofdstuk"><div class="binnen">
+  <div class="groot">2</div>
+  <h1>Accounts koppelen</h1>
+  <p>Hoe werk en privé nu aan elkaar hangen.</p>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Koppelen · hoe</p>
+  <h2>Zo link je twee accounts</h2>
+  <ol>
+    <li>Het ene account maakt een <b>koppelcode</b>, die 15 minuten geldig is.</li>
+    <li>Het andere account vult hem in.</li>
+    <li>Het eerste account <b>bevestigt</b>.</li>
+  </ol>
+  <p>Daarna is het <b>wederzijds</b>: het hoofdaccount noemt het andere als alias, en het andere wijst terug naar het hoofd.</p>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Koppelen · wat gedeeld wordt</p>
+  <h2>Wat gelinkte accounts delen</h2>
+  <ul>
+    <li><b>Alle lijsten en mappen</b>: elk account wordt lid en kan lezen en bewerken.</li>
+    <li><b>Het gebruikersdocument</b>: agenda met titels, planning en instellingen.</li>
+    <li><b>AI-agenten</b>: je kunt ook de agenten van het andere account een taak geven.</li>
+  </ul>
+  <p class="zacht">Op het scherm is het andere account sinds v168/v175 licht of neutraal. De gegevens zijn wel volledig leesbaar.</p>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Koppelen · plannen</p>
+  <h2>Plannen in de andere agenda</h2>
+  <ul>
+    <li>Plan je een afspraak in de agenda van je andere inlog? Dan zet dit account een <b>verzoek</b> in zijn eigen document.</li>
+    <li>Het andere account maakt de afspraak in zijn agenda en meldt dat het klaar is.</li>
+  </ul>
+  <p>Dit verzoek-mechanisme bestaat dus al. Het is de basis voor de brug in optie B.</p>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Koppelen · loskoppelen</p>
+  <h2>Loskoppelen</h2>
+  <ul>
+    <li>Elke kant kan loskoppelen. Daarna kan geen van beide nog bij de ander.</li>
+    <li>Er wordt <b>niets automatisch weggegooid</b>.</li>
+  </ul>
+  <div class="kaart"><p><b>Delen met andere mensen</b> gaat per lijst of map, alleen als de ander de uitnodiging accepteert. Hun taken gaan alleen naar een AI als jij dat voor die lijst aanzet.</p></div>
+</div></section>
+
+<!-- ================= 3. EISEN EN RISICO'S ================= -->
+<section class="hoofdstuk"><div class="binnen">
+  <div class="groot">3</div>
+  <h1>Je eisen en de risico's</h1>
 </div></section>
 
 <section><div class="binnen">
@@ -65,46 +248,135 @@
     <li>Vanuit beide kanten de <b>agenda en taken</b> van de andere kant zien.</li>
     <li>Taken <b>inplannen voor de andere kant</b>.</li>
   </ol>
-  <div class="kaart"><p>Plus de wens van kantoor: <b>regie</b> over werkagenda, werktaken en welke AI erbij mag.</p></div>
+  <div class="kaart"><p>En van kantoor: <b>regie</b> over werkagenda, werktaken en welke AI erbij mag.</p></div>
 </div></section>
 
 <section><div class="binnen">
-  <p class="nr">Nu · 1/2</p>
-  <h2>Waar staat je werk nu?</h2>
+  <p class="nr">Risico 1</p>
+  <h2>Je werkagenda</h2>
   <ul>
-    <li>Alles staat in <b>jouw privé-Firebase</b> (Google Cloud).</li>
-    <li>Werkafspraken staan daar <b>met titel en plaats</b>.</li>
-    <li>Werk- en privé-inlog zijn gelinkt: je privé-inlog kan werklijsten lezen en bewerken.</li>
+    <li>Werkafspraken staan met titel en plaats in <b>jouw privé-cloud</b>.</li>
+    <li>Je privé-account kan ze lezen.</li>
+    <li>Plaatsen gaan naar een kaartdienst om reistijden uit te rekenen.</li>
+    <li>Kantoor ziet dit niet en kan het niet terughalen.</li>
   </ul>
-  <div class="kaart kern"><p>Kantoor heeft hier <b>geen regie</b> over.</p></div>
 </div></section>
 
 <section><div class="binnen">
-  <p class="nr">Nu · 2/2</p>
-  <h2>AI nu</h2>
+  <p class="nr">Risico 2</p>
+  <h2>Je werktaken</h2>
   <ul>
-    <li>Een AI-link is een geheime link. <b>Welke</b> AI erachter zit, ziet Tijdkompas niet.</li>
-    <li>Een werktaak kan nu gewoon naar Grok.</li>
-    <li>De Worker kan zelf Gemini, OpenAI of Grok aanroepen, met de taakinhoud.</li>
+    <li>Werktaken staan in <b>jouw privé-cloud</b>.</li>
+    <li>Ze zijn gedeeld met je privé-inlog.</li>
+    <li>Via een AI-link of seintje kunnen ze naar buiten.</li>
+    <li>Bestanden bij werktaken staan bij Cloudflare.</li>
   </ul>
-  <div class="kaart"><p>Kopiëren en plakken naar een andere AI houdt <b>geen</b> oplossing helemaal tegen.</p></div>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Risico 3</p>
+  <h2>Een AI die werk niet goedkeurde</h2>
+  <ul>
+    <li>Niets houdt een werktaak voor Grok tegen, behalve jijzelf.</li>
+    <li>Een geheime link kan iedereen doorgeven aan elke AI.</li>
+  </ul>
+  <div class="kaart"><p><b>Eerlijk:</b> kopiëren en plakken houdt geen enkele techniek tegen. Wel haalbaar: geen <i>makkelijke</i> weg, en afspraken die je kunt aantonen.</p></div>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">De kern</p>
+  <h2>Waar het om draait</h2>
+  <div class="kaart kern"><p>Alles staat nu onder <b>privébeheer</b>. Hoe netjes het ook gebouwd is, kantoor heeft er geen regie over.</p></div>
+  <p>Elke oplossing beantwoordt twee vragen:</p>
+  <ol>
+    <li>Wie beheert de plek waar werkgegevens staan?</li>
+    <li>Wie bepaalt welke AI erbij mag?</li>
+  </ol>
+</div></section>
+
+<!-- ================= 4. OPTIES ================= -->
+<section class="hoofdstuk"><div class="binnen">
+  <div class="groot">4</div>
+  <h1>De opties</h1>
+  <p>A t/m E, met voor- en nadelen.</p>
 </div></section>
 
 <section><div class="binnen">
   <p class="nr">Overzicht</p>
-  <h2>De opties</h2>
+  <h2>Vijf richtingen</h2>
   <ul>
-    <li><b>A</b> Kopie (fork) voor kantoor</li>
+    <li><b>A</b> Een losse kopie (fork) voor kantoor</li>
     <li><b>B</b> Eén app, twee installaties, met een brug</li>
     <li><b>C</b> Werkregels in de huidige app</li>
     <li><b>D</b> Werk blijft in Microsoft; Tijdkompas ziet alleen 'bezet'</li>
     <li><b>E</b> Aanvullingen: AI via werkaccount, Teams, alleen lokaal</li>
   </ul>
-  <p class="zacht">Eerst B uitgewerkt, daarna alle opties getoetst.</p>
 </div></section>
 
 <section><div class="binnen">
-  <p class="nr">Optie B · concept</p>
+  <p class="nr">Optie A</p>
+  <h2>A. Een losse kopie voor kantoor</h2>
+  <p>De Claude van kantoor bouwt een eigen versie op de infrastructuur van kantoor.</p>
+  <ul>
+    <li><span class="ja">+</span> Volledige regie bij kantoor.</li>
+    <li><span class="nee">−</span> Twee producten. Elke verbetering moet twee keer gebouwd worden.</li>
+    <li><span class="nee">−</span> Werk en privé zien elkaar alleen als er toch een brug komt.</li>
+  </ul>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Optie C</p>
+  <h2>C. Werkregels in de huidige app</h2>
+  <ul>
+    <li>Werkinlog markeren als <b>werk</b>.</li>
+    <li>Werktaken alleen naar <b>goedgekeurde AI</b>, afgedwongen in de app en in de Worker.</li>
+    <li>Werkagenda <b>zonder titels</b> in de cloud (kan).</li>
+    <li>Werklijsten in de <b>OneDrive van werk</b> (bestaat al).</li>
+  </ul>
+  <p class="zacht">Het aanknopingspunt zit er al: een filter dat bepaalt welke taken op een AI-link mogen.</p>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Optie C</p>
+  <h2>C. Voor- en nadelen</h2>
+  <ul>
+    <li><span class="ja">+</span> Binnen dagen klaar, € 0.</li>
+    <li><span class="ja">+</span> Alles blijft werken zoals nu.</li>
+    <li><span class="nee">−</span> Blijft in <b>jouw</b> cloud; kantoor heeft geen regie.</li>
+    <li><span class="nee">−</span> Het AI-verbod handhaaf je zelf; het is geen controle door kantoor.</li>
+  </ul>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Optie D</p>
+  <h2>D. Werk blijft in Microsoft</h2>
+  <ul>
+    <li>Outlook deelt alleen 'bezet' met Tijdkompas.</li>
+    <li>Werktaken blijven in To Do of Planner, met Copilot.</li>
+    <li><span class="ja">+</span> Eenvoudig, en kantoor heeft volledige regie.</li>
+    <li><span class="nee">−</span> Geen werktaken en geen werkplanning meer in Tijdkompas.</li>
+  </ul>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Optie E</p>
+  <h2>E. Aanvullingen</h2>
+  <ul>
+    <li><b>AI via werkaccount:</b> alleen AI die IT heeft geregistreerd. Dit is de enige echte technische afdwinging van punt 3.</li>
+    <li><b>Teams-tabblad:</b> de werkinstallatie in Teams.</li>
+    <li><b>Alleen lokaal</b> (in aanbouw, v182): werk alleen in de browser van de werklaptop, nooit naar de cloud. Dan ook niet op je telefoon.</li>
+  </ul>
+</div></section>
+
+<!-- ================= 5. OPTIE B ================= -->
+<section class="hoofdstuk"><div class="binnen">
+  <div class="groot">5</div>
+  <h1>Optie B uitgewerkt</h1>
+  <p>Eén app, twee plekken, en een brug ertussen.</p>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">B · beeld</p>
   <h2>Eén app, twee plekken</h2>
   <div class="brug">
     <div class="blok"><b>Privé-installatie</b>jouw cloud · zoals nu</div>
@@ -115,94 +387,91 @@
 </div></section>
 
 <section><div class="binnen">
-  <p class="nr">Optie B · privé</p>
+  <p class="nr">B · privé</p>
   <h2>De privé-installatie</h2>
-  <p>Blijft zoals nu:</p>
   <ul>
-    <li>brennyc86.github.io</li>
-    <li>jouw Firebase en Worker tijdkompas-agenda</li>
-    <li>Google- en Microsoft-koppelingen</li>
-    <li>alle AI-agenten (ook Grok)</li>
+    <li>tijdkompas.nl, jouw Firebase, Worker tijdkompas-agenda.</li>
+    <li>Google- en Microsoft-koppelingen.</li>
+    <li>Alle AI-agenten, ook Grok.</li>
+    <li>Gelinkte privé-accounts (bijv. hobby) blijven werken zoals nu.</li>
   </ul>
-  <p>Alleen je werkinlog verhuist naar de werkinstallatie.</p>
+  <p>Alleen je <b>werkinlog</b> verhuist.</p>
 </div></section>
 
 <section><div class="binnen">
-  <p class="nr">Optie B · werk</p>
-  <h2>De werkinstallatie (Microsoft)</h2>
+  <p class="nr">B · werk</p>
+  <h2>De werkinstallatie</h2>
+  <p>Dezelfde app, op infrastructuur van kantoor:</p>
   <ul>
-    <li><b>Site:</b> Azure Static Web Apps</li>
-    <li><b>Inloggen:</b> Entra ID (werkaccount)</li>
-    <li><b>Outlook, To Do, Planner:</b> Microsoft Graph</li>
-    <li><b>Server:</b> Azure Functions (in plaats van de Worker)</li>
-    <li><b>Opslag:</b> Cosmos DB of Table Storage</li>
+    <li>een eigen adres (bijv. tijdkompas.kantoor.nl);</li>
+    <li>inloggen met het werkaccount;</li>
+    <li>opslag, server en bestanden van kantoor;</li>
+    <li>AI alleen zoals kantoor dat instelt.</li>
   </ul>
 </div></section>
 
 <section><div class="binnen">
-  <p class="nr">Optie B · werk</p>
-  <h2>Of: snel starten</h2>
-  <p>Kantoor neemt een <b>eigen Firebase en Cloudflare</b>.</p>
-  <ul>
-    <li>Precies dezelfde code als nu.</li>
-    <li>Inloggen met het Microsoft-werkaccount kan daar ook.</li>
-    <li>In weken klaar in plaats van maanden.</li>
-  </ul>
-  <p>Later alsnog naar Azure, als IT dat wil.</p>
+  <p class="nr">B · werk</p>
+  <div class="keuze"><span class="kop">KEUZE</span> <b>Infrastructuur voor werk</b>
+    <ul>
+      <li><b>Firebase en Cloudflare van kantoor</b>: dezelfde code, klaar in weken.</li>
+      <li><b>Microsoft (Azure)</b>: past bij kantoor, maar de opslaglaag moet opnieuw gebouwd worden; maanden werk.</li>
+    </ul>
+    <p class="advies"><b>Advies kantoor:</b> begin met Firebase/Cloudflare als IT dat goedvindt. Wil IT Microsoft, dan Azure.</p></div>
 </div></section>
 
 <section><div class="binnen">
-  <p class="nr">Optie B · code</p>
+  <p class="nr">B · code</p>
   <h2>Eén repo, één release</h2>
   <ul>
     <li>De code staat op <b>één plek</b>.</li>
-    <li>Elke installatie kiest een vaste versie (bijv. v180).</li>
-    <li>Het enige verschil: een <b>configuratiebestand</b> per installatie.</li>
+    <li>Elke installatie kiest zelf welke versie hij draait (bijv. v190).</li>
+    <li>Het verschil zit in een <b>configuratiebestand</b> per installatie.</li>
   </ul>
-  <div class="kaart"><p>Elke verbetering komt bij <b>beide</b> kanten.</p></div>
+  <div class="kaart"><p>Elke verbetering komt bij <b>beide</b> kanten terecht.</p></div>
 </div></section>
 
 <section><div class="binnen">
-  <p class="nr">Optie B · configuratie</p>
-  <h2>Wat staat in de configuratie?</h2>
+  <p class="nr">B · configuratie</p>
+  <h2>Wat in de configuratie staat</h2>
   <ul>
     <li><b>Inloggen:</b> Google/Microsoft of Entra</li>
     <li><b>Opslag:</b> Firebase of Azure</li>
-    <li><b>Serveradres:</b> Worker of Function</li>
-    <li><b>AI:</b> privé alles wat jij kiest; werk geen, of alleen goedgekeurd</li>
-    <li><b>Brug:</b> wat er naar de andere kant mag</li>
+    <li><b>Server:</b> Worker of Azure Function</li>
+    <li><b>AI:</b> welke diensten mogen</li>
+    <li><b>Brug:</b> hoeveel er naar de andere kant mag</li>
   </ul>
-</div></section>
-
-<section><div class="binnen">
-  <p class="nr">Optie B · configuratie</p>
-  <h2>Wie beheert de werkconfiguratie?</h2>
-  <p>Die is <b>van kantoor</b>: ze staat bij de werkinstallatie en is niet in de app te wijzigen.</p>
-  <p>Zo bepaalt kantoor:</p>
-  <ul>
-    <li>welke AI mag (of geen);</li>
-    <li>hoeveel er over de brug mag.</li>
-  </ul>
+  <p>De configuratie van werk is <b>van kantoor</b> en kan niet vanuit de app gewijzigd worden.</p>
 </div></section>
 
 <section><div class="binnen">
   <p class="nr">De brug · idee</p>
   <h2>Hoe de brug werkt</h2>
   <ul>
-    <li>In de app ben je <b>op beide installaties</b> ingelogd.</li>
-    <li>De app haalt de andere kant op en toont die naast je eigen gegevens.</li>
-    <li>Werkgegevens worden <b>niet</b> in je privé-cloud bewaard.</li>
+    <li>In de app ben je <b>op beide installaties</b> ingelogd: privé met Google, werk met je werkaccount.</li>
+    <li>De app toont de andere kant naast je eigen gegevens, net als nu bij gelinkte accounts.</li>
+    <li>Werkgegevens komen <b>niet</b> in je privé-cloud.</li>
   </ul>
-  <p class="zacht">Zo lijkt het op nu (gelinkte accounts), maar elke kant houdt de eigen gegevens.</p>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">De brug · koppelen</p>
+  <h2>De brug aanzetten</h2>
+  <ol>
+    <li>In privé kies je 'Werk koppelen' en log je in met je werkaccount.</li>
+    <li>Werk vraagt om bevestiging, net als nu met de koppelcode.</li>
+    <li>Beide kanten zetten de ander op hun lijst.</li>
+  </ol>
+  <p>Werk en privé zijn dan <b>verbonden</b>, maar niet samengevoegd zoals nu.</p>
 </div></section>
 
 <section><div class="binnen">
   <p class="nr">De brug · werk → privé</p>
   <h2>Werk zien vanuit privé</h2>
   <ul>
-    <li>De privé-app logt ook in bij werk (werkaccount).</li>
-    <li>Werk geeft agenda en taken, zoveel als het werkbeleid toestaat.</li>
-    <li>Je ziet ze in je agenda en takenlijst, gemarkeerd <b>Werk</b>.</li>
+    <li>Werk maakt een <b>brug-weergave</b>: agenda en taken, gefilterd volgens de stand die kantoor toestaat.</li>
+    <li>Privé leest alleen die weergave, nooit de volledige werkgegevens.</li>
+    <li>In je agenda en lijsten staat het gemarkeerd als <b>Werk</b>.</li>
   </ul>
 </div></section>
 
@@ -210,21 +479,21 @@
   <p class="nr">De brug · privé → werk</p>
   <h2>Privé zien vanuit werk</h2>
   <ul>
-    <li>Hetzelfde, maar dan andersom: de werk-app leest je privé-agenda en -taken.</li>
+    <li>Andersom werkt het hetzelfde: privé maakt een brug-weergave voor werk.</li>
     <li><b>Jij</b> bepaalt hoeveel kantoor daarvan te zien krijgt.</li>
   </ul>
-  <div class="kaart"><p>Ook op een werklaptop zie je dus je tandarts en je boodschappen, als je dat wilt.</p></div>
+  <div class="kaart"><p>Op de werklaptop zie je dan bijvoorbeeld de tandarts als 'Privé, bezet', of met titel als je dat wilt.</p></div>
 </div></section>
 
 <section><div class="binnen">
-  <p class="nr">De brug · wat gaat erover?</p>
-  <h2>Drie standen per kant</h2>
-  <ul>
-    <li><b>Volledig:</b> titel, plaats, taken met omschrijving</li>
-    <li><b>Titel:</b> alleen titel en tijd</li>
-    <li><b>Bezet:</b> alleen de tijd</li>
-  </ul>
-  <p>Kantoor kiest het <b>maximum</b> voor werk, jij kiest daarbinnen. Voor privé kies je zelf.</p>
+  <p class="nr">De brug · hoeveel</p>
+  <div class="keuze"><span class="kop">KEUZE</span> <b>Wat gaat over de brug?</b>
+    <ul>
+      <li><b>Volledig:</b> titel, plaats, taken met omschrijving</li>
+      <li><b>Titel:</b> titel en tijd</li>
+      <li><b>Bezet:</b> alleen de tijd</li>
+    </ul>
+    <p class="advies"><b>Advies privé → werk:</b> 'Titel'.<br><b>Advies werk → privé:</b> kantoor bepaalt het maximum. Vraag om 'Titel', met 'Bezet' als ondergrens.</p></div>
 </div></section>
 
 <section><div class="binnen">
@@ -232,20 +501,21 @@
   <h2>Taken voor de andere kant</h2>
   <ul>
     <li>Plan je vanuit privé een werktaak of werkblok? Dan gaat er een <b>verzoek</b> naar de inbox van werk.</li>
-    <li>Werk zet het in de werkagenda of -lijst.</li>
+    <li>Werk zet het in de werklijst of de Outlook-agenda.</li>
     <li>Andersom werkt het hetzelfde.</li>
   </ul>
-  <p class="zacht">Zo gaan afspraken in de agenda van je andere inlog nu ook al.</p>
+  <p class="zacht">Zo werkt het verzoek in de agenda van je andere inlog nu ook al.</p>
 </div></section>
 
 <section><div class="binnen">
   <p class="nr">De brug · inbox</p>
-  <h2>Automatisch of na akkoord</h2>
-  <ul>
-    <li>Standaard <b>automatisch</b>: het voelt zoals nu.</li>
-    <li>Kantoor kan <b>'na akkoord'</b> verplichten voor werk.</li>
-    <li>Elk verzoek komt in een logboek: wie, wat en wanneer.</li>
-  </ul>
+  <div class="keuze"><span class="kop">KEUZE</span> <b>Verzoeken verwerken</b>
+    <ul>
+      <li><b>Automatisch:</b> voelt zoals nu</li>
+      <li><b>Na akkoord:</b> jij tikt het eerst aan</li>
+    </ul>
+    <p class="advies"><b>Advies privé:</b> automatisch.<br><b>Advies kantoor:</b> automatisch, tenzij IT 'na akkoord' wil.</p></div>
+  <p>Elk verzoek komt in een logboek: wie, wat en wanneer.</p>
 </div></section>
 
 <section><div class="binnen">
@@ -253,181 +523,211 @@
   <h2>Loggen en intrekken</h2>
   <ul>
     <li>Beide kanten houden een <b>brug-logboek</b> bij: wat is opgehaald en welke verzoeken er waren.</li>
-    <li>Jij kunt de brug <b>ontkoppelen</b>.</li>
-    <li>Kantoor kan de toegang <b>intrekken</b> (in Entra): de brug stopt dan meteen.</li>
-    <li>Op privé blijft niets van werk achter.</li>
+    <li>Jij kunt aan elke kant <b>ontkoppelen</b>.</li>
+    <li>Kantoor kan de toegang <b>intrekken</b> (in Entra of Firebase), en dan stopt de brug meteen.</li>
+    <li>Op privé blijft niets van werk achter, behalve wat nog in beeld staat.</li>
   </ul>
 </div></section>
 
 <section><div class="binnen">
-  <p class="nr">Optie B · AI</p>
+  <p class="nr">B · AI</p>
   <h2>AI in optie B</h2>
   <ul>
-    <li><b>Werk:</b> geen AI-link, of alleen door kantoor goedgekeurde AI.</li>
-    <li>Werktaken die je privé ziet, hebben het label <b>geen AI</b>: privé kan ze aan geen enkele agent geven.</li>
-    <li><b>Privé:</b> alles blijft, ook Grok.</li>
+    <li><b>Werk:</b> geen AI, of alleen wat kantoor heeft goedgekeurd.</li>
+    <li>Werktaken die je privé ziet, krijgen het label <b>geen AI</b>: privé kan ze aan geen enkele agent geven.</li>
+    <li><b>Privé:</b> alles blijft zoals het is, ook Grok.</li>
   </ul>
 </div></section>
 
 <section><div class="binnen">
-  <p class="nr">Optie B · wat blijft</p>
+  <p class="nr">B · wat blijft</p>
   <h2>Wat blijft werken?</h2>
   <ul class="eis">
     <li><b class="ja">✓</b><span>Vandaag, agenda, planning, taken, projecten</span></li>
     <li><b class="ja">✓</b><span>Koers, boodschappen, spraak, bestanden</span></li>
     <li><b class="ja">✓</b><span>Outlook/Google en To Do/Taken</span></li>
-    <li><b class="ja">✓</b><span>AI-agenten op privé</span></li>
+    <li><b class="ja">✓</b><span>Werk en privé zien elkaar en plannen voor elkaar</span></li>
     <li><b class="nee">✗</b><span>Alleen: werktaken aan niet-goedgekeurde AI</span></li>
   </ul>
 </div></section>
 
 <section><div class="binnen">
-  <p class="nr">Optie B · onderhoud</p>
+  <p class="nr">B · onderhoud</p>
   <h2>Updates</h2>
   <ul>
-    <li>Ik (Claude, privé) onderhoud de repo, zoals nu.</li>
-    <li>Nieuwe versie: <b>privé</b> krijgt hem meteen.</li>
-    <li><b>Werk:</b> de Claude van kantoor test en installeert hem, met een handleiding in de repo.</li>
-    <li>Wat alleen voor werk nodig is (Azure, Entra) staat ook in de repo, aan te zetten via de configuratie.</li>
+    <li>Ik onderhoud de repo, zoals nu.</li>
+    <li><b>Privé</b> krijgt een nieuwe versie meteen.</li>
+    <li><b>Werk:</b> de Claude van kantoor test hem, installeert hem en stelt hem in, met een handleiding uit de repo.</li>
+    <li>De brug heeft een versienummer, zodat een oude en een nieuwe installatie blijven samenwerken.</li>
   </ul>
 </div></section>
 
 <section><div class="binnen">
-  <p class="nr">Optie B · onderhoud</p>
+  <p class="nr">B · onderhoud</p>
   <h2>Verbeteren vanuit twee kanten</h2>
   <ul>
     <li><b>Privé:</b> zoals nu, via Tijdkompas-taken.</li>
-    <li><b>Werk:</b> verzoeken via een taak of issue. De Claude van kantoor mag code voorstellen, <b>nooit gegevens</b>.</li>
-    <li>De brug heeft een <b>versienummer</b>, zodat een oude en een nieuwe installatie blijven samenwerken.</li>
+    <li><b>Werk:</b> een verzoek via een taak of issue. De Claude van kantoor mag code voorstellen, <b>nooit gegevens</b>.</li>
+    <li>Wat alleen voor werk nodig is, staat ook in de repo. Het gaat aan via de configuratie.</li>
   </ul>
 </div></section>
 
 <section><div class="binnen">
-  <p class="nr">Optie B · IT</p>
-  <h2>Wat moet IT goedkeuren?</h2>
-  <ul>
-    <li>Hosting: Azure, of eigen Firebase/Cloudflare.</li>
-    <li>App-registratie in Entra en Graph-rechten (agenda, taken). Meestal is toestemming van een <b>beheerder</b> nodig.</li>
-    <li>De brug: werk tonen op een privé-apparaat?</li>
-    <li>AI-beleid.</li>
-    <li>Code uit jouw repo; wie is eigenaar?</li>
-  </ul>
-</div></section>
-
-<section><div class="binnen">
-  <p class="nr">Optie B · risico's</p>
-  <h2>Risico's</h2>
-  <ul>
-    <li>Werk op je privé-telefoon (in beeld). IT kan dan eisen: alleen 'titel' of 'bezet'.</li>
-    <li>Eenmalig werk: de app instelbaar maken en de brug bouwen.</li>
-    <li>Azure-opslag raakt de synchronisatie en vraagt zware tests (dataverlies).</li>
-    <li>Er draaien twee versies naast elkaar.</li>
-  </ul>
-</div></section>
-
-<section><div class="binnen">
-  <p class="nr">Optie B · kosten</p>
+  <p class="nr">B · kosten</p>
   <h2>Kosten (grof)</h2>
   <ul>
     <li><b>Privé:</b> € 0, zoals nu.</li>
-    <li><b>Werk met Firebase/Cloudflare:</b> € 0 (gratis lagen).</li>
+    <li><b>Werk met Firebase/Cloudflare:</b> € 0 in de gratis lagen.</li>
     <li><b>Werk op Azure:</b> ongeveer € 0–20 per maand.</li>
   </ul>
-  <p>Het zit vooral in de <b>tijd</b>: weken (Firebase/Cloudflare) tot maanden (Azure).</p>
+  <p>Het meeste zit in de tijd: weken (Firebase/Cloudflare) of maanden (Azure).</p>
 </div></section>
 
 <section><div class="binnen">
-  <p class="nr">Optie B · stappen 1/2</p>
-  <h2>Stappenplan</h2>
-  <ol>
-    <li><b>Nu:</b> AI uit voor werk in de huidige app (= optie C).</li>
-    <li><b>Gesprek met IT</b> aan de hand van deze dia's.</li>
-    <li><b>Configuratiebestand en brug</b> bouwen, en testen met twee eigen Firebase-projecten.</li>
-  </ol>
+  <p class="nr">B · risico's</p>
+  <h2>Risico's van B</h2>
+  <ul>
+    <li>Werk staat in beeld op je privé-telefoon. IT kan 'Bezet' eisen.</li>
+    <li>Bouwwerk vooraf: de app instelbaar maken en de brug bouwen.</li>
+    <li>Een Azure-opslaglaag raakt de synchronisatie. Dat vraagt zware tests tegen dataverlies.</li>
+    <li>Er draaien twee versies tegelijk.</li>
+  </ul>
+</div></section>
+
+<!-- ================= 6. WERK-AI EN MICROSOFT ================= -->
+<section class="hoofdstuk"><div class="binnen">
+  <div class="groot">6</div>
+  <h1>AI voor werk en Microsoft</h1>
 </div></section>
 
 <section><div class="binnen">
-  <p class="nr">Optie B · stappen 2/2</p>
-  <h2>Stappenplan (vervolg)</h2>
-  <ol start="4">
-    <li><b>Werkinstallatie</b> op Firebase/Cloudflare van kantoor.</li>
-    <li>Werkgegevens <b>verhuizen</b>; daarna de gelinkte accounts uitzetten.</li>
-    <li>Eventueel <b>naar Azure</b>, en AI via het werkaccount (E).</li>
-  </ol>
+  <p class="nr">Microsoft-route</p>
+  <h2>De werkinstallatie in Microsoft</h2>
+  <ul>
+    <li><b>Site:</b> Azure Static Web Apps</li>
+    <li><b>Inloggen:</b> Entra ID, met de regels van kantoor (bijv. alleen beheerde apparaten)</li>
+    <li><b>Server:</b> Azure Functions</li>
+    <li><b>Opslag:</b> Cosmos DB of Table Storage</li>
+    <li><b>Bestanden:</b> OneDrive/SharePoint of Azure Blob</li>
+  </ul>
 </div></section>
 
 <section><div class="binnen">
-  <p class="nr">Toets · optie A</p>
-  <h2>A. Kopie (fork) voor kantoor</h2>
+  <p class="nr">Microsoft-route</p>
+  <h2>Graph: Outlook, To Do, Planner</h2>
+  <ul>
+    <li>Tijdkompas gebruikt nu al Graph met: <code>Calendars.ReadWrite</code>, <code>Tasks.ReadWrite</code>, <code>MailboxSettings.Read</code>, <code>Files.ReadWrite.AppFolder</code>, <code>User.Read</code>.</li>
+    <li>Voor Planner komen er groepsrechten bij.</li>
+    <li>Veel organisaties vragen hiervoor <b>toestemming van een beheerder</b>.</li>
+  </ul>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">AI voor werk</p>
+  <div class="keuze"><span class="kop">KEUZE</span> <b>Welke werk-AI?</b>
+    <ul>
+      <li><b>Geen</b></li>
+      <li><b>Microsoft 365 Copilot</b>, met de licentie van kantoor</li>
+      <li><b>Claude via het werkaccount</b>, als kantoor Claude Team of Enterprise heeft</li>
+      <li><b>Azure OpenAI</b>, aangeroepen door de werkserver</li>
+    </ul>
+    <p class="advies"><b>Advies kantoor:</b> begin met 'geen'. Voeg daarna toe wat IT goedkeurt.</p></div>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">AI voor werk · hoe</p>
+  <h2>AI koppelen met een werkidentiteit</h2>
+  <ul>
+    <li>Geen geheime link meer, maar <b>inloggen</b> via Entra. Alleen AI die IT heeft geregistreerd komt erin.</li>
+    <li>De werk-AI-link wordt een <b>MCP-koppeling</b> (al voorbereid in ai.md).</li>
+    <li>Claude en Copilot Studio kunnen MCP-koppelingen gebruiken. Of dat binnen jullie licentie kan, moet IT bevestigen.</li>
+  </ul>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">AI voor werk · Copilot</p>
+  <h2>Copilot heeft het al deels</h2>
+  <ul>
+    <li>Staan werktaken in To Do of Outlook (via de koppeling), dan ziet Microsoft 365 Copilot ze al, binnen het beleid van kantoor.</li>
+    <li>Een eigen Copilot-agent kan de werkinstallatie aanroepen via de werkserver.</li>
+  </ul>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">IT</p>
+  <h2>Wat IT moet goedkeuren</h2>
+  <ul>
+    <li>Gebruik van een eigen tool voor werkgegevens.</li>
+    <li>De infrastructuur: Azure, of eigen Firebase/Cloudflare.</li>
+    <li>Een app-registratie in Entra met Graph-rechten.</li>
+    <li>De brug: hoeveel werk zichtbaar mag zijn op een privé-apparaat.</li>
+    <li>Welke AI, en hoe die inlogt.</li>
+    <li>Wie eigenaar is van de werkinstallatie en de code.</li>
+  </ul>
+</div></section>
+
+<!-- ================= 7. TOETS, ADVIES, STAPPEN ================= -->
+<section class="hoofdstuk"><div class="binnen">
+  <div class="groot">7</div>
+  <h1>Toets, advies en stappen</h1>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Toets · A</p>
+  <h2>A. Losse kopie</h2>
   <ul class="eis">
-    <li><b class="deels">~</b><span>Alles blijft werken: in het begin wel, daarna lopen de kopieën uit de pas</span></li>
-    <li><b class="ja">✓</b><span>Andere kant zien: alleen met een brug</span></li>
-    <li><b class="ja">✓</b><span>Inplannen: alleen met een brug</span></li>
+    <li><b class="deels">~</b><span>Alles werkt: eerst wel, daarna lopen de versies uit elkaar</span></li>
+    <li><b class="deels">~</b><span>Andere kant zien: alleen met een brug</span></li>
+    <li><b class="deels">~</b><span>Inplannen: alleen met een brug</span></li>
     <li><b class="ja">✓</b><span>Regie bij kantoor</span></li>
   </ul>
-  <p><b>Nadeel:</b> twee producten en alles dubbel onderhouden. In feite B, maar dan zonder gedeelde code.</p>
 </div></section>
 
 <section><div class="binnen">
-  <p class="nr">Toets · optie B</p>
-  <h2>B. Eén app, twee installaties</h2>
+  <p class="nr">Toets · B</p>
+  <h2>B. Twee installaties en een brug</h2>
   <ul class="eis">
-    <li><b class="ja">✓</b><span>Alles blijft werken, behalve AI voor werk</span></li>
-    <li><b class="ja">✓</b><span>Andere kant zien (via de brug)</span></li>
-    <li><b class="ja">✓</b><span>Inplannen (inbox)</span></li>
+    <li><b class="ja">✓</b><span>Alles werkt, behalve AI voor werk</span></li>
+    <li><b class="ja">✓</b><span>Andere kant zien</span></li>
+    <li><b class="ja">✓</b><span>Inplannen via de inbox</span></li>
     <li><b class="ja">✓</b><span>Regie bij kantoor</span></li>
   </ul>
-  <p><b>Nadeel:</b> eenmalig bouwwerk, en IT moet meedoen.</p>
 </div></section>
 
 <section><div class="binnen">
-  <p class="nr">Toets · optie C</p>
+  <p class="nr">Toets · C</p>
   <h2>C. Werkregels in de huidige app</h2>
   <ul class="eis">
-    <li><b class="ja">✓</b><span>Alles blijft werken; AI uit voor werklijsten</span></li>
-    <li><b class="ja">✓</b><span>Andere kant zien (zoals nu)</span></li>
-    <li><b class="ja">✓</b><span>Inplannen (zoals nu)</span></li>
-    <li><b class="nee">✗</b><span>Regie bij kantoor: alles blijft in jouw cloud</span></li>
+    <li><b class="ja">✓</b><span>Alles werkt, AI uit voor werk</span></li>
+    <li><b class="ja">✓</b><span>Andere kant zien, zoals nu</span></li>
+    <li><b class="ja">✓</b><span>Inplannen, zoals nu</span></li>
+    <li><b class="nee">✗</b><span>Regie bij kantoor</span></li>
   </ul>
-  <p><b>Voordeel:</b> klaar in dagen, € 0. Een goede eerste stap.</p>
 </div></section>
 
 <section><div class="binnen">
-  <p class="nr">Toets · optie D</p>
-  <h2>D. Werk blijft in Microsoft</h2>
+  <p class="nr">Toets · D en E</p>
+  <h2>D en E</h2>
   <ul class="eis">
-    <li><b class="nee">✗</b><span>Alles blijft werken: werktaken en werkplanning verdwijnen uit Tijdkompas</span></li>
-    <li><b class="deels">~</b><span>Andere kant zien: van werk alleen 'bezet'</span></li>
-    <li><b class="nee">✗</b><span>Inplannen voor werk</span></li>
-    <li><b class="ja">✓</b><span>Regie bij kantoor</span></li>
-  </ul>
-  <p>Terugvaloptie als kantoor overal nee op zegt.</p>
-</div></section>
-
-<section><div class="binnen">
-  <p class="nr">Toets · optie E</p>
-  <h2>E. Aanvullingen</h2>
-  <ul>
-    <li><b>AI via werkaccount:</b> alleen AI die IT registreert. Dit dwingt de AI-regel echt af. <span class="ja">Goede aanvulling op B.</span></li>
-    <li><b>Teams-tabblad:</b> de werkinstallatie in Teams. <span class="ja">Aanvulling.</span></li>
-    <li><b>Alleen lokaal:</b> werk alleen op de werklaptop. <span class="nee">✗ geen werk op je telefoon.</span></li>
+    <li><b class="nee">✗</b><span><b>D:</b> werktaken en werkplanning verdwijnen uit Tijdkompas; van werk zie je alleen 'bezet'</span></li>
+    <li><b class="ja">✓</b><span><b>E, AI via werkaccount:</b> sterke aanvulling op B</span></li>
+    <li><b class="nee">✗</b><span><b>E, alleen lokaal:</b> geen werk op je telefoon</span></li>
   </ul>
 </div></section>
 
 <section><div class="binnen">
   <p class="nr">Vergelijking</p>
-  <h2>Alles naast elkaar</h2>
+  <h2>Naast elkaar</h2>
   <div class="raster">
     <span></span><span class="k">1</span><span class="k">2</span><span class="k">3</span><span class="k">R</span>
-    <span>A Fork</span><b class="s deels">~</b><b class="s ja">✓</b><b class="s ja">✓</b><b class="s ja">✓</b>
+    <span>A Kopie</span><b class="s deels">~</b><b class="s deels">~</b><b class="s deels">~</b><b class="s ja">✓</b>
     <span>B Twee installaties</span><b class="s ja">✓</b><b class="s ja">✓</b><b class="s ja">✓</b><b class="s ja">✓</b>
     <span>C Werkregels</span><b class="s ja">✓</b><b class="s ja">✓</b><b class="s ja">✓</b><b class="s nee">✗</b>
     <span>D Alleen Microsoft</span><b class="s nee">✗</b><b class="s deels">~</b><b class="s nee">✗</b><b class="s ja">✓</b>
   </div>
   <ul class="zacht">
-    <li><b>1</b> alles blijft werken (behalve AI voor werk)</li>
-    <li><b>2</b> andere kant zien</li>
-    <li><b>3</b> inplannen voor de andere kant</li>
+    <li><b>1</b> alles werkt (behalve AI voor werk)</li>
+    <li><b>2</b> andere kant zien · <b>3</b> inplannen</li>
     <li><b>R</b> regie bij kantoor · <b>~</b> deels</li>
   </ul>
 </div></section>
@@ -435,11 +735,287 @@
 <section><div class="binnen">
   <p class="nr">Advies</p>
   <h2>Advies</h2>
-  <div class="kaart kern"><p><b>Nu C, daarna B.</b> Later AI via het werkaccount (E).</p></div>
+  <div class="kaart kern"><p><b>Nu C, daarna B.</b> AI voor werk via het werkaccount (E).</p></div>
   <ul>
-    <li>C haalt het AI-risico nu al weg, zonder dat iemand iets hoeft goed te keuren.</li>
-    <li>B is de enige optie die aan al je eisen voldoet én kantoor regie geeft.</li>
-    <li>Jouw idee blijft: de Claude van kantoor <b>installeert en configureert</b> de werkinstallatie en bouwt geen kopie.</li>
+    <li>C haalt het AI-risico meteen weg, en niemand hoeft iets goed te keuren.</li>
+    <li>Alleen B voldoet aan al je eisen én geeft kantoor regie.</li>
+    <li>Jouw idee blijft overeind: de Claude van kantoor <b>installeert en configureert</b>, in plaats van een kopie te bouwen.</li>
+  </ul>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Stappen 1/2</p>
+  <h2>Stappenplan</h2>
+  <ol>
+    <li><b>Nu (C):</b> werkinlog markeren, AI uit voor werklijsten, werkagenda zonder titels in de cloud.</li>
+    <li><b>Gesprek met IT</b> aan de hand van deze dia's.</li>
+    <li><b>Configuratie en brug</b> bouwen. Testen met twee eigen Firebase-projecten.</li>
+  </ol>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Stappen 2/2</p>
+  <h2>Stappenplan (vervolg)</h2>
+  <ol start="4">
+    <li><b>Werkinstallatie</b> op de infrastructuur die IT kiest.</li>
+    <li>Werkgegevens <b>verhuizen</b>. Daarna de koppeling van je werkinlog aan privé uitzetten.</li>
+    <li><b>Werk-AI</b> via het werkaccount, en eventueel een Teams-tabblad.</li>
+  </ol>
+</div></section>
+
+<!-- ================= 8. ALLE KEUZES ================= -->
+<section class="hoofdstuk"><div class="binnen">
+  <div class="groot">8</div>
+  <h1>Alle keuzes op een rij</h1>
+  <p>Waar we zelf kunnen kiezen, met mijn advies voor privé en voor kantoor.</p>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Keuze · agenda</p>
+  <div class="keuze"><span class="kop">KEUZE</span> <b>Agendatitels in de cloud?</b>
+    <ul><li>Met titel en plaats (nu)</li><li>Alleen tijden; titels blijven op het apparaat (kan al bij lijsten in je eigen schijf)</li></ul>
+    <p class="advies"><b>Privé:</b> met titel, want dat is makkelijk op al je apparaten.<br><b>Kantoor:</b> nu alleen tijden; met B in de cloud van kantoor.</p></div>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Keuze · werktaken</p>
+  <div class="keuze"><span class="kop">KEUZE</span> <b>Waar staan werktaken?</b>
+    <ul><li>Jouw Firestore (nu)</li><li>De OneDrive van werk (bestaat al)</li><li>De werkinstallatie (B)</li></ul>
+    <p class="advies"><b>Kantoor:</b> nu in de OneDrive van werk, daarna in de werkinstallatie.</p></div>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Keuze · koppelen</p>
+  <div class="keuze"><span class="kop">KEUZE</span> <b>Hoe hangen werk en privé samen?</b>
+    <ul><li>Gelinkte accounts: alles gedeeld (nu)</li><li>Gelinkt, maar privé geen lid van werklijsten (C)</li><li>Brug met een stand per kant (B)</li></ul>
+    <p class="advies"><b>Privé onderling:</b> gelinkt laten.<br><b>Werk en privé:</b> de brug.</p></div>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Keuze · AI-link</p>
+  <div class="keuze"><span class="kop">KEUZE</span> <b>Hoe komt een AI binnen?</b>
+    <ul><li>Geheime link (nu)</li><li>Inloggen met een identiteit (Entra of MCP)</li></ul>
+    <p class="advies"><b>Privé:</b> de geheime link is prima.<br><b>Kantoor:</b> alleen met een identiteit.</p></div>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Keuze · seintje</p>
+  <div class="keuze"><span class="kop">KEUZE</span> <b>Seintje naar een agent</b>
+    <ul><li>ntfy.sh, openbaar onderwerp, met taaktitels (nu)</li><li>Zonder taaktitels (kleine aanpassing)</li><li>Eigen ntfy-server of Teams-webhook</li><li>Geen seintje</li></ul>
+    <p class="advies"><b>Privé:</b> ntfy, liever zonder titels.<br><b>Kantoor:</b> Teams of geen.</p></div>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Keuze · Google</p>
+  <div class="keuze"><span class="kop">KEUZE</span> <b>Blijvend verbonden met Google?</b>
+    <ul><li>Blijvend: de vernieuwsleutel staat versleuteld bij je koppeling; alleen de Worker kan hem openen</li><li>Elk uur opnieuw verbinden</li></ul>
+    <p class="advies"><b>Privé:</b> blijvend is prima.<br><b>Kantoor:</b> niet van toepassing (werk gaat via Microsoft).</p></div>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Keuze · bestanden en opslag</p>
+  <div class="keuze"><span class="kop">KEUZE</span> <b>Bestanden bij taken</b>
+    <ul><li>Cloudflare KV (nu)</li><li>OneDrive/SharePoint of Azure Blob van kantoor</li></ul>
+    <p class="advies"><b>Privé:</b> KV.<br><b>Kantoor:</b> bij kantoor.</p></div>
+  <div class="keuze"><span class="kop">KEUZE</span> <b>Opslag in de browser</b> (in aanbouw, v182): per groep aan of uit, en een modus Lokaal en Demo.</div>
+</div></section>
+
+<!-- ================= BIJLAGE ================= -->
+<section class="hoofdstuk"><div class="binnen">
+  <div class="groot">B</div>
+  <h1>Bijlage: welke gegevens staan waar</h1>
+  <p>Per soort: waar het staat, of het versleuteld is, wie erbij kan, en wat er verandert met C en B.</p>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Gegevens · 1</p>
+  <h2>Taken, projecten, lijsten</h2>
+  <dl class="gk">
+    <dt>Waar</dt><dd>Firestore (jouw project) + kopie per apparaat</dd>
+    <dt>Versleuteld</dt><dd>Door Google; niet met een eigen sleutel</dd>
+    <dt>Wie kan erbij</dt><dd>Jij, gelinkte accounts, leden van gedeelde lijsten, jij als projecteigenaar (console), Google</dd>
+    <dt>Met C / B</dt><dd>C: werklijsten niet naar AI. B: werk bij kantoor, privé ziet de brug-weergave</dd>
+  </dl>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Gegevens · 2</p>
+  <h2>Agenda-afspraken</h2>
+  <dl class="gk">
+    <dt>Waar</dt><dd>Bij Google/Microsoft, en een kopie met titel en plaats in je gebruikersdocument</dd>
+    <dt>Versleuteld</dt><dd>Door Google; niet met een eigen sleutel</dd>
+    <dt>Wie kan erbij</dt><dd>Jij, gelinkte accounts, projecteigenaar, Google. Plaatsen gaan naar kaartdiensten (OpenStreetMap, PDOK, Photon; Google Routes als die aanstaat)</dd>
+    <dt>Met C / B</dt><dd>C: werk zonder titels. B: in de werkcloud, privé volgens de brugstand</dd>
+  </dl>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Gegevens · 3</p>
+  <h2>Gepubliceerde agenda (.ics)</h2>
+  <dl class="gk">
+    <dt>Waar</dt><dd>Een link die Outlook of Google aanmaakt; de Worker haalt hem op en bewaart niets</dd>
+    <dt>Wie kan erbij</dt><dd>Iedereen met de link, en Cloudflare bij het doorgeven</dd>
+    <dt>Advies</dt><dd>Voor werk niet publiceren; gebruik de echte Microsoft-koppeling</dd>
+  </dl>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Gegevens · 4</p>
+  <h2>Planning en abonneer-link</h2>
+  <dl class="gk">
+    <dt>Waar</dt><dd>Planning in je gebruikersdocument; abonneer-link in Firestore onder een lange sleutel. Eventueel ook weggeschreven naar Google/Outlook</dd>
+    <dt>Wie kan erbij</dt><dd>Jij en gelinkte accounts; de abonneer-link: iedereen met de link</dd>
+    <dt>Met B</dt><dd>De werkplanning en de werk-abonneerlink bij kantoor</dd>
+  </dl>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Gegevens · 5</p>
+  <h2>AI-gesprekken en meldingen</h2>
+  <dl class="gk">
+    <dt>Waar</dt><dd>Het gesprek staat in de taak (Firestore). Een kopie staat op de AI-link. Meldingen staan daar tot de app ze verwerkt en verwijdert</dd>
+    <dt>Versleuteld</dt><dd>Nee, alleen het seintje-adres</dd>
+    <dt>Wie kan erbij</dt><dd>Iedereen met de AI-link, en de AI-dienst die het leest</dd>
+  </dl>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Gegevens · 5 (vervolg)</p>
+  <h2>AI-gesprekken: buiten Tijdkompas</h2>
+  <ul>
+    <li><b>Claude</b> (zoals ik): het gesprek gaat naar Anthropic. Mijn sessieverslagen en notities, waaronder de AI-link, staan op jouw server.</li>
+    <li><b>Automatische AI:</b> de Worker stuurt de taak naar Google (Gemini), OpenAI, xAI (Grok) of OpenRouter.</li>
+    <li><b>Met C/B:</b> werktaken alleen naar AI die kantoor goedkeurt.</li>
+  </ul>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Gegevens · 6</p>
+  <h2>Bestanden bij taken</h2>
+  <dl class="gk">
+    <dt>Waar</dt><dd>Cloudflare Workers KV (tijdkompas-bestanden), wereldwijd</dd>
+    <dt>Versleuteld</dt><dd>Niet door Tijdkompas; downloadlinks zijn ondertekend</dd>
+    <dt>Wie kan erbij</dt><dd>Wie de taak kan lezen, de agent (link 24 uur geldig), jij in het Cloudflare-dashboard, Cloudflare</dd>
+    <dt>Met B</dt><dd>Werkbestanden bij kantoor</dd>
+  </dl>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Gegevens · 7</p>
+  <h2>Seintjes</h2>
+  <dl class="gk">
+    <dt>Waar</dt><dd>Het adres staat versleuteld bij de AI-link. Het bericht gaat naar de webhook (bijv. ntfy.sh)</dd>
+    <dt>Inhoud</dt><dd>Naam van de agent en de titels van de taken</dd>
+    <dt>Wie kan erbij</dt><dd>De webhookdienst; bij ntfy.sh iedereen die het onderwerp kent (berichten blijven enkele uren bewaard)</dd>
+  </dl>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Gegevens · 8</p>
+  <h2>AI-gebruik en limieten</h2>
+  <dl class="gk">
+    <dt>Wat</dt><dd>Hoe vol het tegoed of de limiet van een agent is</dd>
+    <dt>Waar</dt><dd>In de melding, daarna bij de agent in je gegevens (Firestore)</dd>
+    <dt>Wie kan erbij</dt><dd>Jij en gelinkte accounts. Weinig gevoelig</dd>
+  </dl>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Gegevens · 9</p>
+  <h2>Instellingen en locaties</h2>
+  <dl class="gk">
+    <dt>Wat</dt><dd>Locaties (bijv. thuis, werk), werktijden, reistijden, agenten, welke koppelingen er zijn</dd>
+    <dt>Waar</dt><dd>Je gebruikersdocument in Firestore</dd>
+    <dt>Wie kan erbij</dt><dd>Jij, gelinkte accounts, projecteigenaar, Google</dd>
+  </dl>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Gegevens · 10</p>
+  <h2>Inloggegevens</h2>
+  <dl class="gk">
+    <dt>Waar</dt><dd>Firebase Authentication (Google Cloud): e-mail, naam, account-id. De sessie staat in de browser</dd>
+    <dt>Wie kan erbij</dt><dd>Jij als projecteigenaar (de gebruikerslijst) en Google</dd>
+    <dt>Let op</dt><dd>Gaan collega's het gebruiken, dan zie jij als eigenaar hun gegevens. Dat is nog een reden voor een werkinstallatie</dd>
+  </dl>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Gegevens · 11</p>
+  <h2>Google-sleutels</h2>
+  <dl class="gk">
+    <dt>Waar</dt><dd>De sleutel voor 1 uur staat in de browser. Bij 'blijvend' staat de vernieuwsleutel versleuteld (AES) in je gebruikersdocument</dd>
+    <dt>Wie kan openen</dt><dd>Alleen de Worker, met de geheime sleutel in Cloudflare, en alleen voor jouw inlog</dd>
+    <dt>Rechten</dt><dd>Agenda lezen en afspraken schrijven, Taken, eigen app-map in Drive</dd>
+  </dl>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Gegevens · 12</p>
+  <h2>Microsoft-sleutels</h2>
+  <dl class="gk">
+    <dt>Waar</dt><dd>Alleen in de browser (MSAL); geen kopie in Firestore of de Worker</dd>
+    <dt>Wie kan erbij</dt><dd>Wie bij dit browserprofiel kan. Kantoor ziet de app in Entra en kan de toegang intrekken</dd>
+    <dt>Rechten</dt><dd>Agenda, taken, eigen app-map in OneDrive, profiel, Outlook-categorieën</dd>
+  </dl>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Gegevens · 13</p>
+  <h2>In de browser</h2>
+  <dl class="gk">
+    <dt>Wat</dt><dd>Kopie van alle gegevens, herstelpunten (laatste 12), titels die niet naar de cloud gaan, sleutels, voorleesstem. De app-cache bevat alleen de app zelf</dd>
+    <dt>Wie kan erbij</dt><dd>Iedereen die bij dat apparaat en browserprofiel kan</dd>
+    <dt>In aanbouw</dt><dd>Keuze per groep (v182)</dd>
+  </dl>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Gegevens · 14</p>
+  <h2>Code en website</h2>
+  <dl class="gk">
+    <dt>Waar</dt><dd>GitHub (openbare repo, Pages) op tijdkompas.nl</dd>
+    <dt>Gegevens</dt><dd>Geen gebruikersgegevens. Commits van agents kunnen wel taaknamen noemen. GitHub ziet bezoekers (IP)</dd>
+    <dt>Met B</dt><dd>Kantoor draait een vastgelegde versie op eigen hosting</dd>
+  </dl>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Per partij · 1/2</p>
+  <h2>Wie kan waarbij?</h2>
+  <ul>
+    <li><b>Jij als projecteigenaar:</b> alles in Firestore, de gebruikerslijst en de Cloudflare-geheimen.</li>
+    <li><b>Gelinkte accounts:</b> lijsten, agenda, planning en instellingen.</li>
+    <li><b>Leden van een gedeelde lijst:</b> alleen die lijst.</li>
+    <li><b>Iedereen met een AI-link:</b> taken van die agent, met gesprek en bestandslinks.</li>
+    <li><b>Iedereen met een abonneer-link:</b> je ingeplande blokken.</li>
+  </ul>
+</div></section>
+
+<section><div class="binnen">
+  <p class="nr">Per partij · 2/2</p>
+  <h2>Diensten</h2>
+  <ul>
+    <li><b>Google:</b> Firestore, inloggen, Google Agenda en Taken.</li>
+    <li><b>Microsoft:</b> Outlook en To Do.</li>
+    <li><b>Cloudflare:</b> Worker-verkeer, bestanden, geheimen.</li>
+    <li><b>GitHub:</b> alleen code.</li>
+    <li><b>ntfy.sh:</b> seintjes, met taaktitels.</li>
+    <li><b>Kaartdiensten:</b> alleen plaatsen.</li>
+    <li><b>AI-diensten</b> (Anthropic, Google, OpenAI, xAI): de taken die je ze geeft.</li>
+  </ul>
+</div></section>
+
+<!-- ================= SLOT ================= -->
+<section><div class="binnen">
+  <p class="nr">Eerlijk</p>
+  <h2>Wat ik niet weet</h2>
+  <ul>
+    <li><b>IT beslist</b> wat mag (AVG, beveiligingsbeleid).</li>
+    <li>De locatie van Firestore heb ik niet in de console nagekeken.</li>
+    <li>Wat Copilot en Claude binnen jullie licenties mogen.</li>
+    <li>Kosten zijn grove schattingen.</li>
+    <li>Wat in werktijd gebouwd wordt, kan van je werkgever zijn. Spreek dat vooraf af.</li>
   </ul>
 </div></section>
 
@@ -448,22 +1024,17 @@
   <h2>Vragen voor kantoor</h2>
   <ol>
     <li>Mogen werkagenda en werktaken in een eigen tool, en op wiens infrastructuur?</li>
-    <li>Welke AI is goedgekeurd, of geen?</li>
-    <li>Mag werk zichtbaar zijn op een privé-apparaat, en hoeveel?</li>
-    <li>Wie is eigenaar van de werkinstallatie en de code?</li>
+    <li>Welke AI is goedgekeurd, en hoe moet die inloggen?</li>
+    <li>Hoeveel werk mag zichtbaar zijn op een privé-apparaat?</li>
+    <li>Wie wordt eigenaar van de werkinstallatie en van de code?</li>
   </ol>
 </div></section>
 
-<section><div class="binnen">
-  <p class="nr">Eerlijk</p>
-  <h2>Wat ik niet weet</h2>
-  <ul>
-    <li><b>IT beslist</b> wat mag (AVG, beveiligingsbeleid).</li>
-    <li>Graph-rechten vragen vaak toestemming van een beheerder.</li>
-    <li>Kosten zijn grove schattingen.</li>
-    <li>Wat in werktijd gebouwd wordt, kan van je werkgever zijn. Spreek dat vooraf af.</li>
-    <li>Kopiëren en plakken naar een andere AI blijft een kwestie van vertrouwen.</li>
-  </ul>
+<section class="omslag"><div class="binnen">
+  <p class="nr">Tot slot</p>
+  <h1>Eén planner, twee plekken</h1>
+  <p>Werk blijft van kantoor, privé blijft van jou, en de brug laat je beide zien.</p>
+  <div class="kaart"><p>Volgende stap: <b>optie C</b> bouwen, en met deze dia's naar IT.</p></div>
 </div></section>
 
 </main>
@@ -474,10 +1045,10 @@
 </nav>
 <script>
 (function () {
-  var dias = document.getElementById("dias"), n = dias.querySelectorAll("section").length, teller = document.getElementById("teller");
+  var dias = document.getElementById("dias"), n = dias.querySelectorAll("section").length, teller = document.getElementById("teller"), balk = document.getElementById("balk");
   function huidig() { return Math.round(dias.scrollLeft / dias.clientWidth); }
   function ga(i) { i = Math.max(0, Math.min(n - 1, i)); dias.scrollTo({ left: i * dias.clientWidth, behavior: "smooth" }); }
-  function bij() { teller.textContent = (huidig() + 1) + " / " + n; }
+  function bij() { var i = huidig(); teller.textContent = (i + 1) + " / " + n; balk.style.width = ((i + 1) / n * 100) + "%"; }
   document.getElementById("vorige").addEventListener("click", function (e) { e.preventDefault(); ga(huidig() - 1); });
   document.getElementById("volgende").addEventListener("click", function (e) { e.preventDefault(); ga(huidig() + 1); });
   document.addEventListener("keydown", function (e) {
