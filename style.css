@@ -1301,3 +1301,11 @@ body.welkomopen{overflow:hidden}
 .aisindseerder{margin-bottom:4px}
 .bestandnieuw{color:#b8860b;font-weight:700;font-size:12px;white-space:nowrap}
 .bsinds+.bsinds{border-top:1px solid var(--rand);margin-top:6px;padding-top:6px}.bsinds small{display:block;opacity:.8}
+
+/* v188: AI-scherm per project, projectknopjes, dempen */
+.aiprojkop{font-weight:600;margin:12px 0 4px;padding-bottom:3px;border-bottom:1px solid var(--rand)}
+.aiprojkop:first-child{margin-top:4px}
+.aiprojchips{margin:4px 0 12px}
+.aigedemptvink{display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin:2px 0 6px}
+.aigedemptalleen{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.airij.aigedempt{opacity:.6}

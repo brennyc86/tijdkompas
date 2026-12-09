@@ -228,6 +228,9 @@ export function ontsmet(n) {
     if (!["auto", "fiets", "ov", "lopen"].includes(n.instellingen.vervoer)) delete n.instellingen.vervoer;
     if (typeof n.instellingen.mapsSleutel !== "string" || !/^[A-Za-z0-9_-]{0,80}$/.test(n.instellingen.mapsSleutel)) delete n.instellingen.mapsSleutel;
     if (n.instellingen.routes != null) n.instellingen.routes = n.instellingen.routes !== false;
+    // v188: projecten die op het AI-scherm uit staan, en gedempte taken ter beoordeling
+    if (n.instellingen.aiProjUit != null) n.instellingen.aiProjUit = Array.isArray(n.instellingen.aiProjUit) ? [...new Set(n.instellingen.aiProjUit.filter(x => x === "-" || veiligId(x)))].slice(0, 200) : [];
+    if (n.instellingen.aiGedempt != null) { const g = n.instellingen.aiGedempt; n.instellingen.aiGedempt = Object.fromEntries(Object.entries(g && typeof g === "object" && !Array.isArray(g) ? g : {}).filter(([id, w]) => veiligId(id) && typeof w === "string" && !isNaN(Date.parse(w))).slice(0, 200).map(([id, w]) => [id, w.slice(0, 40)])); }
     // v176: keuzes bij een botsing werk/privé: { sleutel: { k: "kennis" | "probleem", t } }, hooguit 300
     if (n.instellingen.botsKeuzes != null) {
       const b = n.instellingen.botsKeuzes;

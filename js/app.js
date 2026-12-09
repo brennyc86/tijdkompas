@@ -1031,7 +1031,7 @@ function aiTelling(gekoppeld = null) {   // v168: null = alles; false = alleen j
   const alle = [...d().projecten, ...d().taken].filter(isAi).filter(x => mee(!!vanGekoppeld(x)));
   const vragen = alle.filter(x => (x.status !== "klaar" || x.ai?.aan) && aiVraagOpen(x)).length;
   const berichten = alle.filter(aiBerichtLos).length;
-  const klaar = alle.filter(x => x.status !== "klaar" && aiStatus(x) === "beoordelen").length;
+  const klaar = alle.filter(x => x.status !== "klaar" && aiStatus(x) === "beoordelen" && !aiGedempt(x)).length;   // v188: gedempt telt niet mee
   const wacht = Object.entries(d().aiWacht || {}).filter(([aid, x]) => mee(aiWachtGekoppeld(aid, aiWachtItem(x?.taak)))).length
     + aiStiltes().filter(s => mee(aiWachtGekoppeld(s.aid, aiWachtItem(s.id)))).length;
   return { vragen, berichten, klaar, wacht, totaal: vragen + berichten + klaar + wacht };
@@ -1062,6 +1062,7 @@ function aiPagina() {
       <td>${vandaag}${aiAutoInfo(t) ? " / 30" : ""}</td><td>${staat}</td></tr>`;
   }).join("");
   return `<div class="titelbalk"><h1>🤖 AI</h1><span class="sub">je AI-agenten en wat ze voor je doen</span></div>
+  ${aiProjChips()}
   ${aiBeoordelenBlok(true)}
   <h3>Je agenten</h3>
   ${agenten.length ? `<div class="aitabelwrap"><table class="aitabel"><thead><tr><th>Agent</th><th>Toegang</th><th>Werkt</th><th>Open taken</th><th>Laatst actief</th><th>Meldingen vandaag</th><th>Status</th></tr></thead><tbody>${rijen}</tbody></table></div>
@@ -1161,6 +1162,43 @@ function aiGebruikBlok(agenten) {
   return `<h3>Gebruik en limieten</h3><div class="paneel aigebruik">${rijen}
     <p class="hint" style="margin:8px 0 0">Wat hier staat kost geen tokens: Claude Code meldt de stand van je abonnement via de statusregel, het doorgeefluik onthoudt de limieten en tokens die het bij automatische antwoorden toch al terugkrijgt, en Tijdkompas telt zelf de meldingen per dag. De laatste limiet onthoudt dit apparaat.</p></div>`;
 }
+// ---------- v188: AI-scherm per project, projecten aan/uit, en taken ter beoordeling dempen ----------
+/** Het (hoofd)project van een AI-item (een project zelf, of het project van een taak, tot bovenaan); null = losse taak */
+const aiHoofd = (x) => { let p = x?.type === "project" ? x : x?.project ? project(x.project) : null; for (let i = 0; p?.ouder && project(p.ouder) && i < 10; i++) p = project(p.ouder); return p || null; };
+const aiProjSleutel = (x) => aiHoofd(x)?.id || "-";
+/** Welke projecten je op het AI-scherm hebt uitgezet (instellingen.aiProjUit, gaat mee naar je andere apparaten; "-" = losse taken) */
+const aiProjUit = () => new Set(Array.isArray(d().instellingen?.aiProjUit) ? d().instellingen.aiProjUit : []);
+const aiProjAan = (x) => !aiProjUit().has(aiProjSleutel(x?.alles || x));
+/** Lijst gegroepeerd per (hoofd)project met een kopje (eerst projecten van je actieve inlog, alfabetisch; losse taken als laatste);
+ *  binnen een groep eerst je actieve inlog, dan je gekoppelde account (aiSplits). Uitgezette projecten vallen weg. */
+function aiGroepen(lijst, html, gek, info) {
+  const groepen = new Map();
+  for (const x of lijst.filter(aiProjAan)) { const k = aiProjSleutel(x.alles || x); if (!groepen.has(k)) groepen.set(k, { p: aiHoofd(x.alles || x), l: [] }); groepen.get(k).l.push(x); }
+  const volg = [...groepen.values()].sort((a, b) => !a.p - !b.p || !!vanGekoppeld(a.p) - !!vanGekoppeld(b.p) || (a.p && b.p ? alfa(a.p, b.p) : 0));
+  if (volg.length === 1 && !volg[0].p) return aiSplits(volg[0].l, html, gek, info);
+  return volg.map(g => `<div class="aiprojkop${g.p && vanGekoppeld(g.p) ? " elders" : ""}"${g.p ? ` data-aiprojkop="${esc(g.p.id)}"` : ` data-aiprojkop="-"`}>${g.p ? `${pIcoon(g.p)} ${esc(g.p.titel)}` : "Losse taken"} <small class="hint">${g.l.filter(x => !x.alles).length}</small></div>`
+    + aiSplits(g.l, html, gek, info)).join("");
+}
+/** Knopjes bovenaan het AI-scherm: per project aan/uit (alleen als er meer dan één groep is) */
+function aiProjChips() {
+  const items = [...d().projecten, ...d().taken].filter(x => isAi(x) && (x.status !== "klaar" || x.ai?.aan || aiVraagOpen(x)));
+  const groepen = new Map(); for (const x of items) { const k = aiProjSleutel(x); if (!groepen.has(k)) groepen.set(k, { p: aiHoofd(x), n: 0 }); groepen.get(k).n++; }
+  if (groepen.size < 2) return "";
+  const uit = aiProjUit();
+  const volg = [...groepen.entries()].sort(([, a], [, b]) => !a.p - !b.p || !!vanGekoppeld(a.p) - !!vanGekoppeld(b.p) || (a.p && b.p ? alfa(a.p, b.p) : 0));
+  return `<div class="afchips aiprojchips" role="group" aria-label="Projecten tonen of verbergen">${volg.map(([k, g]) => `<button type="button" class="chip${uit.has(k) ? "" : " aan"}" data-actie="aiProj" data-w="${esc(k)}" aria-pressed="${!uit.has(k)}" title="${uit.has(k) ? "Weer tonen" : "Verbergen"} op het AI-scherm">${g.p ? `${vanGekoppeld(g.p) ? "🔗 " : ""}${pIcoon(g.p)} ${esc(g.p.titel)}` : "Losse taken"}</button>`).join("")}${uit.size ? `<button type="button" class="chip" data-actie="aiProjAlles">Alles tonen</button>` : ""}</div>`;
+}
+/** Gedempte taken ter beoordeling (instellingen.aiGedempt: { id: tijdstip }, gaat mee naar je andere apparaten). Gedempt tot je hem
+ *  weer aanzet, of tot de agent daarna een nieuw bericht of een vraag stuurt: dan wil hij iets van je, en komt de taak vanzelf terug. */
+const aiGedempt = (x) => {
+  const t = String(d().instellingen?.aiGedempt?.[x?.id] || ""); if (!t || !aiTerBeoordeling(x)) return false;
+  const l = [...(x.ai?.chat || [])].reverse().find(m => m.van === "ai"); return !(l && String(l.t || "") > t);
+};
+function aiDemp(x, aan) {
+  const g = { ...(d().instellingen?.aiGedempt || {}) }; if (aan) g[x.id] = new Date().toISOString(); else delete g[x.id];
+  const ok = Object.entries(g).filter(([id]) => taak(id) || project(id)).sort((a, b) => String(b[1]).localeCompare(String(a[1]))).slice(0, 200);
+  d().instellingen = { ...(d().instellingen || {}), aiGedempt: Object.fromEntries(ok) }; bewaar();
+}
 function aiWerkBlok() {
   // uit álle lijsten (ook die je bovenaan hebt uitgezet of van je gekoppelde account): wat niet in beeld is, licht
   // een AI-project met taken die allemaal af (goedgekeurd) zijn, hoeft hier niet meer: daar valt niets op te pakken
@@ -1171,8 +1209,8 @@ function aiWerkBlok() {
   if (!alle.length) return "";
   const rij = (x) => { const h = x.type === "taak" ? itemRij(x) : projectRij(x); return aiLaatstRegel(x, zichtbaar(x) ? h : h.replace('class="item', 'class="item buitenfilter')); };
   return `<h3>🤖 Je AI-agenten</h3>
-    ${bezig.length ? `<div class="hint" style="margin:-2px 0 6px">Mee bezig</div><div class="lijst">${aiSplits(bezig, rij)}</div>` : ""}
-    ${klaar.length ? `<div class="hint" style="margin:${bezig.length ? 10 : -2}px 0 6px">Klaar om opgepakt te worden</div><div class="lijst">${aiSplits(klaar, rij)}</div>` : ""}`;
+    ${bezig.filter(aiProjAan).length ? `<div class="hint" style="margin:-2px 0 6px">Mee bezig</div><div class="lijst">${aiGroepen(bezig, rij)}</div>` : ""}
+    ${klaar.filter(aiProjAan).length ? `<div class="hint" style="margin:${bezig.length ? 10 : -2}px 0 6px">Klaar om opgepakt te worden</div><div class="lijst">${aiGroepen(klaar, rij)}</div>` : ""}`;
 }
 /** v170: onder een rij in 'Je AI-agenten' de laatste melding van de agent (bericht of logboek), met 🔊 */
 function aiLaatstRegel(x, h) {
@@ -1197,30 +1235,33 @@ const aiTekstAttr = (naam) => ` data-ai-gegenereerd="ja" data-ai-naam="${esc(naa
 /** Door een AI-agent aangemaakt (taak/deelproject uit aiNieuw): naam van de agent, anders "" */
 const aiGemaakt = (x) => { const l = (x?.ai?.log || []).find(l => l.door && l.door !== "jij" && /^Aangemaakt door /.test(l.tekst || "")); return l ? String(l.door) : ""; };
 function aiBerichtenBlok(lijst) {
-  if (!lijst.length) return "";
+  lijst = lijst.filter(aiProjAan); if (!lijst.length) return "";
   return `<div class="paneel aibeoordeel aiberichten"><h3 style="margin-top:0">💬 Nieuwe berichten van je agenten</h3>
-    ${aiSplits(lijst, x => { const v = x.ai.chat.at(-1);
+    ${aiGroepen(lijst, x => { const v = x.ai.chat.at(-1);
       return `<div class="airij"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">${aiLabel(v.naam || agentNaam(aiAgent(x)))} · ${esc(v.t ? fmtTijd(v.t) : "")}${x.status === "klaar" ? " · al goedgekeurd" : ""}</small>
         ${aiSindsHtml(x, "b:" + x.id)}
         ${aiInvoer(x, `<textarea data-aiantwoord="${x.id}" data-concept="${x.id}" rows="1" placeholder="Reageren (hoeft niet)…"></textarea>`, `<button type="button" class="knop klein" data-aiantwoordstuur="${x.id}" data-aitype="${x.type}">${aiStuurKnop(x, "Reageren", true)}</button>
         <button type="button" class="knop klein" data-aigelezen="${x.id}" data-aitype="${x.type}">✓ Gelezen</button>`)}</div></div>`; })}</div>`;
 }
 function aiVragenBlok(lijst) {
-  if (!lijst.length) return "";
+  lijst = lijst.filter(aiProjAan); if (!lijst.length) return "";
   return `<div class="paneel aibeoordeel aivragen"><h3 style="margin-top:0">❓ Vragen van je agenten ${voorleesKnop("alle", "Lees alle vragen voor")}</h3>
-    ${aiSplits(lijst, x => { const v = x.ai.chat.at(-1);
+    ${aiGroepen(lijst, x => { const v = x.ai.chat.at(-1);
       return `<div class="airij"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">${aiLabel(v.naam || agentNaam(aiAgent(x)))}</small>
         ${aiSindsHtml(x, "v:" + x.id)}
         ${aiInvoer(x, `<textarea data-aiantwoord="${x.id}" data-concept="${x.id}" rows="2" placeholder="Je antwoord…"></textarea>`, `<button type="button" class="knop klein prim" data-aiantwoordstuur="${x.id}" data-aitype="${x.type}">${aiStuurKnop(x, "Antwoorden", true)}</button>`)}</div></div>`; })}</div>`;
 }
 function aiKlaarBlok() {
-  const lijst = [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && isAi(x) && aiStatus(x) === "beoordelen");
-  if (!lijst.length) return "";
+  const alle = [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && isAi(x) && aiStatus(x) === "beoordelen" && aiProjAan(x));
+  const gedempt = alle.filter(aiGedempt), tonen = voorkeur.lees("aiGedemptTonen", false);
+  const lijst = tonen ? alle : alle.filter(x => !aiGedempt(x));
+  const vink = gedempt.length ? `<label class="aigedemptvink hint"><input type="checkbox" data-actie="aiGedemptTonen"${tonen ? " checked" : ""}> 🔇 ${gedempt.length} gedempt${gedempt.length === 1 ? "e taak" : "e taken"} tonen</label>` : "";
+  if (!lijst.length) return vink ? `<div class="paneel aibeoordeel aigedemptalleen"><b>🤖 Ter beoordeling</b> ${vink}</div>` : "";
   // per (hoofd)project met meer dan één ding te doen: in één keer
   const hoofd = (x) => { let p = x.type === "project" ? x : x.project ? project(x.project) : null; for (let i = 0; p?.ouder && project(p.ouder) && i < 10; i++) p = project(p.ouder); return p; };
   const projecten = [...new Set(lijst.map(hoofd).filter(Boolean))].filter(p => projectLive(p).length + projectGoed(p).length > 1);
-  return `<div class="paneel aibeoordeel"><h3 style="margin-top:0">🤖 Ter beoordeling <small class="hint">${lijst.length === 1 ? "een agent is klaar met één taak" : `je agenten zijn klaar met ${lijst.length} taken`}</small></h3>
-    ${aiSplits([...projecten.map(p => ({ alles: p })), ...lijst], x => x.alles
+  return `<div class="paneel aibeoordeel"><h3 style="margin-top:0">🤖 Ter beoordeling <small class="hint">${lijst.length === 1 ? "een agent is klaar met één taak" : `je agenten zijn klaar met ${lijst.length} taken`}</small></h3>${vink}
+    ${aiGroepen([...projecten.map(p => ({ alles: p })), ...lijst], x => x.alles
       ? `<div class="airij projallesrij"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.alles.id}" data-aitype="project">${pIcoon(x.alles)} ${esc(x.alles.titel)}</a> <small class="hint">in één keer</small></div>${projectAlleKnoppen(x.alles)}</div>`
       : aiKlaarKaart(x), x => !!vanGekoppeld(x.alles || x), x => x.alles || x)}</div>`;
 }
@@ -1302,9 +1343,10 @@ function aiKlaarKnoppen(x, goedTekst = "✓ Goedkeuren") {
 /** Eén kaart per taak ter beoordeling: titel, agent, wat hij schreef (volledig, met enters en links) en de knoppen */
 function aiKlaarKaart(x) {
   const naam = agentNaam(aiAgent(x)), delen = aiSindsIk(x).lijst, test = testlinkVan(x);
-  return `<div class="airij aiklaar" data-id="${x.id}" data-type="${x.type}"><div class="ibody"><a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">${aiLabel(naam)}${delen.at(-1)?.t ? " · " + esc(fmtTijd(delen.at(-1).t)) : ""}${test ? " · 🔍 staat in een testomgeving" : ""}</small> ${delen.length ? "" : voorleesKnop("k:" + x.id, "", `${x.titel}: AI-agent ${naam} is klaar, ter beoordeling.`)}
+  const stil = aiGedempt(x);
+  return `<div class="airij aiklaar${stil ? " aigedempt" : ""}" data-id="${x.id}" data-type="${x.type}"><div class="ibody">${stil ? `<small class="hint">🔇 gedempt</small> ` : ""}<a href="#" class="ititel" data-aiopen="${x.id}" data-aitype="${x.type}">${x.type === "project" ? pIcoon(x) + " " : ""}${esc(x.titel)}</a> <small class="hint">${aiLabel(naam)}${delen.at(-1)?.t ? " · " + esc(fmtTijd(delen.at(-1).t)) : ""}${test ? " · 🔍 staat in een testomgeving" : ""}</small> ${delen.length ? "" : voorleesKnop("k:" + x.id, "", `${x.titel}: AI-agent ${naam} is klaar, ter beoordeling.`)}
     ${aiSindsHtml(x, "k:" + x.id)}
-    ${aiKlaarKnoppen(x)}</div></div>`;
+    ${aiKlaarKnoppen(x)} <button type="button" class="knop klein aidemp" data-actie="aiDemp" data-w="${x.id}" title="${stil ? "Weer gewoon tonen en meetellen" : "Verbergen tot je tijd hebt om te testen; komt vanzelf terug als de agent een nieuw bericht of een vraag stuurt"}">${stil ? "🔔 Weer tonen" : "🔇 Dempen"}</button></div></div>`;
 }
 const aiItem = (id, type) => type === "project" ? project(id) : taak(id);
 function aiLog(x, tekst, door = "jij") {
@@ -6521,6 +6563,13 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
     else if (a === "koppelGoogle") doeKoppel("google", w || "agenda+taken", null, el.dataset.email || "");
     else if (a === "koppelMs") doeKoppel("ms", w || "agenda+taken", null, el.dataset.email || "");
     else if (a === "vernieuw") { const id = el.dataset.verbid || el.closest("[data-verb]")?.dataset.verb; doeVernieuw(alleVerbindingen().find(v => v.id === id)); }
+    else if (a === "aiProj" && w) {   // v188: project op het AI-scherm aan/uit (gaat mee naar je andere apparaten)
+      const uit = aiProjUit(); uit.has(w) ? uit.delete(w) : uit.add(w);
+      d().instellingen = { ...(d().instellingen || {}), aiProjUit: [...uit].slice(0, 200) }; bewaar();
+    }
+    else if (a === "aiProjAlles") { d().instellingen = { ...(d().instellingen || {}), aiProjUit: [] }; bewaar(); }
+    else if (a === "aiDemp" && w) { const x = taak(w) || project(w); if (x) { const nu = aiGedempt(x); aiDemp(x, !nu); toast(nu ? "🔔 Weer zichtbaar" : "🔇 Gedempt: hij komt terug als de agent iets nieuws stuurt, of via 'gedempte tonen'"); } }
+    else if (a === "aiGedemptTonen") { voorkeur.zet("aiGedemptTonen", !!el.checked); render(); }
     else if (a === "blijvend") {
       const v = alleVerbindingen().find(x => x.id === el.closest("[data-verb]")?.dataset.verb); if (!v) return;
       const doe = () => maakBlijvend(v).then(() => { verlopenSessies.delete(v.id); toast("🔒 Blijvend verbonden: je hoeft niet meer opnieuw te verbinden"); render(); })
