@@ -1,4 +1,4 @@
-// Tijdkompas — test v168: scheiding tussen je actieve inlog en je gekoppelde account op het AI-scherm, de AI-regel op
+// Tijdkompas — test v168 (v182: taken van een project dat via 'Ook tonen in' in jouw lijst staat, niet licht): scheiding tussen je actieve inlog en je gekoppelde account op het AI-scherm, de AI-regel op
 // Vandaag en binnen projecten in Taken.
 // Draai met:  cd tests && npm install && node inlog-scheiding.mjs
 //
@@ -149,7 +149,9 @@ scherm("#taken");
     if (echt.join() !== v.join()) fout(`Taken, project ${pid}: volgorde ${echt.join(", ")} i.p.v. ${v.join(", ")}`);
   }
   for (const id of ["pE1", "pO", "qE", "rE"]) if (licht(id)) fout(`Taken: ${id} (lijst van je actieve inlog) is licht`);
-  for (const id of ["pG1", "pG2", "qG", "rG"]) if (!licht(id)) fout(`Taken: ${id} (lijst van je gekoppelde account) is niet licht`);
+  // v182: taken van een project dat via 'Ook tonen in' in jouw lijst staat (P), zijn niet licht; ze staan wel achter je eigen taken
+  for (const id of ["pG1", "pG2"]) if (licht(id)) fout(`Taken: ${id} (project via 'Ook tonen in' in jouw lijst) is licht`);
+  for (const id of ["qG", "rG"]) if (!licht(id)) fout(`Taken: ${id} (lijst van je gekoppelde account) is niet licht`);
   // het project zelf blijft (via 'Ook tonen in') bij je eigen account
   if (main.querySelector('.groepkop[data-id="P"]')?.classList.contains("elders")) fout("Taken: project P (ook in jouw lijst) is licht");
 }

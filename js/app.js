@@ -147,8 +147,9 @@ function inFocus(ovId) {
 function markeerFocus(root) {
   for (const el of root.querySelectorAll("[data-id][data-type], [data-sub]")) {
     const x = el.dataset.sub ? taak(el.dataset.sub) : el.dataset.type === "project" ? project(el.dataset.id) : taak(el.dataset.id);
-    const binnenProject = x?.type === "taak" && el.closest("[data-eigenlijst]");   // v168: taken binnen een project in Taken: hun eigen lijst
-    if (x) el.classList.toggle("elders", !!(binnenProject ? lijstGekoppeld(x) : vanGekoppeld(x)));   // ook in een lijst van jou getoond (ookIn): even sterk als eigen items
+    // ook in een lijst van jou getoond (ookIn, ook via het project): even sterk als eigen items. v182: ook binnen een project in
+    // Taken (v168 sorteert daar op de eigen lijst van de taak, maar maakte ze ook licht — dat was niet de bedoeling)
+    if (x) el.classList.toggle("elders", !!vanGekoppeld(x));
   }
   for (const el of root.querySelectorAll("[data-blok]")) {
     const b = d().planning.find(b => b.id === el.dataset.blok);
@@ -166,7 +167,11 @@ function actieveOverzichten() {
   return a.length ? a : ids;
 }
 /** Lijsten waarin een item ook getoond wordt (opgeslagen blijft het in zijn eigen lijst); taken erven dat van hun project */
-const ookInVan = (it) => [...(it?.ookIn || []), ...(it?.project ? project(it.project)?.ookIn || [] : [])];
+// v182: ook van het langlopende project erboven (deelprojecten en hun taken volgen het 'Ook tonen in' van dat project)
+const ookInVan = (it) => { const p = it?.project ? project(it.project) : null, o = ouderVan(p || (it?.type === "project" ? it : null));
+  return [...(it?.ookIn || []), ...(p?.ookIn || []), ...(o?.ookIn || [])]; };
+/** v182: een ingepland blok hoort in de getoonde lijsten: zijn eigen lijst, of zijn item staat er via 'Ook tonen in' */
+const blokZichtbaar = (b, act) => act.includes(b.overzicht) || (() => { const it = b?.item ? taak(b.item) || project(b.item) : null; return !!it && ookInVan(it).some(i => act.includes(i)); })();
 const zichtbaar = (it) => { const a = actieveOverzichten(); return a.includes(it.overzicht) || ookInVan(it).some(i => a.includes(i)); };
 /** Waar komt iets nieuws zonder project standaard terecht: in de lijst die je nu actief hebt (bij meerdere: de eerste van
  *  je eigen account, niet van een gekoppeld account) */
@@ -827,7 +832,7 @@ function vandaag() {
   const opMij = open.filter(t => doorWie(t, "wachtmij")).filter(t => rel(t));
   const rij = (i) => { const h = i.type === "taak" ? itemRij(i) : projectRijPlan(i); return vanGekoppeld(i) ? h.replace('class="item', 'class="item vangelinkt') : h; };
   const blokken = [
-    ...d().planning.filter(b => dagStr(new Date(b.start)) === vd).filter(b => actieveOverzichten().includes(b.overzicht)),
+    ...d().planning.filter(b => dagStr(new Date(b.start)) === vd).filter(b => blokZichtbaar(b, actieveOverzichten())),
     ...d().bezet.filter(b => dagStr(new Date(b.start)) === vd && afspraakZichtbaar(b) && telt(b)).map(b => ({ ...b, bezet: true })),
     ...(() => { const f = famAgenda(); return [...f.bezet.filter(b => !b.eigen && b.soortF !== "negeer"), ...f.planning.filter(b => b.soort !== "reis")]
       .filter(b => dagStr(new Date(b.start)) === vd).map(b => ({ ...b, bezet: true, fam: true })); })(),
@@ -2111,7 +2116,7 @@ function dagItems(dag, act, { reisFam = false } = {}) {
   const eigenAfspr = afspr.filter(ev => !vanAnder(ev));
   const zelfde = new Set(eigenAfspr.map(ev => +new Date(ev.start) + "|" + +new Date(ev.eind)));
   const anderAfspr = afspr.filter(ev => vanAnder(ev) && !zelfde.has(+new Date(ev.start) + "|" + +new Date(ev.eind)));
-  const plan = d().planning.filter(b => act.includes(b.overzicht)).filter(inDag);
+  const plan = d().planning.filter(b => blokZichtbaar(b, act)).filter(inDag);
   return { fam, inDag, afspr, eigenAfspr, anderAfspr, plan, eigenPlan: plan.filter(b => !blokGekoppeld(b)), anderPlan: plan.filter(b => blokGekoppeld(b)),
            famPlan: fam.planning.filter(b => reisFam || b.soort !== "reis").filter(inDag) };
 }

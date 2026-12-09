@@ -30,6 +30,9 @@ jobs:
       - name: Test Vandaag in je agenda (venster werk/privé, nu-lijn, geen titels van je andere inlog)
         working-directory: tests
         run: node vandaag-agenda.mjs
+      - name: Test Ook tonen in (in een lijst van jou nooit licht, ook deelprojecten, blokken in agenda en Vandaag)
+        working-directory: tests
+        run: node ook-tonen-in.mjs
       - name: Test geen internet (geen 'Failed to fetch'-melding, wel later opnieuw)
         working-directory: tests
         run: node netwerk.mjs
