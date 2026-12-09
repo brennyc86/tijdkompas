@@ -72,7 +72,7 @@ jobs:
       - name: Test lokale gegevens overzetten naar je account (samenvoegen zonder dubbele, via de synchronisatie)
         working-directory: tests
         run: node overzetten.mjs
-      - name: Test alles sinds jouw laatste bericht in het AI-overzicht, bestanden met datum en nieuw-teken
+      - name: Test alles sinds jouw laatste bericht in het AI-overzicht, bestanden met datum en nieuw-teken, uitleg bij Google-venster
         working-directory: tests
         run: node sinds.mjs
   regels:

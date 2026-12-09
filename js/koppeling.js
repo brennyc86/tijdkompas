@@ -126,7 +126,22 @@ export function koppelenUit(soort) {
 }
 
 // ================= Google =================
-let gClient = null, gWacht = null;
+let gClient = null, gWacht = null, gStart = 0;
+/** v187: begrijpelijke fout als het Google-venster niet goed ging (GIS: popup_closed / popup_failed_to_open).
+ *  Gaat het venster binnen 2 seconden dicht, dan heeft de gebruiker het niet zelf gesloten: tegengehouden, of in een
+ *  geïnstalleerde app (PWA) waar het venster de app niet terug kan vinden. f.venster = het soort fout. */
+export function gVensterFout(e, sinds, standaard) {
+  const type = e?.type || "", host = location.host;
+  const pwa = typeof matchMedia === "function" && (matchMedia("(display-mode: standalone)").matches || navigator.standalone === true);
+  let tekst;
+  if (type === "popup_failed_to_open") tekst = `Je browser hield het Google-venster tegen. Sta pop-ups toe voor ${host} en probeer het opnieuw.`;
+  else if (type === "popup_closed") tekst = Date.now() - (sinds || 0) < 2000
+    ? (pwa ? `Het Google-venster ging meteen weer dicht. In de geïnstalleerde app lukt dat soms niet: open ${host} in je browser en probeer het daar.`
+           : `Het Google-venster ging meteen weer dicht (tegengehouden door de browser of een extensie?). Sta pop-ups toe voor ${host} en probeer het opnieuw.`)
+    : `Venster gesloten voordat Google klaar was. Probeer het opnieuw: kies in het venster je account en klik op Doorgaan.${pwa ? ` Lukt het in de app niet, probeer het dan in je browser op ${host}.` : ""}`;
+  else tekst = e?.message || type || standaard;
+  const f = new Error(tekst); f.venster = type; return f;
+}
 async function googleClient() {
   if (gClient) return gClient;
   if (koppelenUit("google")) throw new Error(koppelenUit("google"));
@@ -134,7 +149,7 @@ async function googleClient() {
   gClient = google.accounts.oauth2.initTokenClient({
     client_id: ids().google, scope: scopesVoor(G_SCOPES, ["agenda"]).join(" "), include_granted_scopes: true,
     callback: (r) => gWacht?.(r),
-    error_callback: (e) => gWacht?.({ error: e?.type === "popup_closed" ? "Venster gesloten" : (e?.message || e?.type || "Inloggen mislukt") }),
+    error_callback: (e) => gWacht?.({ fout: gVensterFout(e, gStart, "Inloggen mislukt") }),
   });
   return gClient;
 }
@@ -143,8 +158,8 @@ function vraagGoogleToken(opties) {
   if (koppelenUit("google")) return Promise.reject(new Error(koppelenUit("google")));
   if (!gClient) { googleClient().catch(() => {}); return Promise.reject(new Error("Google wordt nog geladen — klik nog een keer")); }
   return new Promise((ok, fout) => {
-    gWacht = (r) => { gWacht = null; r.error ? fout(new Error(r.error_description || r.error)) : ok(r); };
-    gClient.requestAccessToken(opties);   // opent de popup: moet synchroon binnen de klik gebeuren
+    gWacht = (r) => { gWacht = null; r.fout ? fout(r.fout) : r.error ? fout(new Error(r.error_description || r.error)) : ok(r); };
+    gStart = Date.now(); gClient.requestAccessToken(opties);   // opent de popup: moet synchroon binnen de klik gebeuren
   });
 }
 function bewaarToken(v, r) { v.token = r.access_token; v.verloopt = Date.now() + (r.expires_in - 120) * 1000; }
@@ -195,12 +210,13 @@ export function blijvendMogelijk() {
 export function maakBlijvend(v) {
   if (!ids().google) return Promise.reject(new Error("Google-koppeling is nog niet ingesteld"));
   if (!window.google?.accounts?.oauth2) { googleClient().catch(() => {}); return Promise.reject(new Error("Google wordt nog geladen — klik nog een keer")); }
+  const start = Date.now();
   const code = new Promise((ok, fout) => {
     google.accounts.oauth2.initCodeClient({
       client_id: ids().google, scope: scopesVoor(G_SCOPES, doelenVan(v)).join(" "), ux_mode: "popup", select_account: false,
       login_hint: v.email, hint: v.email, include_granted_scopes: true,
       callback: (r) => r.error ? fout(new Error(r.error_description || r.error)) : ok(r.code),
-      error_callback: (e) => fout(new Error(e?.type === "popup_closed" ? "Venster gesloten" : (e?.message || e?.type || "Verbinden mislukt"))),
+      error_callback: (e) => fout(gVensterFout(e, start, "Verbinden mislukt")),
     }).requestCode();
   });
   return code.then(async (c) => {

@@ -95,6 +95,20 @@ await bk.goto(URL0 + "bekijk.html?taak=s2"); await bk.waitForTimeout(1300);
 const cit = await bk.evaluate(() => { const c = document.querySelector("#terugcitaat"); return { zicht: !c.hidden, n: c.querySelectorAll(".bsinds").length, label: [...c.querySelectorAll(".bsinds")].every(r => r.dataset.aiGegenereerd === "ja" && r.querySelector(".aiv-badge")), tekst: c.textContent }; });
 if (!cit.zicht || cit.n !== 2 || !cit.label || !/twee opties/.test(cit.tekst)) fout("bekijk-tabblad: " + JSON.stringify(cit)); else ok("bekijk-tabblad: beide berichten sinds jouw laatste bericht, elk met label");
 await bk.close();
+// 4. v187: Google-venster dicht of tegengehouden → begrijpelijke uitleg (geen kale "Venster gesloten"), met het soort fout erbij
+const gv = await app.evaluate(async () => {
+  const k = await import("/js/koppeling.js");
+  const lang = k.gVensterFout({ type: "popup_closed" }, Date.now() - 10000, "x"), kort = k.gVensterFout({ type: "popup_closed" }, Date.now(), "x");
+  const tegen = k.gVensterFout({ type: "popup_failed_to_open" }, Date.now(), "x"), anders = k.gVensterFout({ type: "unknown", message: "Iets anders" }, 0, "x");
+  return { lang: lang.message, lv: lang.venster, kort: kort.message, tegen: tegen.message, anders: anders.message, av: anders.venster };
+});
+if (!/^Venster gesloten voordat Google klaar was\. Probeer het opnieuw/.test(gv.lang) || gv.lv !== "popup_closed") fout("Google-venster zelf gesloten: " + JSON.stringify(gv));
+else if (!/meteen weer dicht.*Sta pop-ups toe voor tk\.test/.test(gv.kort) || !/hield het Google-venster tegen.*tk\.test/.test(gv.tegen)) fout("Google-venster meteen dicht/tegengehouden: " + JSON.stringify(gv));
+else if (gv.anders !== "Iets anders" || gv.av !== "unknown") fout("andere Google-fout: " + JSON.stringify(gv));
+else ok("Google-venster: zelf gesloten, meteen dicht of tegengehouden geven elk een eigen uitleg");
+const src = fs.readFileSync(ROOT + "js/app.js", "utf8");
+if (!/e\?\.venster \? toast\("🔒 Blijvend verbinden: " \+ e\.message, \{ label: "Opnieuw proberen", f: doe \}\)/.test(src)) fout("Blijvend verbinden: venster dicht geeft geen uitleg met 'Opnieuw proberen'");
+else ok("Blijvend verbinden: venster dicht = uitleg met 'Opnieuw proberen' (geen ⚠️-storing of fouttaak)");
 if (pagFout.length) fout("paginafouten: " + pagFout.join(" | "));
 await browser.close();
 console.log(fouten.length ? `FOUT (${fouten.length})` : "✓ sinds-test geslaagd");

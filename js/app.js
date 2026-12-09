@@ -6523,8 +6523,10 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
     else if (a === "vernieuw") { const id = el.dataset.verbid || el.closest("[data-verb]")?.dataset.verb; doeVernieuw(alleVerbindingen().find(v => v.id === id)); }
     else if (a === "blijvend") {
       const v = alleVerbindingen().find(x => x.id === el.closest("[data-verb]")?.dataset.verb); if (!v) return;
-      maakBlijvend(v).then(() => { verlopenSessies.delete(v.id); toast("🔒 Blijvend verbonden: je hoeft niet meer opnieuw te verbinden"); render(); })
-        .catch(e => toast("⚠️ Blijvend verbinden lukte niet: " + (e?.message || e)));
+      const doe = () => maakBlijvend(v).then(() => { verlopenSessies.delete(v.id); toast("🔒 Blijvend verbonden: je hoeft niet meer opnieuw te verbinden"); render(); })
+        // v187: venster dicht of tegengehouden is geen storing (geen ⚠️-melding/fouttaak), maar uitleg met 'Opnieuw' (een nieuwe klik mag een venster openen)
+        .catch(e => e?.venster ? toast("🔒 Blijvend verbinden: " + e.message, { label: "Opnieuw proberen", f: doe }) : toast("⚠️ Blijvend verbinden lukte niet: " + (e?.message || e)));
+      doe();
     }
     else if (a === "ontkoppel") {
       const v = alleVerbindingen().find(x => x.id === el.closest("[data-verb]").dataset.verb);
