@@ -5,7 +5,8 @@
 //     een duidelijke melding, en een volgende wijziging haalt hem niet alsnog weg; geen lus van nieuwe pogingen;
 //  3. in dezelfde ronde een gewone wijziging aan een andere taak: die wordt gewoon opgeslagen;
 //  4. oud apparaat: een ander apparaat verplaatste de taak al, dit apparaat had nog een wijziging in de oude lijst klaarstaan →
-//     de taak komt niet terug in de oude lijst; en de velden-diff van v143 (wijziging van elders blijft staan) werkt nog.
+//     de taak komt niet terug in de oude lijst; en de velden-diff van v143 (wijziging van elders blijft staan) werkt nog;
+//  5. v181: aiAanhaak in het gebruikersdocument blijft staan bij een oud apparaat en bij een wijziging van elders.
 // Draai met:  cd tests && node verplaatsen.mjs
 import path from "path";
 import { fileURLToPath } from "url";
@@ -127,6 +128,24 @@ if (store.get("lijsten/L1/items/t7")?.ai?.status !== "beoordelen" || store.get("
 // c. en nog een gewone verplaatsing na dit alles
 T("t7").overzicht = "L2"; await schrijfEnWacht();
 if (!op("L2", "t7") || op("L1", "t7") || store.get("lijsten/L2/items/t7")?.ai?.status !== "beoordelen") fout("4c: AI-taak niet goed verplaatst");
+
+// ---------- 5. v181: aiAanhaak (hoe een agent aanhaakt) in het gebruikersdocument ----------
+// a. opslaan; b. een oud apparaat (kent het veld niet) schrijft alleen zijn eigen gewijzigde velden → aiAanhaak blijft staan;
+// c. elders gewijzigd terwijl hier iets anders verandert → beide blijven (velden-diff)
+const GD = "gebruikers/" + U;
+opslag.d.aiAanhaak = { a1: { wijze: "momenten", schema: "dagelijks 08:00", door: "ai", t: "2026-12-09T10:00:00.000Z" } };
+await schrijfEnWacht();
+if (store.get(GD)?.aiAanhaak?.a1?.schema !== "dagelijks 08:00") fout("5a: aiAanhaak niet in het gebruikersdocument opgeslagen");
+store.set(GD, { ...store.get(GD), instellingen: { ...(store.get(GD).instellingen || {}), oudApparaat: true } }); lever(); await wacht(200);
+if (opslag.d.aiAanhaak?.a1?.schema !== "dagelijks 08:00") fout("5b: aiAanhaak weg na een wijziging van een oud apparaat");
+T("t3").notitie = "na oud apparaat"; await schrijfEnWacht();
+if (store.get(GD)?.aiAanhaak?.a1?.schema !== "dagelijks 08:00") fout("5b: aiAanhaak op de server weg na een volgende wijziging hier");
+store.set(GD, { ...store.get(GD), aiAanhaak: { a1: { wijze: "momenten", schema: "dagelijks 20:00", door: "jij", t: "2026-12-09T11:00:00.000Z" } } });
+opslag.d.instellingen = { ...(opslag.d.instellingen || {}), hier: 1 }; C.planSchrijven();
+await wacht(20); lever(); await wacht(900);
+if (store.get(GD)?.aiAanhaak?.a1?.schema !== "dagelijks 20:00" || store.get(GD)?.instellingen?.hier !== 1) fout("5c: velden-diff aiAanhaak/instellingen: " + JSON.stringify({ a: store.get(GD)?.aiAanhaak, i: store.get(GD)?.instellingen }));
+lever(); await wacht(200);
+if (opslag.d.aiAanhaak?.a1?.schema !== "dagelijks 20:00") fout("5c: wijziging van elders komt hier niet binnen");
 
 console.log(fouten.length ? "FOUT:\n- " + [...new Set(fouten)].join("\n- ") : "✓ verplaatsen-test geslaagd");
 process.exit(fouten.length ? 1 : 0);

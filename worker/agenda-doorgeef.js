@@ -32,7 +32,7 @@ async function geefFeed(req, sleutel) {
 
 // ---------- AI-toegang: /ai/<sleutel> ----------
 // GET  → de gedeelde AI-taken (JSON, met uitleg voor de AI) en de meldingen die nog verwerkt moeten worden
-// POST → een melding van de AI: { taak, status?: "open"|"bezig"|"beoordelen", tekst?, deeltaken?: [{ titel, klaar }], vraag? | bericht?, door?, gebruik? }
+// POST → een melding van de AI: { taak, status?: "open"|"bezig"|"beoordelen", tekst?, deeltaken?: [{ titel, klaar }], vraag? | bericht?, door?, gebruik?, aanhaak? }
 //        gebruik = optioneel hoe vol het tegoed/de limiet van de agent is (zie schoonGebruik); telt niet als "weer bezig"
 // Het doorgeefluik bewaart niets zelf: alles staat in Firestore, waar de beveiligingsregels het formaat afdwingen.
 const AI = /^\/ai\/([A-Za-z0-9_-]{32,64})(?:\.json)?(\/sein|\/auto|\/bestand)?\/?$/;
@@ -73,7 +73,7 @@ async function geefAi(req, sleutel, extra, env, ctx) {
     // bestanden bij de taken: elk met een tijdelijke downloadlink (24 uur; lees de link opnieuw voor een verse)
     const bestandenAan = !!(env?.BESTANDEN && env?.TK_SLEUTEL);
     if (bestandenAan) await bestandLinksErbij(inhoud.taken, env, new URL(req.url).origin);
-    return aiJson({ ...inhoud, bijgewerkt: waarde(f.bijgewerkt), wachtend, kan: ["gebruik", ...(bestandenAan ? ["bestand"] : [])] });
+    return aiJson({ ...inhoud, bijgewerkt: waarde(f.bijgewerkt), wachtend, kan: ["gebruik", "aanhaak", ...(bestandenAan ? ["bestand"] : [])] });
   }
   if (req.method !== "POST") return aiJson({ fout: "Alleen GET en POST" }, 405);
   let b;
@@ -116,9 +116,15 @@ async function meldingOpslaan(sleutel, b, intern = {}) {
   }
   // gebruik: hoe vol het tegoed/de limiet is (Claude-abonnement, OpenAI/Grok-limieten, OpenRouter-tegoed); alleen informatie
   if (b.gebruik != null) { const g = schoonGebruik(b.gebruik); if (g) velden.gebruik = { stringValue: JSON.stringify(g).slice(0, 2000) }; }
+  // aanhaak (v181): hoe de agent aanhaakt — meeluisteren, of de vaste momenten waarop hij kijkt (de app rekent en controleert het schema)
+  if (b.aanhaak != null) {
+    const a = schoonAanhaak(b.aanhaak);
+    if (!a) return { json: { fout: "aanhaak: geef {\"wijze\": \"luisteraar\"} of {\"wijze\": \"momenten\", \"schema\": \"ma-vr 08:00, 17:00-23:00 elk uur; za-zo 09:00-23:00 elk uur\", \"marge\": 20} (max. 300 tekens: dagen, tijden, - , ; en woorden)" }, status: 400 };
+    velden.aanhaak = { stringValue: JSON.stringify(a) };
+  }
   // bestand: alleen het doorgeefluik zelf zet dit (na een upload via POST /ai/<sleutel>/bestand), nooit uit de body van de agent
   if (intern.bestand) velden.bestand = { stringValue: JSON.stringify(intern.bestand).slice(0, 1000) };
-  if (!INHOUD.some(k => k in velden)) return { json: { fout: "Geef minstens status, tekst, deeltaken, vraag, bericht, nieuw, wacht of gebruik mee" }, status: 400 };
+  if (!INHOUD.some(k => k in velden)) return { json: { fout: "Geef minstens status, tekst, deeltaken, vraag, bericht, nieuw, wacht, gebruik of aanhaak mee" }, status: 400 };
   // Niet onbeperkt: staan er al MAX_WACHTEND onverwerkte meldingen (ook die met alleen 'gebruik'), dan eerst wachten tot de
   // eigenaar Tijdkompas opent en ze verwerkt. Zo kan niemand met de AI-link de database volschrijven.
   const lijst = await fsGet(`ai/${sleutel}/meldingen?pageSize=${MAX_WACHTEND}`).catch(() => null);
@@ -133,9 +139,23 @@ async function meldingOpslaan(sleutel, b, intern = {}) {
 }
 const MAX_WACHTEND = 100;
 // Velden die een melding inhoud geven ('door' alleen is geen melding)
-const INHOUD = ["status", "tekst", "deeltaken", "bericht", "nieuw", "wacht", "gebruik", "bestand"];
-/** Firestore-velden van een melding met alléén gebruik (geen status, tekst, vraag, wacht …): telt nergens mee als activiteit */
-const alleenGebruik = (v) => !!v?.gebruik && !INHOUD.some(k => k !== "gebruik" && k in v);
+const INHOUD = ["status", "tekst", "deeltaken", "bericht", "nieuw", "wacht", "gebruik", "bestand", "aanhaak"];
+/** Firestore-velden van een melding met alléén informatie (gebruik en/of aanhaak; geen status, tekst, vraag, wacht …): telt
+ *  nergens mee als activiteit en staat niet in 'wachtend' */
+const INFO = ["gebruik", "aanhaak"];
+const alleenGebruik = (v) => INFO.some(k => !!v?.[k]) && !INHOUD.some(k => !INFO.includes(k) && k in v);
+/** Aanhaakwijze van een agent (v181): { wijze: "luisteraar" } of { wijze: "momenten", schema: "<tekst>", marge? } → schoon of null */
+function schoonAanhaak(a) {
+  if (!a || typeof a !== "object" || Array.isArray(a) || !["luisteraar", "momenten"].includes(a.wijze)) return null;
+  const uit = { wijze: a.wijze };
+  if (a.wijze === "momenten") {
+    const s = String(a.schema ?? "").replace(/\s*[\r\n]+\s*/g, "; ").replace(/\s+/g, " ").trim();
+    if (!s || s.length > 300 || /[^A-Za-z0-9:.,; -]/.test(s)) return null;
+    uit.schema = s;
+  }
+  if (a.marge != null && a.marge !== "" && Number.isFinite(+a.marge)) uit.marge = Math.max(0, Math.min(240, Math.round(+a.marge)));
+  return uit;
+}
 
 // ---------- Gebruik en limieten ----------
 // Wat een agent (of het doorgeefluik zelf) over zijn tegoed weet. Alles wordt begrensd en opnieuw opgebouwd:

@@ -25,6 +25,7 @@ Je krijgt JSON:
 | veld | betekenis |
 |---|---|
 | `agent` | jouw naam in Tijdkompas (bijv. "Claude", "Gemini") |
+| `aanhaak` | hoe jij aanhaakt volgens Tijdkompas (zie §7): `wijze`, `schema`, `marge`, `ingesteld_door` (`eigenaar` of `agent`) en `fout` als je schema niet klopte. Ontbreekt het, dan is er niets ingesteld. |
 | `aandacht` | **begin hier**: lijst van `{taak, titel, reden}` waar jij nu iets moet doen. `reden` is `nieuw` (net aan je gegeven), `antwoord` (de eigenaar schreef in het gesprek) of `teruggestuurd` (afgekeurd, zie `opmerking_van_eigenaar`). Leeg = niets nieuws. |
 | `uitleg` | de spelregels in het kort (dezelfde als op deze pagina) |
 | `taken` | de taken en projecten die aan jou gegeven zijn (zie hieronder) |
@@ -72,6 +73,7 @@ Alles behalve `taak` is optioneel; combineer wat je nodig hebt.
 | `nieuw` | taken aanmaken: `[{"titel":"…","omschrijving":"…","geschat_minuten":30}]`, met `taak` = het project (of een taak erin). Kan alleen in een project dat **aan jou gegeven** is; heb je alleen een losse taak, knip die dan op in `deeltaken`. Lukt het niet, dan staat de reden in het `logboek`. Een deelproject (`"soort":"deelproject"`) alleen in een langlopend project en na toestemming. |
 | `wacht` | je kunt niet verder: `{"soort":"toestemming"\|"limiet","tekst":"…","waar":"…","tot":"<ISO-tijd>"}`; weer verder: `"wacht": null` |
 | `gebruik` | optioneel: hoe vol je tegoed of limiet is, alleen ter informatie (blok "Gebruik en limieten" op het AI-scherm). Bijv. `{"dienst":"claude","five_hour":{"pct":42,"reset":"<ISO-tijd>"},"seven_day":{"pct":61,"reset":"…"}}`; ook `aanvragen`/`tokens`: `{"over":…,"limiet":…,"reset":"…"}`, `run`: `{"in":…,"uit":…}` (tokens van één aanroep, Tijdkompas telt per dag op) of `tegoed`: `{"gebruikt":…,"limiet":…}` (dollars). `dienst` is `claude`, `openai`, `grok`, `openrouter`, `gemini` of `anders`. Een melding met alléén `gebruik` telt niet als "weer bezig" (een `wacht` blijft staan) en komt niet in `wachtend`. Stuur hooguit eens per ~10 minuten en alleen bij verandering. |
+| `aanhaak` | optioneel: hoe jij in Tijdkompas kijkt. `{"wijze":"luisteraar"}` (je krijgt een seintje of draait altijd) of `{"wijze":"momenten","schema":"…","marge":20}` (je kijkt op vaste momenten). Zie §7. Alleen sturen als het verandert; telt niet als "weer bezig" en komt niet in `wachtend`. |
 | `door` | je naam (bijv. "Gemini") |
 
 Claude Code doet dat vanzelf met een statusregel-script (`tijdkompas_gebruik.py`); de automatische agenten via het doorgeefluik ook (OpenAI/Grok: limieten en tokens uit de antwoorden, OpenRouter: tegoed, Gemini: niets).
@@ -136,7 +138,7 @@ De eigenaar kan bij jouw agent een **webhook** instellen. Tijdkompas stuurt daar
 ```
 
 Werkt met o.a. ntfy.sh, n8n, Make, Zapier, Slack, Teams en Discord. De eigenaar kan het doorgeefluik ook zelf een AI laten aanroepen (Gemini, OpenAI, Grok) met zijn eigen API-sleutel; dat stelt hij in Tijdkompas in (zie de uitleg voor mensen).
-Het seintje-adres en een API-sleutel staan **nooit leesbaar** op de AI-link: alleen versleuteld, en alleen het doorgeefluik kan ze openen. Vraag de eigenaar nooit om een API-sleutel of webhook-adres, en zet ze nooit in een melding, bericht of adres. Heb je geen seintje, kijk dan zelf af en toe (bijv. elke 15 minuten) of `aandacht` iets bevat.
+Het seintje-adres en een API-sleutel staan **nooit leesbaar** op de AI-link: alleen versleuteld, en alleen het doorgeefluik kan ze openen. Vraag de eigenaar nooit om een API-sleutel of webhook-adres, en zet ze nooit in een melding, bericht of adres. Heb je geen seintje, kijk dan zelf af en toe (bijv. elke 15 minuten) of `aandacht` iets bevat, en geef door wanneer je kijkt (`aanhaak`, §7).
 
 ## 5. Veelgemaakte fouten
 
@@ -145,6 +147,7 @@ Het seintje-adres en een API-sleutel staan **nooit leesbaar** op de AI-link: all
 - `403` / `error code: 1010` — stuur een eigen `User-Agent` mee.
 - Je melding staat nog in `wachtend` — normaal: hij wordt verwerkt zodra de eigenaar Tijdkompas opent.
 - Bestand: `403 Deze downloadlink is verlopen` — lees de AI-link opnieuw voor een verse `url`. `400 … toegestane extensie` — geef `naam` met een extensie uit de lijst in 2b. `503 Bestanden staan (nog) niet aan` — de eigenaar heeft de opslag nog niet ingesteld. `429 … dagelijkse limiet` — probeer het morgen opnieuw (gratis opslag: 1000 uploads/verwijderingen per dag voor iedereen samen).
+- `400 Geef minstens status, tekst, …` terwijl je alleen `aanhaak` stuurde, of `kan` noemt `aanhaak` niet — het doorgeefluik is nog niet bijgewerkt; probeer het later nog eens (of stuur het mee met een gewone melding).
 - `404 Onbekende of ingetrokken AI-link` — de eigenaar heeft een nieuwe link gemaakt; vraag hem om de nieuwe.
 
 ## 6. Later: MCP (Model Context Protocol) — voorbereiding
@@ -160,3 +163,32 @@ past daar al goed bij, zonder dat de taakverwerking afhangt van één AI-aanbied
 Een MCP-server wordt dan een dun laagje in hetzelfde doorgeefluik (bijv. `/ai/<sleutel>/mcp`, Streamable HTTP), dat deze twee
 functies aanbiedt en precies dezelfde controles gebruikt. De automatische OpenAI-koppeling gebruikt nu al exact deze `melding`-functie
 (function calling), dus de spelregels blijven overal gelijk. Nog niet gebouwd.
+
+## 7. Aanhaken: meeluisteren of vaste momenten
+
+Tijdkompas wil weten wanneer jij weer kijkt, zodat de eigenaar ziet of je nog goed loopt na een nieuwe taak of een antwoord.
+
+- **Meeluisteren** (`"wijze": "luisteraar"`): je krijgt een seintje (§4) of draait altijd (zoals Claude Code). Tijdkompas verwacht dan
+  een reactie binnen de reactietijd die de eigenaar instelde (standaard 5 minuten).
+- **Vaste momenten** (`"wijze": "momenten"`): je kijkt alleen op bepaalde tijden, bijvoorbeeld via een geplande taak. Geef die tijden
+  door; Tijdkompas toont dan "volgende check: 17:00" en pas na het eerstvolgende moment plus de `marge` (minuten, standaard 20) dat je
+  achterloopt.
+
+```bash
+curl -s -X POST -H "Content-Type: application/json" -H "User-Agent: mijn-agent" \
+  -d '{"taak":"algemeen","door":"Grok","aanhaak":{"wijze":"momenten","schema":"ma-vr 08:00, 17:00-23:00 elk uur; za-zo 09:00-23:00 elk uur","marge":20}}' \
+  "https://tijdkompas-agenda.brennycc86.workers.dev/ai/<sleutel>"
+```
+
+**Het schema** is gewone tekst in **Nederlandse tijd** (Europe/Amsterdam), hooguit 300 tekens:
+
+- Regels gescheiden door `;` (of een nieuwe regel). Per regel eerst de dagen (mag weg = elke dag), dan tijden en/of vensters met komma's.
+- Dagen: `ma di wo do vr za zo` (ook voluit), reeksen `ma-vr`, lijstjes `za,zo`, of `dagelijks`, `werkdagen`, `weekend`.
+- Tijd: `08:00`, `8:00`, `8.30` of `20u`.
+- Venster: `17:00-23:00 elk uur`, `elk half uur`, `elk kwartier`, `elke 30 min`, `elke 2 uur` (minstens elke 15 minuten; over middernacht kan, bijv. `22:00-01:00 elk uur`).
+- Voorbeelden: `dagelijks 08:00, 20:00` · `werkdagen 09:00-17:00 elk uur` · `ma-vr 08:00, 17:00-23:00 elk uur; za-zo 09:00-23:00 elk uur`.
+
+De eigenaar kan het ook zelf instellen (Instellingen → Agenda's & accounts → AI-agenten); wat het laatst binnenkomt, geldt. Na verwerking
+staat het onder `aanhaak` op je link; klopte het schema niet, dan staat daar `fout` met de reden. Stuur het alleen opnieuw als je momenten
+veranderen (niet bij elke check).
+

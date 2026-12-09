@@ -6,6 +6,7 @@
 //   T4     gelinkte accounts alleen wederzijds; jezelf bij een ander weghalen (mezelfEraf); koppelen met een koppelcode
 //   T7     grenzen (titel, omschrijving, notitie, links, mensen, uitnodigingen, koerstitel) — en grote maar geldige data mag wél
 //   v161   bestanden bij taken: hooguit 30 per taak; melding van een agent met 'bestand' (zet het doorgeefluik)
+//   v181   melding met 'aanhaak' (hoe de agent aanhaakt; zet het doorgeefluik)
 //
 // Draaien (Java + emulator nodig):
 //   lokaal:   java -jar cloud-firestore-emulator-v1.22.0.jar --host 127.0.0.1 --port 8181 &
@@ -217,6 +218,11 @@ await zaai(FAMILIE);
     bestand: JSON.stringify({ id: "bresultaat01", naam: "resultaat.pptx", grootte: 2048, type: "application/vnd.openxmlformats-officedocument.presentationml.presentation" }) }));
   await magNiet("bestanden: melding met te lang 'bestand' (1001)", () => setDoc(M("mb2"), { taak: "t1", tijd: Timestamp.now(), bestand: tekst(1001) }));
   await magNiet("bestanden: 'bestand' als object", () => setDoc(M("mb3"), { taak: "t1", tijd: Timestamp.now(), bestand: { id: "b1" } }));
+  await mag("v181: melding met alleen 'aanhaak' (vaste momenten)", () => setDoc(M("ma1"), { taak: "algemeen", door: "Grok", tijd: Timestamp.now(),
+    aanhaak: JSON.stringify({ wijze: "momenten", schema: "ma-vr 08:00, 17:00-23:00 elk uur; za-zo 09:00-23:00 elk uur", marge: 20 }) }));
+  await mag("v181: 'aanhaak' op de grens (1000)", () => setDoc(M("ma2"), { taak: "algemeen", tijd: Timestamp.now(), aanhaak: tekst(1000) }));
+  await magNiet("v181: te lange 'aanhaak' (1001)", () => setDoc(M("ma3"), { taak: "algemeen", tijd: Timestamp.now(), aanhaak: tekst(1001) }));
+  await magNiet("v181: 'aanhaak' als object", () => setDoc(M("ma4"), { taak: "algemeen", tijd: Timestamp.now(), aanhaak: { wijze: "momenten" } }));
   await magNiet("T1: melding die afvinkt (status klaar)", () => setDoc(M("m4"), meld({ status: "klaar" })));
   await magNiet("T1: melding met te lange tekst (4001)", () => setDoc(M("m5"), meld({ tekst: tekst(4001) })));
   await magNiet("T1: melding zonder tijd", () => setDoc(M("m6"), { taak: "t1", tekst: "x" }));

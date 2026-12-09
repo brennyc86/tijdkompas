@@ -293,7 +293,7 @@ service cloud.firestore {
 
       match /meldingen/{m} {
         function meldingOk(x) {
-          return x.keys().hasOnly(['taak', 'status', 'tekst', 'deeltaken', 'door', 'tijd', 'bericht', 'vraag', 'nieuw', 'wacht', 'gebruik', 'bestand'])
+          return x.keys().hasOnly(['taak', 'status', 'tekst', 'deeltaken', 'door', 'tijd', 'bericht', 'vraag', 'nieuw', 'wacht', 'gebruik', 'bestand', 'aanhaak'])
             && veiligeId(x.taak) && x.tijd is timestamp
             && (!('status' in x) || x.status in ['open', 'bezig', 'beoordelen'])
             && (!('tekst' in x) || (x.tekst is string && x.tekst.size() <= 4000))
@@ -306,7 +306,9 @@ service cloud.firestore {
             // gebruik = hoe vol tegoed/limiet van de agent is (JSON, alleen informatie; de app ontsmet het)
             && (!('gebruik' in x) || (x.gebruik is string && x.gebruik.size() <= 2000))
             // bestand = wat een agent uploadde (JSON: id, naam, grootte, type); zet het doorgeefluik, de app ontsmet het
-            && (!('bestand' in x) || (x.bestand is string && x.bestand.size() <= 1000));
+            && (!('bestand' in x) || (x.bestand is string && x.bestand.size() <= 1000))
+            // aanhaak (v181) = hoe de agent aanhaakt: meeluisteren of vaste momenten (JSON; de app controleert het schema)
+            && (!('aanhaak' in x) || (x.aanhaak is string && x.aanhaak.size() <= 1000));
         }
         allow get, list: if aiSleutelOk();
         allow create: if aiSleutelOk() && veiligeId(m) && exists(/databases/$(db)/documents/ai/$(sleutel)) && meldingOk(request.resource.data);

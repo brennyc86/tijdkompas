@@ -15,6 +15,7 @@ import { kiesEmoji, voorstellen } from "./emoji.js";
 import { boodschappenWeergave, initBoodschappen, focusInvoer, winkelVelden, winkelOpen, boodschappenVandaag } from "./boodschappen.js";
 import { veiligeUrl, veiligeFoto, veiligGebruik, GRENS, veiligeBestanden } from "./veilig.js";
 import { initAdresZoeker } from "./adres.js";
+import { leesSchema, volgendeCheck, volgendeMomenten, achterStand, veiligAanhaak, kortMoment, MARGE } from "./aanhaak.js";
 import { testlinkVan, insluitbaar } from "./testlink.js";
 import { spraakVak, voorleesKnop, spraakStart, spraakMelding, voorleesInstelling, vulStemKeuzes, voorleesBron } from "./spraak.js";
 import { bestandenKunnen, bestandUpload, bestandLink, bestandWeg, bestandAccept, grootteTekst, bestandIcoon } from "./bestanden.js";
@@ -1039,8 +1040,9 @@ function aiPagina() {
     const logs = van.flatMap(x => (x.ai?.log || []).filter(l => l.door && l.door !== "jij")), laatst = logs.map(l => l.t).sort().at(-1);
     const vandaag = logs.filter(l => String(l.t || "").slice(0, 10) === dag).length;
     const w = d().aiWacht?.[t.aid], st = aiStand.get(t.id) || {};
-    const staat = w ? `⏸ ${esc(w.soort === "limiet" ? "limiet bereikt" : w.soort === "toestemming" ? "wacht op toestemming" : "wacht")}` : aiStiltes().some(x => x.aid === t.aid) ? "⚠️ reageert niet" : st.fout ? "⚠️ link werkt niet" : "✓ actief";
-    return `<tr><td class="ainaam">${aiLogo(t.naam, 18)} <b>${esc(t.naam)}</b>${t.vanUid ? ` <small class="hint">🔗 ${esc((t.email || "").split("@")[0])}</small>` : ""}</td><td>${(t.toegang || []).map(esc).join(", ") || "–"}</td><td>${auto(t)}</td>
+    const stil = aiStiltes().find(x => x.aid === t.aid), ah = aiAanhaakTekst(t, stil);
+    const staat = w ? `⏸ ${esc(w.soort === "limiet" ? "limiet bereikt" : w.soort === "toestemming" ? "wacht op toestemming" : "wacht")}` : ah.staat ? ah.staat : stil ? "⚠️ reageert niet" : st.fout ? "⚠️ link werkt niet" : "✓ actief";
+    return `<tr><td class="ainaam">${aiLogo(t.naam, 18)} <b>${esc(t.naam)}</b>${t.vanUid ? ` <small class="hint">🔗 ${esc((t.email || "").split("@")[0])}</small>` : ""}</td><td>${(t.toegang || []).map(esc).join(", ") || "–"}</td><td>${auto(t)}${ah.werkt}</td>
       <td>${open.length}${open.length ? ` <small class="hint">(${open.filter(x => aiStatus(x) === "bezig").length} bezig, ${open.filter(x => aiStatus(x) === "beoordelen").length} ter beoordeling)</small>` : ""}</td>
       <td>${laatst ? esc(new Date(laatst).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })) : "–"}</td>
       <td>${vandaag}${aiAutoInfo(t) ? " / 30" : ""}</td><td>${staat}</td></tr>`;
@@ -1137,8 +1139,9 @@ function aiGebruikBlok(agenten) {
       : l ? `laatste limiet: ${esc(tijd(l.t))}${l.tot ? ` (tot ${esc(tijd(l.tot))})` : ""}${l.tekst ? ` <small class="hint">${esc(l.tekst)}</small>` : ""}`
       : `<span class="hint">geen limiet gemeld</span>`;
     const teg = AI_TEGOED[soort], beperk = AI_BEPERKING[soort];
-    return `<div class="aigebruikrij"><div class="ainaam">${aiLogo(t.naam, 16)} <b>${esc(t.naam)}</b></div>
-      <div>${regels.join("")}${bij}</div><div>${lim}</div>
+    const ah = aiAanhaakTekst(t, aiStiltes().find(x => x.aid === t.aid));   // v181: volgende check bij een agent met vaste momenten
+    return `<div class="aigebruikrij"><div class="ainaam">${aiLogo(t.naam, 16)} <b>${esc(t.naam)}</b>${ah.werkt}</div>
+      <div>${regels.join("")}${bij}</div><div>${lim}${ah.staat ? `<div>${ah.staat}</div>` : ""}</div>
       <div class="hint">${teg ? `Echte stand: <a href="${teg[1]}" target="_blank" rel="noopener">${teg[0]}</a>` : "Echte stand: in de omgeving waar de agent draait"}${beperk ? `<div class="aibeperking">${esc(beperk)}</div>` : ""}</div></div>`;
   }).join("");
   return `<h3>Gebruik en limieten</h3><div class="paneel aigebruik">${rijen}
@@ -1431,6 +1434,28 @@ function aiGebruikZet(t, m) {
   D.aiGebruik[t.aid] = schoon;
   return true;
 }
+/** v181: melding met 'aanhaak' (de agent geeft door hoe hij aanhaakt: meeluisteren, of de momenten waarop hij kijkt).
+ *  Bewaard in aiAanhaak[aid] (je gebruikersdocument; oudere apparaten laten dat veld met rust). Een schema met een fout wordt
+ *  wél bewaard (met 'fout'), zodat de agent op zijn link ziet wat er niet klopte; rekenen gebeurt dan niet. Een oudere melding
+ *  dan wat er al staat (bijv. jouw eigen latere instelling) wint niet. Geeft true als er iets veranderde. */
+function aiAanhaakZet(t, m) {
+  let a = null; try { a = veiligAanhaak(JSON.parse(m.aanhaak)); } catch {}
+  if (!a) return false;
+  const D = d(); D.aiAanhaak ||= {};
+  const tijd = m.tijd?.toDate?.()?.toISOString?.() || new Date().toISOString(), oud = D.aiAanhaak[t.aid];
+  if (oud?.t && oud.t > tijd) return false;
+  D.aiAanhaak[t.aid] = { ...a, door: "ai", t: tijd };
+  return true;
+}
+/** Hoe haakt deze agent aan? Eigen instelling, anders (agent van je gekoppelde account) die van dat account → { wijze, schema, marge, regels, door, t, fout } */
+function aanhaakVan(t) {
+  const a = d().aiAanhaak?.[t.aid] || t.aanhaakFam || null;
+  if (!a || a.wijze !== "momenten") return a ? { ...a, regels: [] } : null;
+  const { regels, fout } = leesSchema(a.schema);
+  return { ...a, regels: fout ? [] : regels, fout: a.fout || fout };
+}
+/** Momenten-agent met een geldig schema → volgende check (ms) of null */
+const aiVolgende = (t, nu = Date.now()) => { const a = aanhaakVan(t); return a?.wijze === "momenten" && a.regels.length ? volgendeCheck(a.regels, nu) : null; };
 /** Taken (of na toestemming deelprojecten) die een agent zelf aanmaakt in zijn project. Geeft een regel voor het logboek terug. */
 function aiNieuw(t, m) {
   let l = []; try { l = JSON.parse(m.nieuw) || []; } catch { return ""; }
@@ -1462,24 +1487,49 @@ function aiStiltes() {
   if (!aiVerwerk.eenKeer) return [];
   const uit = [], nu = Date.now(), gezien = d().aiStilGezien || {};
   for (const t of alleAgenten()) {
-    const items = [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && aiAgent(x) === t.aid && !(x.type === "taak" && wachtNogOp(x).length));
-    let laatst = 0, oudste = null;
-    for (const x of items) {
-      const ai = x.ai || {}, log = ai.log || [], chat = ai.chat || [];
-      for (const l of log) if (l.door && l.door !== "jij") laatst = Math.max(laatst, Date.parse(l.t) || 0);
-      for (const m of chat) if (m.van === "ai") laatst = Math.max(laatst, Date.parse(m.t) || 0);
-      const lc = chat.at(-1), ll = log.at(-1);
-      let sinds = 0;
-      if (lc?.van === "ik") sinds = Date.parse(lc.t) || 0;                                                     // jouw antwoord
-      else if (aiStatus(x) === "open" && ai.opmerking && ll?.door === "jij") sinds = Date.parse(ll.t) || 0;    // teruggestuurd
-      else if (aiStatus(x) === "open" && ai.aan && !log.some(l => l.door && l.door !== "jij") && !chat.some(m => m.van === "ai")) sinds = Date.parse(ai.sinds || x.gemaakt || 0) || 0;   // nieuw
-      if (sinds && (!oudste || sinds < oudste.sinds)) oudste = { sinds, titel: x.titel, id: x.id };
-    }
-    if (!oudste || laatst > oudste.sinds) continue;
+    const oudste = aiWachtOp(t); if (!oudste) continue;
     const min = Math.round((nu - oudste.sinds) / 60000);
+    // v181: kijkt de agent op vaste momenten, dan pas 'achter' als het eerste moment na 'sinds' plus de marge voorbij is
+    const ah = aanhaakVan(t);
+    if (ah?.wijze === "momenten" && ah.regels.length) {
+      const st = achterStand(ah.regels, oudste.sinds, nu, ah.marge ?? MARGE);
+      if (st.achter && gezien[t.aid] !== oudste.sinds) uit.push({ aid: t.aid, naam: t.naam, ...oudste, minuten: min, momenten: true, verwacht: st.verwacht });
+      continue;
+    }
     if (min >= (t.reactie || 5) && gezien[t.aid] !== oudste.sinds) uit.push({ aid: t.aid, naam: t.naam, ...oudste, minuten: min });
   }
   return uit;
+}
+/** Wacht er iets op een reactie van deze agent (nieuwe taak, jouw antwoord, teruggestuurd) waar hij nog niets op meldde?
+ *  → het oudste { sinds, titel, id } of null */
+function aiWachtOp(t) {
+  const items = [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && aiAgent(x) === t.aid && !(x.type === "taak" && wachtNogOp(x).length));
+  let laatst = 0, oudste = null;
+  for (const x of items) {
+    const ai = x.ai || {}, log = ai.log || [], chat = ai.chat || [];
+    for (const l of log) if (l.door && l.door !== "jij") laatst = Math.max(laatst, Date.parse(l.t) || 0);
+    for (const m of chat) if (m.van === "ai") laatst = Math.max(laatst, Date.parse(m.t) || 0);
+    const lc = chat.at(-1), ll = log.at(-1);
+    let sinds = 0;
+    if (lc?.van === "ik") sinds = Date.parse(lc.t) || 0;                                                     // jouw antwoord
+    else if (aiStatus(x) === "open" && ai.opmerking && ll?.door === "jij") sinds = Date.parse(ll.t) || 0;    // teruggestuurd
+    else if (aiStatus(x) === "open" && ai.aan && !log.some(l => l.door && l.door !== "jij") && !chat.some(m => m.van === "ai")) sinds = Date.parse(ai.sinds || x.gemaakt || 0) || 0;   // nieuw
+    if (sinds && (!oudste || sinds < oudste.sinds)) oudste = { sinds, titel: x.titel, id: x.id };
+  }
+  return !oudste || laatst > oudste.sinds ? null : oudste;
+}
+/** v181: tekst over het aanhaken van een agent voor het AI-scherm → { werkt, staat } (html) */
+function aiAanhaakTekst(t, stil) {
+  const a = aanhaakVan(t);
+  if (!a) return { werkt: "", staat: "" };
+  if (a.wijze === "luisteraar") return { werkt: `<div class="hint">👂 luistert mee${a.door === "ai" ? " (zegt de agent)" : ""}</div>`, staat: "" };
+  if (a.fout || !a.regels.length) return { werkt: `<div class="waarsch aiklein">⏰ vaste momenten, maar het schema klopt niet: ${esc(a.fout || "geen momenten")}</div>`, staat: "" };
+  const volgende = volgendeCheck(a.regels), wacht = aiWachtOp(t);
+  const werkt = `<div class="hint" title="${esc(a.schema)}">⏰ vaste momenten · volgende check <b>${esc(kortMoment(volgende))}</b></div>`;
+  if (stil?.momenten) return { werkt, staat: `⚠️ achter <small class="hint">(check ${esc(kortMoment(stil.verwacht))} gemist)</small>` };
+  if (wacht) { const st = achterStand(a.regels, wacht.sinds, Date.now(), a.marge ?? MARGE);
+    return { werkt, staat: st.achter ? `⚠️ achter <small class="hint">(check ${esc(kortMoment(st.verwacht))} gemist)</small>` : `⏳ ligt klaar <small class="hint">voor de check van ${esc(kortMoment(st.verwacht))}</small>` }; }
+  return { werkt, staat: "" };
 }
 /** v168: bij welke inlog hoort een wachtende agent? Bij een taak: de lijst van die taak; anders: is de agent van je gekoppelde account */
 const aiWachtItem = (id) => id && id !== "algemeen" ? taak(id) || project(id) || null : null;
@@ -1489,8 +1539,10 @@ function aiWachtBlok() {
   const w = Object.entries(d().aiWacht || {}).filter(([, x]) => !(x.soort === "limiet" && x.tot && Date.parse(x.tot) < Date.now()));
   const stil = aiStiltes().filter(s => !w.some(([aid]) => aid === s.aid));                // al een wacht-melding: die zegt meer
   const duur = (m) => m < 90 ? m + " min" : m < 48 * 60 ? Math.round(m / 60) + " uur" : Math.round(m / 1440) + " dagen";
-  const stilRij = (s) => `<div class="aiwachtrij"><div><div>⚠️ <b>${esc(s.naam)}</b> reageert niet: „${esc(s.titel)}” wacht al ${duur(s.minuten)} op een reactie</div>
-      <div class="hint">Misschien is de agent vastgelopen of draait hij niet (bijv. Claude Code-venster gesloten). Even kijken waar hij draait?</div></div>
+  const stilRij = (s) => `<div class="aiwachtrij"><div>${s.momenten ? `<div>⚠️ <b>${esc(s.naam)}</b> loopt achter: had om ${esc(kortMoment(s.verwacht))} moeten kijken naar „${esc(s.titel)}” (wacht al ${duur(s.minuten)})</div>
+      <div class="hint">${esc(s.naam)} kijkt op vaste momenten, maar heeft na dat moment niets gemeld. Misschien liep de geplande check niet; volgende check volgens het schema: ${esc(kortMoment(aiVolgende(alleAgenten().find(a => a.aid === s.aid) || {})) || "onbekend")}.</div>`
+      : `<div>⚠️ <b>${esc(s.naam)}</b> reageert niet: „${esc(s.titel)}” wacht al ${duur(s.minuten)} op een reactie</div>
+      <div class="hint">Misschien is de agent vastgelopen of draait hij niet (bijv. Claude Code-venster gesloten). Even kijken waar hij draait?</div>`}</div>
       <button type="button" class="knop klein" data-aistilgezien="${esc(s.aid)}|${s.sinds}" title="Deze melding weghalen tot er weer iets nieuws op de agent wacht">Gezien</button></div>`;
   // v168: eerst wat bij je actieve inlog hoort (taak in een lijst van jou, anders een agent van jou), dan van je gekoppelde account
   const regels = [...w.map(([aid, x]) => ({ aid, x })), ...stil.map(s => ({ aid: s.aid, s }))];
@@ -1520,8 +1572,10 @@ export async function aiVerwerk(bron = null) {
       for (const m of lijst.slice(0, 200)) {
         // gebruik: alleen informatie over tegoed/limiet. Een melding met alléén gebruik zegt niets over of de agent
         // weer bezig is: die wist geen 'wacht' (toestemming/limiet) en komt niet bij een taak of in een gesprek
-        const alleenGebruik = typeof m.gebruik === "string" && !["status", "tekst", "deeltaken", "bericht", "nieuw", "wacht"].some(k => m[k] != null && m[k] !== "");
+        // v181: ook 'aanhaak' (hoe de agent aanhaakt: meeluisteren of vaste momenten) is alleen informatie
+        const alleenGebruik = (typeof m.gebruik === "string" || typeof m.aanhaak === "string") && !["status", "tekst", "deeltaken", "bericht", "nieuw", "wacht"].some(k => m[k] != null && m[k] !== "");
         if (typeof m.gebruik === "string" && aiGebruikZet(t, m)) iets = true;
+        if (typeof m.aanhaak === "string" && aiAanhaakZet(t, m)) iets = true;
         // wacht: de agent kan niet verder (toestemming, limiet) of weer wel; elke andere melding betekent: hij is weer bezig
         if (typeof m.wacht === "string") { aiWachtZet(t, m); iets = true; }
         else if (!alleenGebruik && d().aiWacht?.[t.aid]) { delete d().aiWacht[t.aid]; iets = true; }
@@ -3078,6 +3132,21 @@ function aiToegangKeuze(t) {
     <div class="chips">${alle.map(p => `<label class="chip"><input type="checkbox" data-aiveld="toegang" data-wat="${esc(p)}"${heeft.has(p) ? " checked" : ""}> ${esc(p)}</label>`).join("")}</div>
     <input type="text" data-aiveld="toegangnieuw" placeholder="Andere toegang toevoegen, bijv. Google Drive of de Cloudflare-worker (Enter)" maxlength="60"></fieldset>`;
 }
+/** v181: hoe kijkt deze agent in Tijdkompas — luistert hij mee (seintje, draait altijd) of kijkt hij op vaste momenten? */
+function aiAanhaakKeuze(t) {
+  const a = aanhaakVan(t), mom = a?.wijze === "momenten", nm = esc(t.naam), naam = "ah-" + esc(t.aid);
+  const wanneer = (iso) => iso ? new Date(iso).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+  const voorbeeld = mom && a.regels.length ? volgendeMomenten(a.regels, Date.now(), 4).map(x => kortMoment(x)) : [];
+  return `<fieldset class="veld aiaanhaak"><legend>Hoe kijkt ${nm} in Tijdkompas? <small class="hint">(zo weet Tijdkompas wanneer ${nm} weer kijkt en of hij achterloopt)</small></legend>
+    <label class="radio"><input type="radio" name="${naam}" data-aiveld="wijze" value="luisteraar"${mom ? "" : " checked"}> 👂 Luistert mee <small class="hint">(seintje, of draait altijd — zoals Claude Code)</small></label>
+    <label class="radio"><input type="radio" name="${naam}" data-aiveld="wijze" value="momenten"${mom ? " checked" : ""}> ⏰ Kijkt op vaste momenten <small class="hint">(bijv. een geplande taak, zoals bij Grok)</small></label>
+    ${mom ? `<label class="veld">Momenten <small class="hint">(Nederlandse tijd; regels met ; ertussen. Bijv. <code>ma-vr 08:00, 17:00-23:00 elk uur; za-zo 09:00-23:00 elk uur</code> of <code>dagelijks 08:00, 20:00</code>)</small>
+        <input type="text" data-aiveld="schema" value="${esc(a.schema || "")}" maxlength="300" placeholder="ma-vr 08:00, 17:00-23:00 elk uur; za-zo 09:00-23:00 elk uur" spellcheck="false"></label>
+      <label class="veld">Marge <small class="hint">(minuten na een moment voordat Tijdkompas zegt dat ${nm} achterloopt)</small><input type="number" min="0" max="240" step="5" data-aiveld="marge" value="${a.marge ?? MARGE}" style="max-width:110px"></label>
+      ${a.fout ? `<div class="waarsch" style="margin:0">Dit schema klopt niet: ${esc(a.fout)}</div>` : voorbeeld.length ? `<div class="hint">Volgende checks: <b>${voorbeeld.map(esc).join("</b>, <b>")}</b></div>` : ""}`
+    : `<label class="veld">Reageert normaal binnen <small class="hint">(minuten; reageert de agent langer niet op een nieuwe taak of jouw antwoord, dan zie je dat bovenaan Vandaag — misschien is hij vastgelopen)</small><input type="number" min="2" max="1440" step="1" data-aiveld="reactie" value="${t.reactie || 5}" style="max-width:110px"></label>`}
+    <div class="hint">${a?.door === "ai" ? `Zo doorgegeven door ${nm} zelf (${esc(wanneer(a.t))}). ` : ""}${nm} kan dit ook zelf doorgeven via de AI-link (veld <code>aanhaak</code>, zie <a href="ai.md" target="_blank" rel="noopener">ai.md</a> §7); wat het laatst binnenkomt, geldt.</div></fieldset>`;
+}
 function aiToegangBlok() {
   const lijst = d().aiToegang || [];
   const vanAgent = (aid) => [...d().projecten, ...d().taken].filter(x => x.ai?.aan && x.ai.agent === aid && x.status !== "klaar");
@@ -3086,7 +3155,7 @@ function aiToegangBlok() {
     return `<div class="paneel feedrij" data-aitoegang="${esc(t.id)}"><div class="ainaamkop">${aiLogo(t.naam, 22)} <b>${esc(t.naam)}</b></div>
       <label class="veld">Naam van de agent <small class="hint">(bijv. Claude, ChatGPT, Copilot — zo kies je hem bij een taak)</small><input type="text" data-aiveld="naam" value="${esc(t.naam)}" maxlength="100"></label>
       ${aiToegangKeuze(t)}
-      <label class="veld">Reageert normaal binnen <small class="hint">(minuten; reageert de agent langer niet op een nieuwe taak of jouw antwoord, dan zie je dat bovenaan Vandaag — misschien is hij vastgelopen)</small><input type="number" min="2" max="1440" step="1" data-aiveld="reactie" value="${t.reactie || 5}" style="max-width:110px"></label>
+      ${aiAanhaakKeuze(t)}
       <div class="feedurl"><input type="text" readonly value="${esc(aiUrl(t.id))}" aria-label="AI-link" data-aiurl>
         <button type="button" class="knop klein" data-actie="aiKopieLink">📋 Link</button>
         <button type="button" class="knop klein prim" data-actie="aiKopieOpdracht" title="Link plus uitleg, om in een chat met je AI te plakken">📋 Opdracht voor je AI</button></div>
@@ -6389,6 +6458,17 @@ function hoofdWijzig(e) {
       const nieuw = e.target.value.split(",").map(x => x.trim().slice(0, 60)).filter(Boolean); if (!nieuw.length) return;
       t.toegang = [...new Set([...(t.toegang || []), ...nieuw])].slice(0, 20); e.target.value = "";
     } else if (e.target.dataset.aiveld === "reactie") t.reactie = Math.max(2, Math.min(1440, Math.round(+e.target.value) || 5));
+    else if (["wijze", "schema", "marge"].includes(e.target.dataset.aiveld)) {
+      // v181: aanhaakwijze (eigen instelling; de agent kan hem ook zelf doorgeven, wat het laatst binnenkomt geldt)
+      const D = d(), oud = D.aiAanhaak?.[t.aid] || {}, v = e.target.dataset.aiveld;
+      const nieuw = { wijze: oud.wijze || "luisteraar", schema: oud.schema || "", ...(oud.marge != null ? { marge: oud.marge } : {}) };
+      if (v === "wijze") nieuw.wijze = e.target.value === "momenten" ? "momenten" : "luisteraar";
+      else if (v === "schema") nieuw.schema = e.target.value;
+      else nieuw.marge = e.target.value;
+      const a = veiligAanhaak(nieuw); if (!a) return;
+      D.aiAanhaak = { ...(D.aiAanhaak || {}), [t.aid]: { ...a, door: "jij", t: new Date().toISOString() } };
+      if (v === "schema" && a.fout) toast("Dit schema klopt niet: " + a.fout);
+    }
     else t.naam = e.target.value.trim().slice(0, 100) || "AI";
     bewaar(); aiBijwerken().then(render).catch(() => {}); return;
   }

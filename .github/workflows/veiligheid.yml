@@ -60,6 +60,9 @@ jobs:
       - name: Test inspreken en voorlezen (Web Speech nagebootst)
         working-directory: tests
         run: node spraak.mjs
+      - name: Test aanhaken van agenten (vaste momenten, volgende check, achter)
+        working-directory: tests
+        run: node aanhaak.mjs
   regels:
     # firestore.rules echt uitvoeren in de Firestore-emulator (Java) en controleren wie wat mag (tests/regels.mjs)
     runs-on: ubuntu-latest

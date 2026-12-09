@@ -56,6 +56,9 @@ nieuwe berichten en wat klaarstaat om te beoordelen. Je <b>keurt goed</b> (dan i
 Vul bij de agent onder <b>🔔 Seintje</b> een webhook-adres in, bijvoorbeeld van <a href="https://ntfy.sh">ntfy.sh</a>, n8n, Make, Zapier, Slack, Teams of Discord, en klik op <b>Seintje testen</b>.
 De geheime link gaat nooit mee in het seintje. Het webhook-adres staat bij de AI-link alleen versleuteld: wie de link heeft, kan het niet lezen.</p>
 <p>Bij <b>Reageert normaal binnen</b> stel je in na hoeveel minuten je bovenaan Vandaag ziet dat een agent niet reageert, bijvoorbeeld omdat hij is vastgelopen.</p>
+<p><b>Kijkt de AI op vaste momenten</b> (bijvoorbeeld Grok met een geplande taak: elk uur in je vrije tijd, daarbuiten twee keer per dag)? Kies bij de agent onder <b>Hoe kijkt … in Tijdkompas?</b> voor <b>⏰ Kijkt op vaste momenten</b> en vul de momenten in, bijvoorbeeld
+<code>ma-vr 08:00, 17:00-23:00 elk uur; za-zo 09:00-23:00 elk uur</code> (Nederlandse tijd). De AI kan dit ook zelf doorgeven (veld <code>aanhaak</code>, zie <a href="ai.md">ai.md</a> §7).
+Op het AI-scherm zie je dan per agent de <b>volgende check</b>, <b>⏳ ligt klaar</b> als er iets op hem wacht, en <b>⚠️ achter</b> als hij een moment (plus de marge) heeft gemist.</p>
 
 <h2>5. Welke AI kan wat?</h2>
 <p>Een AI moet de link kunnen <b>lezen</b> (een webadres ophalen) en kunnen <b>terugmelden</b> (een POST sturen). Een gewone chat kan dat tweede vaak niet; een AI-agent met eigen gereedschap wel.</p>

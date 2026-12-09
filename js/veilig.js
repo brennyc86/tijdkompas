@@ -1,6 +1,7 @@
 // Tijdkompas — alles wat van buiten komt (gedeelde lijsten van anderen, agenda's, takenlijsten, bestanden) ontsmetten
 // voordat het in de app komt. Tekst wordt bij het tonen altijd ge-escaped (esc in app.js); dit is de tweede laag:
 // velden die in HTML-attributen of CSS belanden (id's, kleuren, iconen, links) mogen alleen veilige waarden hebben.
+import { veiligAanhaak } from "./aanhaak.js";
 
 /** Id's van lijsten, mappen, taken en koersafspraken: alleen letters, cijfers, _ en - */
 export const veiligId = (x) => typeof x === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(x);
@@ -272,6 +273,9 @@ export function ontsmet(n) {
     .slice(-500).map(([k, v]) => [k, { rol: v.rol, lijst: v.lijst }]));
   // gedeelde lijsten waar AI-agenten toch taken uit mogen krijgen (T2): alleen { <lijst-id>: true }
   n.aiGedeeldOk = Object.fromEntries(Object.entries(obj(n.aiGedeeldOk)).filter(([k, v]) => veiligId(k) && v === true).slice(0, 500).map(([k]) => [k, true]));
+  // v181: hoe elke agent aanhaakt (luistert mee of kijkt op vaste momenten), door jou of door de AI zelf ingesteld
+  n.aiAanhaak = Object.fromEntries(Object.entries(obj(n.aiAanhaak)).filter(([k]) => veiligId(k)).slice(0, 20)
+    .map(([k, v]) => { const a = veiligAanhaak(v); return [k, a ? { ...a, door: v.door === "ai" ? "ai" : "jij", t: tekst(v.t, 40) } : null]; }).filter(([, v]) => v));
   n.aiGebruik = Object.fromEntries(Object.entries(obj(n.aiGebruik)).filter(([k]) => veiligId(k)).slice(0, 20).map(([k, v]) => [k, veiligGebruik(v)]).filter(([, v]) => v));
   n.boodschappen = veiligeBoodschappen(n.boodschappen);
   n.afspraakVerzoeken = veiligeVerzoeken(n.afspraakVerzoeken);
