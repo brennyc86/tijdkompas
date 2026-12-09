@@ -135,7 +135,7 @@ for (const breed of [1280, 390]) {
     if (!/drie ontwerpen gemaakt/.test(g) || /Welke kleur/.test(g)) fout(`🔊 bij een gespreksbericht leest: "${g}"`); }
   await dlg.locator(".aistatus [data-voorlees]").click();
   { const g = (await app.evaluate(() => window.__spraak.gezegd)).map(x => x.tekst).join(" ");
-    if (!/Status: .*Laatste melding van Claude: .*Drie logo-ontwerpen/.test(g)) fout(`🔊 bij de status leest: "${g}"`); }
+    if (!/Status: .*Laatste melding van AI-agent Claude: .*Drie logo-ontwerpen/.test(g)) fout(`🔊 bij de status leest: "${g}"`); }
   await dlg.locator(".aistatus [data-voorlees]").click();
   const not = dlg.locator('textarea[name="notitie"]');
   await not.scrollIntoViewIfNeeded(); await dlg.locator('.spraakvak:has(textarea[name="notitie"]) [data-inspreek]').click();

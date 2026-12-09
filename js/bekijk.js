@@ -64,7 +64,7 @@ function toon() {
   $("#titel").textContent = info.titel || "Bekijken en testen";
   document.title = `${info.titel} — bekijken en testen`;
   $("#terugNaam").textContent = `Terug naar ${info.agent || "AI"}`;
-  $("#sub").textContent = info.klaar ? "✓ al goedgekeurd" : info.beoordelen ? `${info.agent} is klaar — bekijk en test het hieronder` : info.vraag ? `${info.agent} heeft een vraag — bekijk het hieronder en reageer` : info.bericht ? `Nieuw bericht van ${info.agent} — bekijk het hieronder en reageer` : `${info.agent} is hier nog mee bezig (niet ter beoordeling)`;
+  $("#sub").textContent = info.klaar ? "✓ al goedgekeurd" : info.beoordelen ? `AI-agent ${info.agent} is klaar — bekijk en test het hieronder` : info.vraag ? `AI-agent ${info.agent} heeft een vraag — bekijk het hieronder en reageer` : info.bericht ? `Nieuw bericht van AI-agent ${info.agent} — bekijk het hieronder en reageer` : `${info.agent} is hier nog mee bezig (niet ter beoordeling)`;
   // v172: bij een vraag of bericht (niet ter beoordeling): 'Reageren' met de tekst van de agent erbij i.p.v. goedkeuren/terugsturen
   reageren = !info.klaar && !info.beoordelen;
   $("#goed").hidden = reageren;
@@ -74,6 +74,7 @@ function toon() {
     $("#terugstuur").textContent = "💬 Versturen";
     $("#terugtekst").placeholder = `Je reactie aan ${info.agent || "AI"}…`;
     const c = $("#terugcitaat"); c.hidden = !info.laatste; c.textContent = info.laatste ? `${info.agent || "AI"}: ${info.laatste}` : "";
+    if (info.laatste) { const b = document.createElement("span"); b.className = "aiv-badge"; b.title = "Geschreven door een AI, niet door een mens"; b.textContent = "AI"; c.prepend(b, " "); c.dataset.aiGegenereerd = "ja"; c.dataset.aiNaam = info.agent || "AI"; }
   }
   if (!info.live) { $("#goed").querySelector(".lang").textContent = "Afsluiten en goedkeuren"; $("#goed").querySelector(".kort").textContent = "Goedkeuren"; }
   $("#goed").disabled = klaar || info.klaar || !info.beoordelen;

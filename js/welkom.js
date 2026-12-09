@@ -47,7 +47,7 @@ function welkomHtml() {
       <button type="button" class="welkomkeuze" data-welkom="lokaal"><b>💻 Lokaal</b><span>${esc(lokaalTekst)}</span></button>
       <button type="button" class="welkomkeuze" data-welkom="demo"><b>👀 Demo</b><span>Kijk rond met voorbeelddata. Wat je verandert, wordt niet onthouden.</span></button>
     </div>
-    <p class="welkomvoet"><button type="button" class="linkknop" data-welkom="cookies">Cookies en opslag</button> · <a href="ai-koppelen.html" target="_blank" rel="noopener">AI koppelen</a> · <a href="https://github.com/brennyc86/tijdkompas" target="_blank" rel="noopener">Over Tijdkompas</a></p>
+    <p class="welkomvoet"><span class="aiv-badge" aria-hidden="true">AI</span> Gemaakt met AI · <a href="ai-verklaring.html" target="_blank" rel="noopener">AI-verklaring</a> · <button type="button" class="linkknop" data-welkom="cookies">Cookies en opslag</button> · <a href="ai-koppelen.html" target="_blank" rel="noopener">AI koppelen</a> · <a href="https://github.com/brennyc86/tijdkompas" target="_blank" rel="noopener">Over Tijdkompas</a></p>
   </div>`;
 }
 function plek() {

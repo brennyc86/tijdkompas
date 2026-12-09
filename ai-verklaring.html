@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>AI-verklaring — Tijdkompas</title>
+<meta name="description" content="Wat in Tijdkompas met AI is gemaakt, welke AI-functies de app heeft, welke gegevens naar welke AI-dienst gaan en wie verantwoordelijk is.">
+<meta name="theme-color" content="#0f2419"><link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+:root{color-scheme:dark;--bg:#0f2419;--kaart:#17332a;--rand:#2f4e40;--tekst:#efe6cf;--meta:#a9b79f;--accent:#d8c48e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tekst);font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:820px;margin:0 auto;padding:28px 18px 60px}
+h1{font-family:Georgia,"Times New Roman",serif;font-size:30px;line-height:1.2;margin:0 0 8px}
+h2{font-family:Georgia,"Times New Roman",serif;font-size:22px;margin:36px 0 10px;border-top:1px solid var(--rand);padding-top:22px}
+h3{font-size:17px;margin:22px 0 6px}
+a{color:var(--accent)}
+.kaart{background:var(--kaart);border:1px solid var(--rand);border-radius:12px;padding:14px 16px;margin:12px 0}
+ul li{margin:4px 0}
+table{width:100%;border-collapse:collapse;font-size:15px;margin:10px 0}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--rand);vertical-align:top}
+th{color:var(--meta);font-weight:600}
+.terug{display:inline-block;margin-bottom:18px;color:var(--meta);text-decoration:none}
+.aiv-badge{display:inline-block;font:inherit;font-size:.75em;font-weight:700;line-height:1;letter-spacing:.04em;padding:.2em .4em;border:1px solid currentColor;border-radius:.35em;vertical-align:.1em;opacity:.85}
+.aiv-datum{font-size:.85em;color:var(--meta)}
+@media (max-width:620px){table{font-size:14px}th,td{padding:6px 4px}}
+</style></head><body><main>
+<a class="terug" href="./">← Terug naar Tijdkompas</a>
+
+<section class="aiv-verklaring" id="ai-verklaring" lang="nl">
+<h1><span class="aiv-badge" aria-hidden="true">AI</span> AI-verklaring</h1>
+<div class="kaart"><b>Kort:</b> Tijdkompas is volledig met AI gemaakt, onder leiding van Brendan Koster. In de app kun je zelf
+AI-agenten taken geven; alles wat een AI schrijft, staat met het label <span class="aiv-badge">AI</span> en de naam van die AI in beeld.</div>
+
+<h3>Wat is met AI gemaakt</h3>
+<ul>
+  <li>Alle programmacode van de app, de pagina's en de Worker (tijdkompas-agenda) die agenda's en AI-links doorgeeft.</li>
+  <li>De teksten in de app en de uitlegpagina's (nagekeken door Brendan).</li>
+  <li>Het logo en de iconen voor zover die als code (SVG) zijn gemaakt.</li>
+</ul>
+
+<h3>Wat is door mensen gemaakt</h3>
+<ul>
+  <li>Het idee, de wensen en alle keuzes over wat Tijdkompas moet doen en hoe het eruitziet: Brendan Koster.</li>
+  <li>Controle en testen: Brendan probeert elke wijziging uit en keurt hem goed.</li>
+</ul>
+
+<h3>Welke AI is gebruikt</h3>
+<table>
+  <thead><tr><th>Wat</th><th>AI-dienst</th><th>Taalmodel</th><th>Periode</th></tr></thead>
+  <tbody><tr><td>De hele app, Worker en website</td><td>Claude Code (Anthropic)</td><td>Claude Opus 5.5</td><td>sinds 11 november 2026</td></tr></tbody>
+</table>
+
+<h3>AI in deze app</h3>
+<p>Tijdkompas heeft AI-functies. Ze staan uit tot jij ze aanzet. Zonder AI-link en zonder sleutel werkt Tijdkompas volledig zonder AI.</p>
+<ul>
+  <li><b>AI-agenten koppelen (AI-link).</b> Je kunt een AI (bijvoorbeeld Claude, Gemini, ChatGPT of Grok) een geheime link geven.
+    Die AI leest dan de taken die jij aan hem toewijst en kan terugmelden: status, voortgang, vragen, berichten, deeltaken en
+    nieuwe taken in een project dat je hem gaf. Een AI kan een taak nooit zelf afvinken; dat doe jij. Alles wat een AI schrijft,
+    staat in Tijdkompas met het label <span class="aiv-badge">AI</span> en de naam van die AI. Je praat dan dus met een AI, niet met een mens.
+    Je kunt een AI-link altijd intrekken of vernieuwen.</li>
+  <li><b>AI automatisch laten werken.</b> Als je dat zelf instelt met een eigen API-sleutel, roept de Worker tijdkompas-agenda een
+    AI-dienst aan (Gemini, OpenAI, Grok of OpenRouter) om een taak op te pakken. Het antwoord komt terug met het label <span class="aiv-badge">AI</span>.</li>
+  <li><b>Spraak en voorlezen.</b> Inspreken en voorlezen gebruiken de spraakfuncties van je eigen browser en besturingssysteem.
+    Tijdkompas stuurt daar zelf niets voor naar een AI-dienst; afhankelijk van je browser kan de maker daarvan (bijv. Google of
+    Apple) je spraak verwerken. Bij het voorlezen zegt Tijdkompas erbij dat het een bericht van een AI-agent is.</li>
+</ul>
+
+<h3>Welke gegevens gaan naar welke AI-dienst</h3>
+<table>
+  <thead><tr><th>Functie</th><th>Wat gaat er heen</th><th>Naar wie</th></tr></thead>
+  <tbody>
+    <tr><td>AI-link</td><td>Alleen de taken en projecten die jij aan die agent geeft: titel, omschrijving, gesprek, deeltaken, logboek,
+      deadline en links naar bijlagen. De meldingen van de AI komen via dezelfde link terug.</td>
+      <td>De Worker tijdkompas-agenda (Cloudflare) zet ze klaar; wie de geheime link heeft, kan ze lezen. Dat is de AI-dienst
+      die jij de link geeft (bijvoorbeeld Anthropic, Google, OpenAI of xAI), onder de voorwaarden van die dienst.</td></tr>
+    <tr><td>Automatisch werken</td><td>Dezelfde taakgegevens als bij de AI-link, plus jouw eigen API-sleutel.</td>
+      <td>De dienst die jij kiest: Google (Gemini), OpenAI, xAI (Grok) of OpenRouter. Je sleutel staat bij de AI-link alleen
+      versleuteld; alleen de Worker kan hem gebruiken.</td></tr>
+    <tr><td>Inspreken en voorlezen</td><td>Wat je inspreekt of laat voorlezen.</td><td>De spraakdienst van je browser of
+      besturingssysteem; Tijdkompas stuurt het niet zelf door.</td></tr>
+  </tbody>
+</table>
+<p>Lijsten die in je eigen Google Drive of OneDrive staan, gaan nooit naar een AI. Taken uit lijsten die je met anderen deelt,
+gaan alleen naar een AI als je dat per lijst toestaat. Half getypte antwoorden aan een agent (concepten) blijven in je eigen
+account en gaan niet naar de AI.</p>
+
+<h3>Afbeeldingen, beeld en geluid</h3>
+<p>Voor zover bekend zijn er geen met AI gemaakte foto's, video's of geluidsopnamen gebruikt. Mocht dat ooit wel zo zijn, dan staat er een label bij.</p>
+
+<h3>Wie is verantwoordelijk</h3>
+<p>Brendan Koster is eindverantwoordelijk. Hij bepaalt wat er gemaakt wordt, geeft de AI de opdrachten, controleert het resultaat
+en test het voordat het online komt. AI maakt fouten; zie je iets wat niet klopt, laat het weten via GitHub:
+<a href="https://github.com/brennyc86/tijdkompas/issues" rel="noopener noreferrer">github.com/brennyc86/tijdkompas/issues</a>.</p>
+
+<h3>Waarom deze verklaring</h3>
+<p>Sinds 2 augustus 2026 verplicht de Europese AI-verordening (<a href="https://eur-lex.europa.eu/eli/reg/2024/1689/oj" rel="noopener noreferrer">artikel 50</a>)
+om te melden wanneer je met een AI praat en om bepaalde AI-inhoud te labelen. Dat je code of een website met AI hebt gemaakt,
+hoef je niet te melden. Wij doen het toch: we willen eerlijk zijn over wat AI is en wat niet.</p>
+<p class="aiv-datum">Laatst bijgewerkt: 9 december 2026 · format AIV-1</p>
+</section>
+
+<section class="aiv-verklaring" id="ai-statement" lang="en">
+<h2><span class="aiv-badge" aria-hidden="true">AI</span> AI statement</h2>
+<p>Tijdkompas was built entirely with AI, directed by Brendan Koster: Claude Code (Anthropic), model Claude Opus 5.5 (since
+11 November 2026). The app has optional AI features: you can give AI agents (e.g. Claude, Gemini, ChatGPT, Grok) tasks via a secret
+link, or let the Worker call an AI service (Gemini, OpenAI, Grok or OpenRouter) with your own key. Everything an AI writes is labelled
+"AI" with the name of that AI. Task data you assign to an AI is sent to that AI's service; speech input and read-aloud use your
+browser's speech features. Brendan Koster is responsible for everything published here: he directs, reviews and tests the work.
+The EU AI Act (Art. 50) requires disclosure when you interact with AI; disclosing AI-written code is not required, but we do it
+anyway. Report mistakes via <a href="https://github.com/brennyc86/tijdkompas/issues" rel="noopener noreferrer">GitHub issues</a>.</p>
+<p class="aiv-datum">Last updated: 9 December 2026 · format AIV-1</p>
+</section>
+</main></body></html>

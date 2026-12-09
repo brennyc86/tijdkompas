@@ -273,7 +273,13 @@ export const leestVoor = () => leest;
 function tekstVan(blok, metTitel) {
   if (!blok) return [];
   const titel = metTitel ? (blok.querySelector(".ititel")?.textContent || "").trim() : "";
-  const teksten = [...blok.querySelectorAll(".aitekst")].map(x => x.textContent.trim()).filter(Boolean);
+  // v185: bij tekst van een AI zeggen dat het van een AI-agent komt (één keer per agent per blok)
+  const gezegd = new Set();
+  const teksten = [...blok.querySelectorAll(".aitekst")].map(x => {
+    const t = x.textContent.trim(), naam = x.dataset?.aiNaam || x.closest?.("[data-ai-naam]")?.dataset?.aiNaam || "";
+    if (!t || !naam || gezegd.has(naam)) return t;
+    gezegd.add(naam); return `Bericht van AI-agent ${naam}: ${t}`;
+  }).filter(Boolean);
   return [titel ? `Taak: ${titel}.` : "", ...teksten].filter(Boolean);
 }
 
