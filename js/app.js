@@ -979,16 +979,18 @@ function vandaagAgenda() {
   const buur = (r) => vandaagVenster(new Date(dag.getFullYear(), dag.getMonth(), dag.getDate() + r), W, act).leeg;
   const spoel = (r) => { if (!V.leeg && !buur(r)) return "";
     const z = vdZoek(dag, r, W, act); if (!z) return "";
-    const naam = `${DAG[z.dag.getDay()]} ${z.dag.getDate()}`, lang = `${DAGLANG[z.dag.getDay()]} ${z.dag.getDate()} ${MAAND[z.dag.getMonth()]}`;
-    return `<button type="button" class="knop vdspoel" data-actie="vdDag" data-w="${z.stap}" title="${r > 0 ? "Door" : "Terug"} naar ${esc(lang)}: de ${r > 0 ? "eerstvolgende" : "vorige"} dag met iets in je agenda">${r > 0 ? `${esc(naam)} ⏩` : `⏪ ${esc(naam)}`}</button>`; };
+    // v191: zelfde vorm als ◀ ▶, met twee pijlen en alleen kort dag + datum ("MA 14-12")
+    const p2 = (n) => String(n).padStart(2, "0"), naam = `${DAG[z.dag.getDay()].toUpperCase()} ${p2(z.dag.getDate())}-${p2(z.dag.getMonth() + 1)}`, lang = `${DAGLANG[z.dag.getDay()]} ${z.dag.getDate()} ${MAAND[z.dag.getMonth()]}`;
+    const pijl = `<span class="vdpijl2" aria-hidden="true">${r > 0 ? "▶▶" : "◀◀"}</span>`;
+    return `<button type="button" class="knop vdspoel" data-actie="vdDag" data-w="${z.stap}" aria-label="${r > 0 ? "Door" : "Terug"} naar ${esc(lang)}" title="${r > 0 ? "Door" : "Terug"} naar ${esc(lang)}: de ${r > 0 ? "eerstvolgende" : "vorige"} dag met iets in je agenda">${r > 0 ? `${esc(naam)} ${pijl}` : `${pijl} ${esc(naam)}`}</button>`; };
   const wanneer = { "-1": "gisteren", 1: "morgen" }[vdVerschuif];
   const datum = `${DAGLANG[dag.getDay()].replace(/^./, c => c.toUpperCase())} ${dag.getDate()} ${MAAND[dag.getMonth()]}${dag.getFullYear() !== nu.getFullYear() ? " " + dag.getFullYear() : ""}`;
   const M = vdMaat(V.totU - V.vanU);
   return `<h3 class="metknop">${vdVerschuif ? "In je agenda" : "Vandaag in je agenda"} <a class="knop klein" href="#agenda" title="De hele week in de agenda">📅 Agenda</a></h3>
     <div class="vdblok">
-      <div class="vdnav">${spoel(-1)}<button type="button" class="knop" data-actie="vdDag" data-w="-1" aria-label="Een dag eerder" title="Een dag eerder">◀</button>
-        <button type="button" class="knop${vdVerschuif ? "" : " prim"}" data-actie="vdDag" data-w="0" title="Terug naar vandaag">Vandaag</button>
-        <button type="button" class="knop" data-actie="vdDag" data-w="1" aria-label="Een dag later" title="Een dag later">▶</button>${spoel(1)}</div>
+      <div class="vdnav"><span class="vdnavl">${spoel(-1)}<button type="button" class="knop" data-actie="vdDag" data-w="-1" aria-label="Een dag eerder" title="Een dag eerder">◀</button></span>
+        <button type="button" class="knop vdnu${vdVerschuif ? "" : " prim"}" data-actie="vdDag" data-w="0" title="Terug naar vandaag">Vandaag</button>
+        <span class="vdnavr"><button type="button" class="knop" data-actie="vdDag" data-w="1" aria-label="Een dag later" title="Een dag later">▶</button>${spoel(1)}</span></div>
       <div class="vdkop2"><span class="vddatum" data-vddag="${dagStr(dag)}"><b>${esc(datum)}</b>${wanneer ? ` (${wanneer})` : ""}</span>
         ${V.leeg ? "" : `<span class="dagtijduitleg">${esc(V.uitleg)}</span>`}</div>
       ${V.leeg ? `<div class="vdvrij">🌴 ${esc(V.uitleg)}</div>` : `<div class="dagscroll" data-fvan="${V.vanU}" data-ftot="${V.totU}" data-uurh="${M.uurH}" data-vandaag="${dagStr(nu)}" style="height:${M.kolom}px">
@@ -1341,8 +1343,8 @@ function aiBekijkKnop(x) {
   if (!url) return "";
   // v173: kan de site niet in een frame (weigert insluiten of heeft een inlog nodig), dan opent de knop de testomgeving zelf in een
   // nieuw tabblad — daar ben je ingelogd en zie je echt wat er gebeurd is. De knoppen blijven dan hier in Tijdkompas.
-  if (!insluitbaar(url)) return `<a class="knop klein aibekijk" data-extern href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="Opent de testomgeving in een nieuw tabblad (daar ben je ingelogd). ${aiTerBeoordeling(x) ? "Goedkeuren of terugsturen" : "Reageren"} doe je daarna hier in Tijdkompas.">🔍 Bekijken en testen</a>`;
-  return `<a class="knop klein aibekijk" href="bekijk.html?taak=${encodeURIComponent(x.id)}" target="_blank" rel="noopener" title="Opent in een nieuw tabblad: de testomgeving met bovenin de knoppen ${aiTerBeoordeling(x) ? "goedkeuren en terugsturen" : "om te reageren"}">🔍 Bekijken en testen</a>`;
+  if (!insluitbaar(url)) return `<a class="knop klein aibekijk" data-extern href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="Opent de testomgeving in een nieuw tabblad (daar ben je ingelogd). ${aiTerBeoordeling(x) ? "Goedkeuren of terugsturen" : "Reageren"} doe je daarna hier in Tijdkompas.">🔍 <span class="klang">Bekijken en testen</span><span class="kkort">Bekijken</span></a>`;
+  return `<a class="knop klein aibekijk" href="bekijk.html?taak=${encodeURIComponent(x.id)}" target="_blank" rel="noopener" title="Opent in een nieuw tabblad: de testomgeving met bovenin de knoppen ${aiTerBeoordeling(x) ? "goedkeuren en terugsturen" : "om te reageren"}">🔍 <span class="klang">Bekijken en testen</span><span class="kkort">Bekijken</span></a>`;
 }
 /** Reageervak (vraag/bericht) met de knoppen; met testlink staat 🔍 vooraan in de knoppenrij en krijgt het tekstvak de hele breedte */
 function aiInvoer(x, vak, knoppen) {
@@ -1355,9 +1357,9 @@ function aiKlaarKnoppen(x, goedTekst = "✓ Goedkeuren", extra = "") {
   const wachtLive = lk.includes("⏳");   // akkoord al gegeven (oude knop 🚀 of 'Alles live zetten'): de agent is ermee bezig
   const bekijk = aiBekijkKnop(x);
   const goed = (test || aiLiveOpen(x)) && !wachtLive
-    ? `<button type="button" class="knop klein prim" data-aigoedlive="${x.id}" data-aitype="${x.type}" title="Goedkeuren en ${naam} akkoord geven om het live te zetten; daarmee is de taak voor jou af (${naam} meldt zich alleen nog als het niet lukt)">🚀 Goedkeuren en live zetten</button>`
+    ? `<button type="button" class="knop klein prim" data-aigoedlive="${x.id}" data-aitype="${x.type}" title="Goedkeuren en ${naam} akkoord geven om het live te zetten; daarmee is de taak voor jou af (${naam} meldt zich alleen nog als het niet lukt)">🚀 <span class="klang">Goedkeuren en live zetten</span><span class="kkort">Goedkeuren + live</span></button>`
     : `${wachtLive ? lk : ""}<button type="button" class="knop klein prim" data-aigoed="${x.id}" data-aitype="${x.type}">${goedTekst}</button>`;
-  return `<div class="aiknoppen">${bekijk}${goed}<button type="button" class="knop klein" data-aiterug="${x.id}" data-aitype="${x.type}">↩ Terug naar ${naam}</button>${extra ? `<span class="aiknopscheid" aria-hidden="true"></span>${extra}` : ""}</div>`;
+  return `<div class="aiknoppen">${bekijk}${goed}<button type="button" class="knop klein" data-aiterug="${x.id}" data-aitype="${x.type}">↩ <span class="klang">Terug naar ${naam}</span><span class="kkort">Terug</span></button>${extra ? `<span class="aiknopscheid" aria-hidden="true"></span>${extra}` : ""}</div>`;
 }
 /** Eén kaart per taak ter beoordeling: titel, agent, wat hij schreef (volledig, met enters en links) en de knoppen */
 function aiKlaarKaart(x) {

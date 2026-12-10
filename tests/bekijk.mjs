@@ -82,7 +82,11 @@ for (const breed of [1280, 390]) {
   if (!/logo links/.test(tekst) || !/menu rechts/.test(tekst)) fout("b1: bericht niet volledig zichtbaar");
   // tikvlakken op telefoon niet over elkaar en binnen beeld
   if (breed < 500) {
-    for (const b of await kaart(app, "b1").locator(".aiknoppen > *").all()) { const r = await b.boundingBox(); if (!r || r.x < 0 || r.x + r.width > breed + 1) fout(`b1: knop buiten beeld op ${breed}px: ${JSON.stringify(r)}`); }
+    // v191: één rij die horizontaal scrolt (Brendan: liever scrollen dan onder elkaar); 🔍 en Goedkeuren staan zonder scrollen in beeld
+    const kn = await kaart(app, "b1").locator(".aiknoppen").evaluate(rij => ({ scroll: getComputedStyle(rij).overflowX, knoppen: [...rij.querySelectorAll(".knop")].map(b => ({ t: b.innerText.replace(/\s+/g, " ").trim(), r: b.getBoundingClientRect().toJSON() })) }));
+    for (const b of kn.knoppen.filter(x => /Bekijken|Goedkeuren/.test(x.t))) if (b.r.left < 0 || b.r.right > breed + 1) fout(`b1: ${b.t} buiten beeld op ${breed}px: ${JSON.stringify(b.r)}`);
+    if (kn.scroll !== "auto" || kn.knoppen.some(x => Math.abs(x.r.top - kn.knoppen[0].r.top) > 3)) fout(`b1: knoppen niet in één scrollbare rij op ${breed}px: ` + JSON.stringify(kn));
+    if (!kn.knoppen.some(x => x.t === "🚀 Goedkeuren + live")) fout("b1: op een smal scherm geen korte tekst 'Goedkeuren + live': " + kn.knoppen.map(x => x.t).join(" | "));
   }
   // 1. Bekijken en testen → nieuw tabblad met kopbalk en frame
   const [bek] = await Promise.all([ctx.waitForEvent("page"), kaart(app, "b1").locator("a[href^='bekijk']").click()]);
@@ -127,7 +131,7 @@ for (const breed of [1280, 390]) {
   for (const [id, begin] of [["b3", "https://github.com/"], ["b7", "https://autiuit.nl/?aut=bon&a=1909"]]) {
     const a = kaart(app, id).locator("a.aibekijk");
     const h = await a.evaluate(x => ({ href: x.getAttribute("href"), doel: x.target, tekst: x.textContent, extern: x.hasAttribute("data-extern") })).catch(() => null);
-    if (!h || !h.href.startsWith(begin) || h.doel !== "_blank" || !h.extern || h.tekst !== "🔍 Bekijken en testen") fout(`${id}: 🔍 opent de site niet direct: ${JSON.stringify(h)}`);
+    if (!h || !h.href.startsWith(begin) || h.doel !== "_blank" || !h.extern || h.tekst !== "🔍 Bekijken en testenBekijken") fout(`${id}: 🔍 opent de site niet direct: ${JSON.stringify(h)}`);
     if (!(await kaart(app, id).locator("[data-aigoedlive], [data-aigoed]").count()) || !(await kaart(app, id).locator("[data-aiterug]").count())) fout(`${id}: knoppen niet meer in Tijdkompas`);
   }
   { const [site] = await Promise.all([ctx.waitForEvent("page"), kaart(app, "b7").locator("a.aibekijk").click()]);

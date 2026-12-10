@@ -68,25 +68,27 @@ const stand = () => app.evaluate(() => ({
   vink: document.querySelector(".aigedemptvink")?.textContent.trim() || "" }));
 // 1. gegroepeerd per project
 if (process.env.TK_SHOT) await app.screenshot({ path: process.env.TK_SHOT, fullPage: true });
-// v190: knoppen bij 'ter beoordeling' in één rij met ruimte ertussen; 🔇 Dempen los (uiterst rechts), nooit naast of onder Goedkeuren
+// v191: knoppen bij 'ter beoordeling' rechts uitgelijnd in één rij met ruimte ertussen; 🔇 Dempen als laatste (rechts), na een scheiding.
+// Smal scherm: niet onder elkaar maar horizontaal scrollen; begint met Goedkeuren in beeld (Dempen mag buiten beeld vallen).
 for (const breed of [1280, 390]) {
   await app.setViewportSize({ width: breed, height: 900 }); await app.waitForTimeout(300);
   const k = await app.evaluate(() => {
-    const kaart = document.querySelector(".aiklaar"), rij = kaart?.querySelector(".aiknoppen");
+    const rij = document.querySelector(".aiklaar .aiknoppen");
     if (!rij) return null;
-    const knoppen = [...rij.querySelectorAll(".knop")].map(b => ({ t: b.textContent.trim(), r: b.getBoundingClientRect().toJSON() }));
-    return { knoppen, dempInRij: !!rij.querySelector(".aidemp"), laatste: knoppen.at(-1)?.t, rijR: rij.getBoundingClientRect().right };
+    const r = rij.getBoundingClientRect();
+    return { knoppen: [...rij.querySelectorAll(".knop")].map(b => ({ t: b.textContent.trim(), r: b.getBoundingClientRect().toJSON() })), scheid: !!rij.querySelector(".aiknopscheid + .aidemp"),
+             links: r.left, rechts: r.right, scrollLeft: rij.scrollLeft, past: rij.scrollWidth <= rij.clientWidth + 1, overflow: getComputedStyle(rij).overflowX };
   });
   if (!k) { fout(`${breed}px: geen knoppenrij bij ter beoordeling`); continue; }
-  const goed = k.knoppen.find(x => /Goedkeuren/.test(x.t)), demp = k.knoppen.find(x => /Dempen/.test(x.t));
-  const naast = k.knoppen.slice(1).map((x, i) => { const v = k.knoppen[i]; return Math.abs(x.r.top - v.r.top) < 4 ? x.r.left - v.r.right : null; }).filter(x => x !== null);
-  const onder = goed && demp && demp.r.top >= goed.r.bottom - 1 && demp.r.left < goed.r.right && demp.r.right > goed.r.left;
-  const vlak = goed && demp && Math.abs(demp.r.top - goed.r.top) < 4 && demp.r.left - goed.r.right < 40;
-  if (!k.dempInRij || !/Dempen/.test(k.laatste)) fout(`${breed}px: Dempen niet als laatste in de knoppenrij: ` + JSON.stringify(k.knoppen.map(x => x.t)));
-  else if (naast.some(g => g < 12)) fout(`${breed}px: knoppen te dicht op elkaar: ` + JSON.stringify(naast));
-  else if (onder || vlak) fout(`${breed}px: Dempen staat direct onder of naast Goedkeuren: ` + JSON.stringify({ goed: goed.r, demp: demp.r }));
-  else if (Math.abs(demp.r.right - k.rijR) > 2) fout(`${breed}px: Dempen staat niet rechts: ` + JSON.stringify({ demp: demp.r.right, rij: k.rijR }));
-  else ok(`${breed}px: knoppen ruim uit elkaar (≥ 12 px), 🔇 Dempen los rechts, niet bij Goedkeuren`);
+  const goed = k.knoppen.find(x => /Goedkeuren/.test(x.t)), laatste = k.knoppen.at(-1);
+  const gaten = k.knoppen.slice(1).map((x, i) => x.r.left - k.knoppen[i].r.right);
+  const eenRij = k.knoppen.every(x => Math.abs(x.r.top - k.knoppen[0].r.top) < 4);
+  if (!/Dempen/.test(laatste?.t || "") || !k.scheid) fout(`${breed}px: Dempen niet als laatste na de scheiding: ` + JSON.stringify(k.knoppen.map(x => x.t)));
+  else if (!eenRij) fout(`${breed}px: knoppen niet in één rij: ` + JSON.stringify(k.knoppen.map(x => x.r.top)));
+  else if (gaten.some(g => g < 12)) fout(`${breed}px: knoppen te dicht op elkaar: ` + JSON.stringify(gaten));
+  else if (k.past && (Math.abs(laatste.r.right - k.rechts) > 3 || k.knoppen[0].r.left - k.links < 20)) fout(`${breed}px: knoppen niet rechts uitgelijnd: ` + JSON.stringify({ eerste: k.knoppen[0].r.left, laatste: laatste.r.right, rij: [k.links, k.rechts] }));
+  else if (!k.past && (k.overflow !== "auto" || k.scrollLeft !== 0 || !goed || goed.r.left < k.links - 1 || goed.r.right > k.rechts + 1)) fout(`${breed}px: smal scherm: niet scrollbaar of Goedkeuren niet in beeld: ` + JSON.stringify({ k, goed: goed?.r }));
+  else ok(`${breed}px: ${k.past ? "rechts uitgelijnd" : "één rij, horizontaal scrollen, Goedkeuren in beeld"}; ≥ 12 px ertussen; 🔇 Dempen als laatste na de scheiding`);
   if (process.env.TK_SHOTS) await app.locator(".aiklaar").first().screenshot({ path: `${process.env.TK_SHOTS}/tk-knoppen-${breed}.png` });
 }
 await app.setViewportSize({ width: 1280, height: 900 }); await app.waitForTimeout(300);

@@ -186,10 +186,17 @@ inlog("uidHoofd");
   const KORT = ["zo", "ma", "di", "wo", "do", "vr", "za"];
   // morgen is leeg: vandaag al een doorspoelknop naar overmorgen, met de dag erbij
   const sp = main.querySelector(".vdspoel[data-w='2']");
-  if (!sp || !sp.textContent.includes(`${KORT[overmorgen.getDay()]} ${overmorgen.getDate()}`) || !sp.textContent.includes("⏩")) fout(`Doorspoelen: geen ⏩ naar overmorgen (${main.querySelector(".vdnav")?.textContent.replace(/\s+/g, " ")})`);
+  // v191: zelfde vorm als ◀ ▶ met twee pijlen en alleen "MA 14-12" (dag in hoofdletters, dd-mm)
+  const p2 = (n) => String(n).padStart(2, "0"), kortLabel = `${KORT[overmorgen.getDay()].toUpperCase()} ${p2(overmorgen.getDate())}-${p2(overmorgen.getMonth() + 1)}`;
+  if (!sp || sp.textContent.replace(/\s+/g, " ").trim() !== `${kortLabel} ▶▶`) fout(`Doorspoelen: niet "${kortLabel} ▶▶" naar overmorgen (${main.querySelector(".vdnav")?.textContent.replace(/\s+/g, " ")})`);
+  // vaste plekken: links (doorspoelen, ◀) | Vandaag | rechts (▶, doorspoelen) — Vandaag altijd het middelste vak
+  const nav = main.querySelector(".vdnav"), vakken = [...(nav?.children || [])];
+  if (vakken.length !== 3 || !vakken[0].matches(".vdnavl") || !vakken[1].matches(".vdnu[data-w='0']") || !vakken[2].matches(".vdnavr")
+      || vakken[0].lastElementChild?.dataset.w !== "-1" || vakken[2].firstElementChild?.dataset.w !== "1") fout("Dagknoppen: geen vaste plekken (links | Vandaag | rechts): " + nav?.innerHTML.slice(0, 300));
   if (main.querySelector(".vdspoel[data-w^='-']")) fout("Doorspoelen: ⏪ terwijl gisteren en vandaag iets hebben");
   stap += 3000; klik(main.querySelector('[data-actie="vdDag"][data-w="1"]'));
-  if (!main.querySelector(".vdspoel[data-w='-1']") || !main.querySelector(".vdspoel[data-w='1']")) fout("Doorspoelen: op een lege dag geen ⏪ en ⏩");
+  if (!main.querySelector(".vdspoel[data-w='-1']") || !main.querySelector(".vdspoel[data-w='1']")) fout("Doorspoelen: op een lege dag geen ◀◀ en ▶▶");
+  if (!/^◀◀ [A-Z]{2} \d\d-\d\d$/.test(main.querySelector(".vdspoel[data-w='-1']")?.textContent.replace(/\s+/g, " ").trim() || "") || main.querySelector(".vdnav .vdnavl .vdspoel + [data-w='-1']") === null) fout("Doorspoelen terug: niet '◀◀ MA 14-12' links naast ◀");
   const dt = main.querySelector(".vddatum")?.textContent || "";
   if (!dt.startsWith(naam + " " + morgen.getDate())) fout(`Dagkeuze: datum "${dt}" i.p.v. ${naam} ${morgen.getDate()}`);
   if (main.querySelector(".dagscroll")) fout("Dagkeuze: vrije dag (werkinlog) toont toch een tijdlijn");

@@ -929,12 +929,12 @@ a.koersitem{text-decoration:none;color:inherit}
 .aiwachtrij+.aiwachtrij{border-top:1px solid var(--rand);padding-top:10px}
 .paneel.aiactie{border:1px solid var(--q-delegeren);background:color-mix(in srgb,var(--q-delegeren) 10%,var(--kaart));display:flex;flex-direction:column;gap:8px}
 .paneel.aiactie .aitekst{white-space:pre-wrap}
-.paneel.aiactie .aiknoppen{display:flex;gap:12px 14px;flex-wrap:wrap}
+.paneel.aiactie .aiknoppen{display:flex;gap:12px 14px}
 .aibeoordeel{border-left:3px solid var(--q-delegeren)}
 .airij{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--rand)}
 .airij .ibody{flex:1;min-width:0}
 .airij .ititel{font-weight:600;color:inherit;text-decoration:none}
-.aiknoppen{display:flex;gap:12px 14px;flex-wrap:wrap;align-items:center}
+.aiknoppen{display:flex;gap:12px 14px;align-items:center}
 /* v172: reageervak met 🔍 Bekijken en testen: tekstvak over de hele breedte, daaronder de knoppen (🔍 vooraan, zoals bij ter beoordeling) */
 .aiinvoer.metbekijk{flex-wrap:wrap}
 .aiinvoer.metbekijk>.spraakvak,.aiinvoer.metbekijk>textarea{flex-basis:100%}
@@ -1045,7 +1045,7 @@ dialog.mdlg{width:min(520px,calc(100vw - 16px));padding:14px;overflow:auto}
   .airij{flex-wrap:wrap}
   .airij .ibody{flex-basis:100%}
   .aiklaar .aiknoppen{margin-top:4px}
-  .aiklaar .aiknoppen .knop:not(.aidemp){flex:1 1 auto;justify-content:center;min-height:40px}
+  .aiklaar .aiknoppen .knop{min-height:40px}
 }
 /* v139: toegang per AI-agent */
 .aitoegangen{border:0;padding:0;margin:8px 0}
@@ -1133,7 +1133,7 @@ body.bekijk{display:flex;flex-direction:column;height:100vh;height:100dvh;min-he
 .bkop .merknaam{font-family:Georgia,"Times New Roman",serif;color:var(--accent);font-weight:600}
 .btitel{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
 .btitel b,.btitel small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bknoppen{display:flex;gap:12px;flex:none;align-items:center;flex-wrap:wrap}
+.bknoppen{display:flex;gap:12px;flex:none;align-items:center}
 .bknoppen .knop{min-height:36px}
 .bekijk .kort{display:none}
 .bterug{display:flex;flex-direction:column;gap:6px;padding:8px 12px;background:var(--paneel);border-bottom:1px solid var(--rand);flex:none}
@@ -1152,7 +1152,7 @@ body.bekijk{display:flex;flex-direction:column;height:100vh;height:100dvh;min-he
   .bekijk .kort{display:inline}
   .btitel{flex:1 1 0}
   .bknoppen{flex:1 1 100%}
-  .bknoppen .knop{flex:1;justify-content:center;min-height:44px}
+  .bknoppen .knop{min-height:44px}
   .bknoppen #apart{flex:0 0 auto}
 }
 /* v167: 🎤 inspreken en 🔊 voorlezen */
@@ -1204,9 +1204,16 @@ body.bekijk{display:flex;flex-direction:column;height:100vh;height:100dvh;min-he
 /* v176: dag kiezen, de datum, en de hele dag binnen bereik door te scrollen */
 /* v177: één blok: bovenin de knoppen, daaronder (net andere kleur) de dag en het venster, dan de dag zelf */
 .vdblok{border:1px solid var(--rand);border-radius:var(--r);overflow:hidden;background:var(--paneel)}
-.vdnav{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px;padding:8px}
-.vdnav .knop{min-width:44px;min-height:40px;justify-content:center}
-.vdnav .vdspoel{font-size:13px;padding:6px 10px}
+/* v191: vaste plekken — Vandaag precies in het midden (twee gelijke zijkolommen), ◀ en ▶ er direct naast, doorspoelen erbuiten;
+   een ontbrekende doorspoelknop laat niets verschuiven */
+.vdnav{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:6px;padding:8px}
+.vdnavl,.vdnavr{display:flex;align-items:center;gap:6px;min-width:0}
+.vdnavl{justify-content:flex-end}.vdnavr{justify-content:flex-start}
+.vdnav .knop{min-width:44px;min-height:40px;justify-content:center;flex:none}
+.vdnav .vdspoel{font-size:13px;padding:6px 10px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.vdpijl2{letter-spacing:-.32em;margin-right:.32em}
+@media (max-width:420px){.vdnav{gap:4px;padding:8px 0}.vdnavl,.vdnavr{gap:4px}.vdnav .knop{min-width:32px;padding-left:6px;padding-right:6px}.vdnav .vdnu{padding-left:12px;padding-right:12px}.vdnav .vdspoel{font-size:12px;padding-left:4px;padding-right:4px}}
+@media (max-width:380px){.vdnav .vdnu{font-size:14px;padding-left:8px;padding-right:8px}.vdnav .vdspoel{font-size:11px}.vdpijl2{letter-spacing:-.4em}}
 .vdkop2{display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:2px 10px;padding:6px 12px;text-align:center;background:var(--bg2);border-top:1px solid var(--rand);border-bottom:1px solid var(--rand)}
 .vddatum{font-size:15px}
 .vdkop2 .dagtijduitleg{font-size:12.5px;color:var(--meta)}
@@ -1311,6 +1318,15 @@ body.welkomopen{overflow:hidden}
 .airij.aigedempt{opacity:.6}
 .aiprojkop .aiplus{margin-left:6px;padding:0 9px;line-height:1.5}
 /* v190: knoppen bij 'ter beoordeling' ruim uit elkaar; 🔇 Dempen los, uiterst rechts en rustig (niet per ongeluk i.p.v. Goedkeuren) */
-.aiknopscheid{flex:1 0 12px;align-self:stretch;min-width:12px;border-left:1px dashed var(--rand);margin-left:4px}
-.aiknoppen .aidemp{background:transparent;border-style:dashed;color:var(--meta);font-weight:normal;flex:0 0 auto;margin-left:auto}
+/* v191: rechts uitgelijnd, één rij; past het niet, dan horizontaal scrollen (begint links, zodat Goedkeuren in beeld is;
+   🔇 Dempen als laatste rechts, mag dan buiten beeld vallen). margin-left:auto i.p.v. justify-content:flex-end: anders valt
+   het begin bij te weinig ruimte links buiten de scrollbare strook. */
+.aiknoppen,.bknoppen{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;padding-bottom:2px;max-width:100%}
+.aiknoppen::before,.bknoppen::before{content:"";margin-left:auto;margin-right:-12px}   /* ook als de eerste knop verborgen is (bekijk: Apart) */
+.aiknoppen>*,.bknoppen>*{flex:0 0 auto;white-space:nowrap}
+.aiknopscheid{flex:0 0 auto;align-self:stretch;width:0;border-left:1px dashed var(--rand)}
+.aiknoppen .aidemp{background:transparent;border-style:dashed;color:var(--meta);font-weight:normal}
 .bterugknoppen{gap:12px}
+/* v191: op een smal scherm kortere knopteksten, zodat 🔍 en Goedkeuren zonder scrollen in beeld staan */
+.kkort{display:none}
+@media (max-width:600px){.aiknoppen .klang{display:none}.aiknoppen .kkort{display:inline}}
