@@ -4,6 +4,7 @@
 // die allebei synchroniseren kunnen botsen. De knoppen gaan via een BroadcastChannel (alleen binnen deze site) naar één open
 // Tijdkompas-tabblad, dat ze uitvoert met precies dezelfde code als de knoppen in de app (zie "Bekijk-tabblad" in app.js).
 import "./kader.js";   // eerst: niet in een frame van een andere site (de knoppen keuren goed)
+import { titelSuffix } from "./omgeving.js";   // v192: TEST-balk op test-omgevingen
 import { testlinkVan, veiligeTestlink, insluitbaar } from "./testlink.js";
 import { spraakKnopBij, spraakStart } from "./spraak.js";
 
@@ -72,7 +73,7 @@ function lokaleInfo() {
 }
 function toon() {
   $("#titel").textContent = info.titel || "Bekijken en testen";
-  document.title = `${info.titel} — bekijken en testen`;
+  document.title = `${info.titel} — bekijken en testen${titelSuffix}`;
   $("#terugNaam").textContent = `Terug naar ${info.agent || "AI"}`;
   $("#sub").textContent = info.klaar ? "✓ al goedgekeurd" : info.beoordelen ? `AI-agent ${info.agent} is klaar — bekijk en test het hieronder` : info.vraag ? `AI-agent ${info.agent} heeft een vraag — bekijk het hieronder en reageer` : info.bericht ? `Nieuw bericht van AI-agent ${info.agent} — bekijk het hieronder en reageer` : `${info.agent} is hier nog mee bezig (niet ter beoordeling)`;
   // v172: bij een vraag of bericht (niet ter beoordeling): 'Reageren' met de tekst van de agent erbij i.p.v. goedkeuren/terugsturen

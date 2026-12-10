@@ -1,0 +1,28 @@
+{
+  "name": "Tijdkompas TEST BV",
+  "short_name": "TK TEST BV",
+  "description": "Planner voor werk, privé en hobby met Eisenhower-matrix en automatisch inroosteren. Testomgeving van de bedrijfsversie.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f2419",
+  "theme_color": "#6c3fa0",
+  "lang": "nl",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "share_target": {
+    "action": "./",
+    "method": "GET",
+    "params": {
+      "title": "titel",
+      "text": "tekst",
+      "url": "url"
+    }
+  }
+}

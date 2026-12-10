@@ -1,5 +1,6 @@
 // Tijdkompas — gebruikersinterface
 import "./kader.js";   // eerst: niet starten in een frame van een andere site (clickjacking)
+import "./omgeving.js";   // v192: test/testbv: balk bovenin, titel en manifest met de naam van de omgeving
 import { modus, mag } from "./toestemming.js";   // v182: modus (cloud/lokaal/demo) en wat er bewaard mag worden; bewaakt de opslag vanaf het begin
 import { startWelkom, modusBalk, openWelkom, cookieVenster, toonWelkom } from "./welkom.js";
 import { opslag, bewaar, bewaarStil, KWADRANTEN, kwadrant, IMPACTVAKKEN, impactVak, isAi, aiStatus, AISTATUS, aiProject, aiAgent, agentNaam, overzicht, project, taak, takenVan, projectVoortgang, isLang, deelprojecten, ouderVan, projectIcoon, zelfInTePlannen, allesVan,

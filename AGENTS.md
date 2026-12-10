@@ -17,10 +17,25 @@ zijn eigen opslag in de browser). Gebruik relatieve paden of `location.origin`, 
   `curl -s -H "Authorization: token <git-token>" -X POST https://api.github.com/repos/brennyc86/tijdkompas-nl/actions/workflows/spiegel.yml/dispatches -d '{"ref":"main"}'`
   (de 5-minuten-cron van GitHub is onbetrouwbaar) en controleer dat https://tijdkompas.nl/sw.js dezelfde versie geeft als github.io; faalt de
   run op deploy-pages (storing bij GitHub), dan opnieuw draaien.
-- Nieuwe inlog- of API-instellingen gelden voor **beide** herkomsten: Firebase (geautoriseerde domeinen), Google OAuth
-  (JavaScript-herkomsten), de herkomstenlijst `HERKOMST` in de Worker, en Azure (redirect-URI; voor tijdkompas.nl bewust nog niet).
+- Nieuwe inlog- of API-instellingen gelden voor **alle** herkomsten (ook test.tijdkompas.nl en testbv.tijdkompas.nl): Firebase
+  (geautoriseerde domeinen), Google OAuth (JavaScript-herkomsten), de Google-API-sleutel (websitebeperking), de herkomstenlijst
+  `HERKOMST` in de Worker, en Azure (redirect-URI; voor tijdkompas.nl en de testomgevingen bewust nog niet).
 `main` staat dus meteen live, op dezelfde site als alle gegevens van de gebruiker: daarom komt er niets op `main` zonder
 dat de eigenaar het heeft bekeken (zie Vaste regels, punt 4).
+
+### Testomgeving (sinds 10 dec 2026, v192)
+Tijdkompas heeft nu een testomgeving op Brendans eigen server (Hetzner, HestiaCP), gevoed door de git-tak **`test`**:
+- https://test.tijdkompas.nl/ — test van de gewone versie; https://testbv.tijdkompas.nl/ — test van de bedrijfsversie
+  (voorlopig zelfde backend; `bedrijf: true` in `js/omgeving.js` voor later). Een cron op de server rolt de tak `test` uit naar beide.
+- `js/omgeving.js` bepaalt de omgeving op het adres (`live` / `test` / `testbv`) en toont op test een balk "TEST" / "TEST BV",
+  met de naam in de titel en het manifest. Elk adres heeft zijn eigen opslag in de browser.
+- **Werkwijze:** een nieuwe versie gaat eerst naar de tak `test`. In je melding de regel `Testlink: https://test.tijdkompas.nl`
+  (of testbv) en een deeltaak "Live zetten …". Pas na de 🚀 van Brendan gaat dezelfde stand naar `main` (github.io), daarna de
+  spiegel tijdkompas-nl starten en beide adressen controleren (zie hierboven).
+- Kleine spoedfixes mogen direct op `main` (alleen wie dat mag, zie Vaste regels); werk dan meteen ook `test` bij.
+- `test` loopt nooit achter op `main`: na elke nieuwe stand op `main` wordt `main` in `test` samengevoegd (fast-forward of merge).
+- De spiegel tijdkompas-nl volgt alleen `main`; de Veiligheidstest (Actions) draait op elke tak, dus ook op `test`.
+- tijdkompas.nl zelf blijft voorlopig op GitHub Pages; overzetten naar de server pas als test/testbv goed bevallen.
 Taal in code, commentaar, commits en UI: **Nederlands**.
 
 ## Bestanden
@@ -34,6 +49,7 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
 | `js/koppeling.js`, `js/sync.js` | Google Agenda / Outlook-koppeling |
 | `js/schijf.js` | lijsten in eigen Drive/OneDrive |
 | `js/kader.js` | eerste import van `app.js`: start niet in een frame van een andere site (clickjacking) |
+| `js/omgeving.js`, `manifest-test.webmanifest`, `manifest-testbv.webmanifest` | omgeving per adres (live/test/testbv): balk, titel en manifest op de testomgevingen (v192) |
 | `js/bestanden.js` | bestanden bij taken (uploaden, downloadlink, verwijderen) via het doorgeefluik; het bestand staat in Workers KV, de gegevens in `bestanden` van de taak |
 | `bekijk.html`, `js/bekijk.js` | bekijk-tabblad (`bekijk.html?taak=<id>`): testomgeving van een AI-taak in een frame met bovenin goedkeuren/terugsturen; geen eigen cloudverbinding, de knoppen gaan via een BroadcastChannel naar het open Tijdkompas-tabblad |
 | `ai-verklaring.html` | v185: AI-verklaring (format AIV-1, NL + korte EN; bron: `/mnt/claude-data/projecten/ai-verklaring/sites/tijdkompas.md`): wat met AI gemaakt is, AI-functies, welke gegevens naar welke AI-dienst gaan. Geen scripts, strikte CSP. Gelinkt vanuit de voettekst (onder elke pagina, in `render()`), de welkomstpagina, Instellingen → Overig en ai-koppelen.html. **Regel:** het label is in het Nederlands `AI (KI)` (Brendan, v186: heeft een taal een eigen afkorting, dan beide; de meest gebruikte vooraan, de andere tussen haakjes; in het Engels alleen `AI`); alles wat een AI schreef krijgt `aiBadge()`/`aiLabel(naam)` en `data-ai-gegenereerd="ja"` (+ `data-ai-naam` op `.aitekst`, dan zegt voorlezen "Bericht van AI-agent <naam>"); nieuwe AI-functie of AI-dienst → deze pagina bijwerken. |
@@ -75,6 +91,7 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
 | `tests/ai-groep.mjs` | browsertest (Playwright, lokaal; niet in Actions; serveert de repo zelf): v188 AI-scherm per (hoofd)project met kopjes (v189: ＋ nieuwe AI-taak in dat project), projectknopjes aan/uit (v189: alleen projecten met iets op het scherm, één knop Alles aan/uit) (`instellingen.aiProjUit`, onthouden), dempen van taken ter beoordeling (`instellingen.aiGedempt`; telt niet mee, vinkje om te tonen, komt terug bij een nieuw bericht of vraag van de agent), ontsmetten; v190/v191: knoppen bij ter beoordeling rechts uitgelijnd in één rij, ≥ 12 px uit elkaar, 🔇 Dempen als laatste na een scheiding; smal scherm: horizontaal scrollen met Goedkeuren in beeld (1280 en 390 px) |
 | `tests/dicteren.mjs` | browsertest (Playwright, lokaal; niet in Actions; serveert de repo zelf, herkenning nagebootst): v190 dicteren blijft aan tijdens typen/Enter/cursor verplaatsen, tekst op de cursorplek, eigen tekst en verbeteringen nooit overschreven, herstart na stilte van de browser (1280 en 390 px aanraak) |
 | `tests/vandaag-nav.mjs` | browsertest (Playwright, lokaal; niet in Actions; serveert de repo zelf): v191 dagknoppen boven Vandaag in je agenda — Vandaag precies in het midden, ◀/▶ en Vandaag verschuiven niet bij 3/4/5 knoppen, alles in één rij binnen beeld (1280, 390 en 360 px) |
+| `tests/omgeving.mjs` | omgeving per adres (`js/omgeving.js`, v192): live / test.tijdkompas.nl / testbv.tijdkompas.nl, lijkende adressen geen test, balk + titel + manifest + themakleur alleen op test, manifesten geldig, in de cache van de service worker (ook in Actions) |
 | `tests/overzetten.mjs` | v186: lokale gegevens overzetten (`voegSamen`): leeg account, samenvoegen zonder dubbele, lijst van een ander blijft apart, id-botsingen, verwijzingen, tweede keer niets dubbel; en via de echte synchronisatie (Firestore nagebootst) — nieuwe lijsten met eigenaar, bestaande taken blijven, niets in de lijst van een ander (ook in Actions) |
 | `tests/mobiel-nav.mjs` | browsertest (Playwright, lokaal; niet in Actions; zonder `TK_URL` serveert hij de repo zelf via `page.route`): op telefoonformaat de schuivende onderbalk (ook Instellingen, teken aan de rand als er meer is), elk menu-item in beeld schuiven en aantikken met rijke data, controleren dat niets over de onderbalk ligt (ook geen weggegane melding), tikvlakken ≥ 48×56 px, de juiste pagina opent, en ⚙️ rechtsboven in de kopbalk |
 
@@ -110,6 +127,7 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
   per taak, zet af werk op "beoordelen" en rond nooit zelf een project af.
 - Staat iets in een test-/schaduwomgeving met een openbare link: regel `Testlink: https://…` in je melding en deeltaak "Live zetten …"
   toevoegen; pas live na 🚀 (zie `ai.md` §6). Zonder testomgeving: geen testlink en geen deeltaak "Live zetten".
+  Voor Tijdkompas zelf is die testomgeving test.tijdkompas.nl / testbv.tijdkompas.nl (tak `test`, zie "Testomgeving" bovenaan).
   De regel `Testlink:` alleen voor de testomgeving van díe taak, nooit als voorbeeld (anders krijgt de eigenaar onterecht 🚀).
   Na goedkeuren (ook na 🚀) is de taak voor de eigenaar af: geen verslag meer sturen; alleen een korte `tekst` in het logboek,
   of een `vraag` als live zetten niet lukt (v174: berichten bij een goedgekeurde taak komen stil binnen).

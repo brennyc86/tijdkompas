@@ -30,6 +30,9 @@ jobs:
       - name: Test Vandaag in je agenda (venster werk/privé, nu-lijn, geen titels van je andere inlog)
         working-directory: tests
         run: node vandaag-agenda.mjs
+      - name: Test omgeving per adres (live / test.tijdkompas.nl / testbv.tijdkompas.nl)
+        working-directory: tests
+        run: node omgeving.mjs
       - name: Test Ook tonen in (in een lijst van jou nooit licht, ook deelprojecten, blokken in agenda en Vandaag)
         working-directory: tests
         run: node ook-tonen-in.mjs

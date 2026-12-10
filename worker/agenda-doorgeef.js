@@ -8,9 +8,9 @@
 // En: /bestand… — bestanden bij taken (schets, sjabloon, resultaat van een agent) in Cloudflare Workers KV (binding
 // BESTANDEN, gratis in het Workers-plan). Zonder die binding staan bestanden uit en werkt de rest gewoon. Zie "Bestanden bij taken" verderop.
 const TOEGESTAAN = [/^outlook\.live\.com$/, /^outlook\.office365\.com$/, /^outlook\.office\.com$/, /(^|\.)calendar\.google\.com$/, /(^|\.)icloud\.com$/];
-// Herkomsten die de app mogen gebruiken: het oude adres (github.io/tijdkompas) en het eigen domein (v178). De eerste is de standaard
-// in de CORS-kop voor een onbekende herkomst; laat github.io voorlopig vooraan staan tot tijdkompas.nl live is.
-const HERKOMST = ["https://brennyc86.github.io", "https://tijdkompas.nl", "https://www.tijdkompas.nl"];
+// Herkomsten die de app mogen gebruiken: het oude adres (github.io/tijdkompas), het eigen domein (v178) en de testomgevingen op
+// Brendans server (v192: test.tijdkompas.nl, testbv.tijdkompas.nl). De eerste is de standaard in de CORS-kop voor een onbekende herkomst.
+const HERKOMST = ["https://brennyc86.github.io", "https://tijdkompas.nl", "https://www.tijdkompas.nl", "https://test.tijdkompas.nl", "https://testbv.tijdkompas.nl"];
 const FIREBASE_PROJECT = "brennycc86-apps";
 const FEED = /^\/feed\/([A-Za-z0-9_-]{32,64})\.ics$/;
 

@@ -13,8 +13,8 @@ export function veiligeTestlink(u) {
     return p.protocol === "https:" && !p.username && !p.password && p.hostname.includes(".") ? p.href : "";
   } catch { return ""; }
 }
-/** v174: een link naar Tijdkompas zelf is geen testomgeving (Tijdkompas heeft er geen: live = test). Telt dus niet als testlink,
- *  anders krijg je onterecht '🚀 Goedkeuren en live zetten'. */
+/** v174: een link naar de live-versie van Tijdkompas is geen testomgeving. Telt dus niet als testlink, anders krijg je onterecht
+ *  '🚀 Goedkeuren en live zetten'. v192: test.tijdkompas.nl en testbv.tijdkompas.nl zijn wél testomgevingen (exacte hostnamen hieronder). */
 export function isTijdkompas(u) {
   try {
     const p = new URL(u), h = p.hostname.toLowerCase();
@@ -39,7 +39,7 @@ export function testlinkVan(x) {
 /** Sites die zich (vrijwel) nooit in een frame laten tonen (X-Frame-Options / frame-ancestors) of een inlog nodig hebben:
  *  dan meteen apart openen. v173: ook de eigen sites met inlog (WordPress e.d.): in een frame van een andere site stuurt de browser
  *  de inlog-cookies niet mee, dus je ziet daar een inlog- of foutpagina in plaats van wat er gebeurd is. */
-const NIET_INSLUITBAAR = ["autiuit.nl", "koster.cc", "brendan.koster.cc", "wordpress.com", "wp.com", "github.com", "gitlab.com", "bitbucket.org", "google.com", "accounts.google.com", "docs.google.com", "drive.google.com",
+const NIET_INSLUITBAAR = ["tijdkompas.nl", "autiuit.nl", "koster.cc", "brendan.koster.cc", "wordpress.com", "wp.com", "github.com", "gitlab.com", "bitbucket.org", "google.com", "accounts.google.com", "docs.google.com", "drive.google.com",
   "microsoft.com", "live.com", "office.com", "sharepoint.com", "onedrive.live.com", "1drv.ms", "figma.com", "notion.so", "x.com", "twitter.com",
   "facebook.com", "instagram.com", "linkedin.com", "youtube.com", "apple.com", "icloud.com", "dropbox.com", "chatgpt.com", "claude.ai"];
 /** Een adres dat op een app of inlog lijkt: een zoekvraag (?aut=…&a=…; niet ?v=2 of utm_… om de cache te omzeilen), of een pad als /wp-admin, /login, /account, /dashboard, /beheer… */
