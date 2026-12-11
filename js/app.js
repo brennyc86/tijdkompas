@@ -13,6 +13,7 @@ import { familieHaak, planAutomatisch, werkGeplandBij, doelDatum, harde, priorit
 import { ids, verbindingen as alleVerbindingen, heeft, isVerlopen, voorbereiden, koppelGoogle, koppelMs, vernieuw, ontkoppel, zonderDoel, koppelHaak, neemGedeeldeOver, blijvendHaak, maakBlijvend, blijvendMogelijk, vernieuwStil, vergeetSleutels } from "./koppeling.js";
 import { schijf, opSchijf, startSchijf, schijfVerbindingen, verplaats, synchroniseerAlles, naamVan, lijstWeg } from "./schijf.js";
 import { schil, opSchil, schilHaak, startSchil, kopieerAlles } from "./schil.js";   // v193: kopie in je eigen Drive/OneDrive (schil fase 1)
+import { schilLijst, opSchilLijst, startSchilLijst, stemAllesAf, maakSchilLijst, stopSchilLijst, schilLijsten, kanSchilLijst, bronVan } from "./schillijst.js";   // v194: schil-lijst (fase 2)
 import { verversAgendas, zetNaarAgendas, verversLinks, linkBron, doelAgendaVan, standaardAgenda, agendaNaam, AGENDA_STANDAARD, eigenAgenda, viaEigenaar, vingerafdruk, kanVerplaatsen, verplaatsAgendaAfspraak, schrijfAgendas, maakAfspraak, verwijderAgendaAfspraak, kanVerwijderen, wijzigAgendaAfspraak, zetReisNaarAgendas, reisNaarAgendaAan, haalReisUitAgendas, reisStand, reisSleutel, reisDoel } from "./sync.js";
 import { syncTaken, takenVerbindingen, koppelTakenlijst, takenlijstVan, takenVerbindingVan, takenBesluit, dubbelDaar, dubbelDaarUitvoeren } from "./takensync.js";
 import { kiesEmoji, voorstellen } from "./emoji.js";
@@ -810,6 +811,7 @@ opSchijf(() => { if (document.activeElement?.matches?.("input,select,textarea"))
 // v193 schil: alleen kopiëren als alles geladen is (ingelogd: cloud volledig, geen laadfouten); scherm bijwerken bij Instellingen
 schilHaak.klaar = () => !ingelogd() || (allesEchtGeladen() && !laadFouten().length);
 opSchil(() => { if (location.hash.startsWith("#instellingen") && !document.activeElement?.matches?.("input,select,textarea")) render(); });
+opSchilLijst(() => { if (location.hash.startsWith("#instellingen") && !document.activeElement?.matches?.("input,select,textarea")) render(); });
 
 function demoBanner() {
   return d().demo && modus !== "demo" ? `<div class="banner"><span>🧭 Je kijkt naar <b>voorbeelddata</b>. Speel ermee — en begin schoon zodra je zover bent.</span>
@@ -3250,7 +3252,7 @@ function schilBlok() {
         ${stuk("map", ms ? "Map (Apps › Tijdkompas)" : "Map Tijdkompas", ms ? "OneDrive → Apps → Tijdkompas: kopie van je lijsten, taken en instellingen" : "Zichtbare map Tijdkompas in je Google Drive: kopie van je lijsten, taken en instellingen")}
         ${stuk("taken", ms ? "To Do" : "Google Taken", "Je takenlijsten, projecten staan er als taak")}${heeft(v, "taken") ? `<span class="hint">${nLijst} ${nLijst === 1 ? "lijst" : "lijsten"} gekoppeld</span>` : ""}
         ${stuk("agenda", ms ? "Outlook-agenda" : "Google Agenda", "Afspraken lezen en ingeplande blokken in je agenda zetten")}
-      </div>${kaart}</div>
+      </div>${kaart}${heeft(v, "map") ? schilLijstDeel(v) : ""}</div>
     ${heeft(v, "map") ? `<div class="schilknop">${!ms && st.map && st.map !== "approot" ? `<a class="knop klein" href="https://drive.google.com/drive/folders/${encodeURIComponent(st.map)}" target="_blank" rel="noopener">📁 Map openen</a>` : ""}
       <button class="knop klein" data-actie="schilNu" ${schil.bezig ? "disabled" : ""}>Nu kopiëren</button>
       <button class="knop klein gevaar" data-actie="schilUit" title="Stopt met kopiëren op dit apparaat; de map en de bestanden blijven staan">Uit</button></div>` : ""}
@@ -3259,9 +3261,29 @@ function schilBlok() {
   <p class="hint">Je gegevens ook in je eigen Google Drive of OneDrive, zichtbaar en van jou: een map <b>Tijdkompas</b> met een LEESMIJ, een leesbaar overzicht
     en een kopie van je eigen lijsten, projecten, taken, koers en instellingen. Tijdkompas ziet alleen die map, niet je andere bestanden.
     Taken staan in Google Taken / To Do (projecten als taak), afspraken in je agenda.
-    <b>Fase 1: alleen kopiëren.</b> De Tijdkompas-cloud blijft voorlopig de bron en verandert niet; na elke kopie leest Tijdkompas het bestand terug ter controle.
+    <b>Alleen kopiëren en parallel:</b> de Tijdkompas-cloud blijft gewoon bijgewerkt en er wordt niets gewist; na elke kopie leest Tijdkompas het bestand terug ter controle.
     Geheime links en sleutels gaan nooit mee.</p>
   ${acc.length ? `<div class="lijst">${acc.map(rij).join("")}</div>` : `<div class="leeg">Koppel eerst hierboven een Google- of Microsoft-account.</div>`}`;
+}
+
+// v194 schil-lijst: per account met map: welke lijsten "in je eigen opslag wonen" en er één bij maken
+function schilLijstDeel(v) {
+  const st = schilLijst.stand[v.id] || {}, f = schilLijst.fout[v.id], mijn = schilLijsten().filter(x => x.vId === v.id);
+  const tijd = (t) => new Date(t).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
+  const kan = d().overzichten.filter(o => !mijn.some(x => x.lijstId === o.id) && bronVan(o.id).startsWith(v.id + "|") && !kanSchilLijst(o.id));
+  const rij = (x) => { const o = overzicht(x.lijstId), tl = d().takenlijsten?.[bronVan(x.lijstId)];
+    return `<div class="schillijst" data-lijst="${esc(x.lijstId)}">🛡 <b>${esc(o ? `${o.icoon || ""} ${o.naam}` : x.naam)}</b>
+      <span class="hint">↔ ${v.soort === "ms" ? "To Do" : "Google Taken"}${tl?.naam ? ` „${esc(tl.naam)}”` : ""}${!o || !tl ? " · niet actief op dit apparaat" : ""}</span>
+      <button class="knop klein" data-actie="schilLijstStop" title="Geen schil-lijst meer: haalt de lijst uit het bestand in je map; in Tijdkompas en de cloud verandert niets">Stoppen</button></div>`; };
+  return `<div class="schillijsten"><div class="hint"><b>Schil-lijst</b> (fase 2): een lijst die in je eigen opslag woont — taken in ${v.soort === "ms" ? "To Do" : "Google Taken"},
+    de rest (matrix, duur, streefdatum, wie, AI…) in je map. De Tijdkompas-cloud wordt gewoon parallel bijgewerkt; er wordt nooit iets gewist.</div>
+    ${mijn.map(rij).join("")}
+    ${mijn.length ? `<div class="imeta">${schilLijst.bezig ? "afstemmen…" : f ? `<span style="color:var(--oranje)">⚠️ ${esc(f)}</span>`
+      : st.t ? `${st.gecontroleerd === false ? "⚠️ niet gecontroleerd" : "✓ gecontroleerd"} · ${tijd(st.t)} · ${st.tellers?.items ?? 0} taken/projecten in je map · ${st.verschil ? `<span style="color:var(--oranje)">${st.verschil} verschillen met Tijdkompas</span>` : "geen verschil met Tijdkompas"}${st.overgenomen ? ` · ${st.overgenomen} overgenomen uit je map` : ""}` : "nog niet afgestemd op dit apparaat"}</div>` : ""}
+    ${kan.length ? `<div class="schilnieuw"><select aria-label="Lijst die schil-lijst wordt">${kan.map(o => `<option value="${esc(o.id)}">${esc(o.icoon || "")} ${esc(o.naam)}</option>`).join("")}</select>
+      <button class="knop klein" data-actie="schilLijstMaak" ${schilLijst.bezig ? "disabled" : ""}>🛡 Maak schil-lijst</button></div>`
+      : mijn.length ? "" : `<div class="hint">Koppel eerst een lijst aan een takenlijst van dit account (Instellingen → Lijsten → Takenlijst), dan kun je hem hier schil-lijst maken.</div>`}
+  </div>`;
 }
 
 // ---------- waar ingeplande blokken standaard komen ----------
@@ -3933,7 +3955,7 @@ async function doeKoppel(soort, doel = "agenda+taken", lijstId = null, email = "
     else if (doelen.includes("map")) {
       if (!heeft(v, "map")) throw new Error("Geen toestemming voor de map Tijdkompas gekregen; probeer opnieuw en vink het aan");
       toast(`Map Tijdkompas in ${soort === "ms" ? "OneDrive" : "Google Drive"} van ${v.email} aan — eerste kopie wordt gemaakt…`);
-      startSchil(); render();
+      startSchil(); startSchilLijst(); render();
       await kopieerAlles({ altijd: true });
       const f = schil.fout[v.id];
       toast(f ? `Kopie naar ${v.email} niet gelukt: ${f}` : `Kopie in je ${soort === "ms" ? "OneDrive" : "Google Drive"} gemaakt en gecontroleerd ✓`);
@@ -6688,7 +6710,21 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
         d().bezet = d().bezet.filter(b => !String(b.bron).startsWith(v.id + "|")); bewaar(); toast("Ontkoppeld"); render();
       }
     }
-    else if (a === "schilNu") { el.disabled = true; await kopieerAlles({ altijd: true }); const f = Object.values(schil.fout)[0]; toast(f ? `Kopie niet (helemaal) gelukt: ${f}` : "Kopie gemaakt en gecontroleerd ✓"); render(); }
+    else if (a === "schilLijstMaak") {
+      const id = el.closest(".schilnieuw")?.querySelector("select")?.value; if (!id) return;
+      el.disabled = true;
+      try { await maakSchilLijst(id); toast(`„${overzicht(id)?.naam}” is nu een schil-lijst: alles staat in je map en is gecontroleerd ✓`); }
+      catch (e) { toast("Schil-lijst maken lukte niet: " + (e.message || e)); }
+      render();
+    }
+    else if (a === "schilLijstStop") {
+      const id = el.closest("[data-lijst]").dataset.lijst;
+      if (confirm(`„${overzicht(id)?.naam || "Deze lijst"}” geen schil-lijst meer?\nDe lijst blijft gewoon in Tijdkompas en in de cloud staan, met alle taken. Alleen het bestand in je map wordt bijgewerkt.`)) {
+        try { await stopSchilLijst(id); toast("Gestopt"); } catch (e) { toast("Stoppen lukte niet: " + (e.message || e)); }
+        render();
+      }
+    }
+    else if (a === "schilNu") { el.disabled = true; await kopieerAlles({ altijd: true }); await stemAllesAf(); const f = Object.values(schil.fout)[0] || Object.values(schilLijst.fout)[0]; toast(f ? `Kopie niet (helemaal) gelukt: ${f}` : "Kopie gemaakt en gecontroleerd ✓"); render(); }
     else if (a === "schilUit") {
       const v = alleVerbindingen().find(x => x.id === el.closest("[data-verb]").dataset.verb);
       if (v && confirm(`Stoppen met kopiëren naar ${v.email}?\nDe map Tijdkompas en de bestanden erin blijven gewoon staan; je kunt ze zelf weggooien.`)) { await zonderDoel(v, "map"); toast("Kopiëren gestopt"); render(); }
@@ -6995,6 +7031,7 @@ voorbereiden();
 if (modus === "cloud" && mag("inlog.sessie")) cloudStart();
 startSchijf();
 startSchil();
+startSchilLijst();
 startWelkom({ cloud, opCloud, cloudStart, login, foutTekst, uitloggen, toast, render, verbindingen: alleVerbindingen, voorbereiden, koppelingenWeg: vergeetSleutels,
   accountVenster: () => $("#accountKnop").click() });
 verbindingen().filter(isVerlopen).forEach(v => verlopenSessies.set(v.id, v));

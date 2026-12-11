@@ -36,6 +36,9 @@ jobs:
       - name: Test schil fase 1 (kopie in je eigen Drive/OneDrive, alleen kopiëren, geen geheimen, map-doel alleen op dit apparaat)
         working-directory: tests
         run: node schil.mjs
+      - name: Test schil fase 2 (schil-lijst 3-wegs afstemmen, nooit hier weggooien, uploaden in delen)
+        working-directory: tests
+        run: node schillijst.mjs
       - name: Test Ook tonen in (in een lijst van jou nooit licht, ook deelprojecten, blokken in agenda en Vandaag)
         working-directory: tests
         run: node ook-tonen-in.mjs

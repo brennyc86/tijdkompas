@@ -123,9 +123,33 @@ async function googleMap(v) {
     description: "Je eigen gegevens uit Tijdkompas (zie LEESMIJ.txt)" }) });
   return n.id;
 }
+// Grote bestanden (> 4 MB) in delen uploaden: Google accepteert in één keer tot 5 MB, OneDrive tot 4 MB.
+// Een deel is 3840 KiB: een veelvoud van 256 KiB (Google) én 320 KiB (OneDrive).
+export const GROOT = 4 * 1024 * 1024, BROK = 3840 * 1024;
+async function delenNaar(plek, bytes, dienst) {
+  let antwoord = null;
+  for (let a = 0; a < bytes.length; a += BROK) {
+    const b = Math.min(a + BROK, bytes.length);
+    const x = await fetch(plek, { method: "PUT", body: bytes.slice(a, b), headers: { "Content-Range": `bytes ${a}-${b - 1}/${bytes.length}` } });
+    if (x.status === 308 || x.status === 202) continue;            // Google: 308, OneDrive: 202 = volgende deel
+    if (!x.ok) throw new Error(`${dienst} ${x.status} bij uploaden in delen`);
+    antwoord = await x.json().catch(() => ({}));
+  }
+  return antwoord || {};
+}
+async function googleInDelen(v, id, map, naam, tekst, type) {
+  const bytes = new TextEncoder().encode(tekst);
+  const r = await api(v, id ? `${GU}/${id}?uploadType=resumable&fields=id` : `${GU}?uploadType=resumable&fields=id`, { method: id ? "PATCH" : "POST",
+    body: JSON.stringify(id ? {} : { name: naam, parents: [map] }), ruw: true,
+    headers: { "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Type": type, "X-Upload-Content-Length": String(bytes.length) } });
+  const plek = r.ok && r.headers.get("Location");
+  if (!plek) throw new Error(`Google ${r.status}: uploaden in delen kon niet starten`);
+  return (await delenNaar(plek, bytes, "Google")).id || id;
+}
 async function googleZet(v, map, naam, tekst, type) {
   const r = await api(v, `${GD}?q=${q(`name='${naam}' and '${map}' in parents and trashed=false`)}&fields=files(id)&spaces=drive`);
   const id = r.files?.[0]?.id;
+  if (tekst.length > GROOT / 4 && new TextEncoder().encode(tekst).length > GROOT) return googleInDelen(v, id, map, naam, tekst, type);
   if (id) { await api(v, `${GU}/${id}?uploadType=media&fields=id`, { method: "PATCH", body: tekst, headers: { "Content-Type": type } }); return id; }
   const grens = "tk" + Math.random().toString(36).slice(2);
   const body = `--${grens}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: naam, parents: [map] })}\r\n` +
@@ -137,6 +161,11 @@ const googleLees = (v, id) => api(v, `${GD}/${id}?alt=media`, { tekst: true });
 // ---------- OneDrive (Apps › Tijdkompas) ----------
 const MG = "https://graph.microsoft.com/v1.0/me/drive/special/approot";
 async function msZet(v, naam, tekst, type) {
+  if (tekst.length > GROOT / 4 && new TextEncoder().encode(tekst).length > GROOT) {
+    const s = await api(v, `${MG}:/${encodeURIComponent(naam)}:/createUploadSession`, { method: "POST", body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "replace" } }) });
+    if (!s?.uploadUrl) throw new Error("OneDrive gaf geen uploadadres");
+    return (await delenNaar(s.uploadUrl, new TextEncoder().encode(tekst), "OneDrive")).id || naam;   // uploadUrl: zonder Authorization
+  }
   const r = await api(v, `${MG}:/${encodeURIComponent(naam)}:/content`, { method: "PUT", body: tekst, headers: { "Content-Type": type } });
   return r?.id || naam;
 }
@@ -146,6 +175,26 @@ async function msLees(v, naam) {
   const r = await fetch(meta["@microsoft.graph.downloadUrl"]);
   if (!r.ok) throw new Error("OneDrive " + r.status);
   return r.text();
+}
+
+// ---------- algemeen: een bestand in de map van dit account (voor de schil-lijst) ----------
+const mapMemo = new Map();   // vId → { id, t }: niet bij elke aanroep de map opnieuw zoeken
+async function mapVan(v) {
+  const m = mapMemo.get(v.id);
+  if (m && Date.now() - m.t < 60e3) return m.id;
+  const id = await googleMap(v); (schil.stand[v.id] ||= {}).map = id; bewaarStand();
+  mapMemo.set(v.id, { id, t: Date.now() }); return id;
+}
+/** Schrijft een bestand in de map (Google: map Tijdkompas; OneDrive: Apps › Tijdkompas). Grote bestanden in delen. Geeft het bestand-id. */
+export async function schrijfInMap(v, naam, tekst, type = "application/json") {
+  return v.soort === "google" ? googleZet(v, await mapVan(v), naam, tekst, type) : msZet(v, naam, tekst, type);
+}
+/** Leest een bestand uit de map (of null als het er niet is) */
+export async function leesUitMap(v, naam) {
+  if (v.soort !== "google") return msLees(v, naam);
+  const map = await mapVan(v);
+  const r = await api(v, `${GD}?q=${q(`name='${naam}' and '${map}' in parents and trashed=false`)}&fields=files(id)&spaces=drive`);
+  return r.files?.[0]?.id ? googleLees(v, r.files[0].id) : null;
 }
 
 // ---------- kopiëren met controle ----------

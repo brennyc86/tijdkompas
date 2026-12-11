@@ -1338,3 +1338,9 @@ body.welkomopen{overflow:hidden}
 .schilrij{flex-wrap:wrap}
 .schilrij .schilknop{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 @media (max-width:600px){.schilrij .schilknop{flex-basis:100%;padding-left:48px}}
+/* v194: schil-lijsten in Je eigen opslag */
+.schillijsten{margin-top:8px;display:flex;flex-direction:column;gap:6px}
+.schillijst{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.schillijst .knop{margin-left:auto}
+.schilnieuw{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.schilnieuw select{max-width:100%}

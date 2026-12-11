@@ -368,6 +368,7 @@ export async function api(v, url, opties = {}) {
     }
     throw new VerlopenFout(v);
   }
+  if (opties.ruw) return r;   // v193: het hele antwoord (kopteksten, 308 bij uploaden in delen)
   if ((r.status === 404 || r.status === 410) && opties.weg) return null;
   if (!r.ok) { const f = new Error(`${v.soort === "ms" ? "Microsoft" : "Google"} ${r.status}: ${(await r.text()).slice(0, 180)}`); f.status = r.status; throw f; }
   if (r.status === 204 || opties.tekst) return opties.tekst ? r.text() : null;
