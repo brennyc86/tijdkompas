@@ -4,7 +4,10 @@
 //  K3 items met logboek; koppellinks en API-sleutels van de automatische AI overnemen (niet dubbel); dicht/open; samenvoegen
 //     met een ander apparaat (wat hier gewijzigd is wint, niet de klok)
 //  K4 er gaat niets uit de kluis naar een AI (cloud.js/brievenbus kent de kluis niet)
-//  K5 beheerde omgeving (testbv): nooit een kluis in een privé-Drive; beleid per omgeving
+//  K5 beheerde omgeving (testbv): nooit een kluis in een privé-Drive; beleid per omgeving (ook 'Je eigen opslag')
+//  K6 (v202) standaard zonder wachtwoord: accountsleutel in de app-opslag (Google appDataFolder / OneDrive approot), op het apparaat
+//     als niet-exporteerbare CryptoKey; nieuw apparaat opent vanzelf; extra wachtwoord aan/uit; nooit overschrijven als een ander
+//     apparaat de beveiliging veranderde; zonder toestemming drive.appdata niets schrijven
 import path from "path";
 import { fileURLToPath } from "url";
 
@@ -87,6 +90,66 @@ if (K.kluis.items.length !== 5) fout("K3: na heropenen niet alles terug: " + K.k
   if (!K.kluis.items.some(i => i.id === "kAnder") || K.kluis.items.find(i => i.id === eigen.id)?.waarde !== "sk-CLAUDE-ALLEEN-2") fout("K3: samenvoegen met een ander apparaat verloor iets");
 }
 
+// ---------- K6 (v202) standaard zonder wachtwoord: accountsleutel in de app-opslag van je account ----------
+{
+  const opslag = new Map(), idb = new Map();
+  const echtLees = K.kluisHaak.sleutelLees, echtSchrijf = K.kluisHaak.sleutelSchrijf;
+  // de echte haak: Google zonder drive.appdata → status 'toestemming' (en NIETS geschreven)
+  K.kluisHaak.idb = () => undefined;
+  verb = { id: "g2", soort: "google", doelen: ["agenda", "taken"] };
+  await K.kluisStart();
+  geweigerd = false; try { await K.kluisMaak(); } catch (e) { geweigerd = /drive\.appdata/.test(e.message); }
+  if (!geweigerd || map.has("g2/" + K.KLUISBESTAND)) fout("K6: zonder toestemming drive.appdata toch een kluis gemaakt");
+  // nagebootste app-opslag + IndexedDB
+  K.kluisHaak.sleutelLees = async (v) => opslag.get(v.id) ?? null;
+  K.kluisHaak.sleutelSchrijf = async (v, t) => { opslag.set(v.id, t); };
+  K.kluisHaak.idb = () => ({ open() { const r = {}; setTimeout(() => { r.result = { close() {}, transaction() { const tx = {}; const st = {
+    get(k) { const q = { result: idb.get(k) }; setTimeout(() => tx.oncomplete()); return q; },
+    put(v, k) { idb.set(k, v); setTimeout(() => tx.oncomplete()); return {}; }, delete(k) { idb.delete(k); setTimeout(() => tx.oncomplete()); return {}; } };
+    tx.objectStore = () => st; return tx; } }; r.onsuccess(); }); return r; } });
+  verb = { id: "g2", soort: "google", doelen: ["agenda", "taken", "schijf"] };
+  await K.kluisStart();
+  // eerste item: kluis gaat vanzelf aan, zonder wachtwoord
+  await K.itemErbij({ naam: "Gemini API-sleutel", soort: "api", waarde: "AIza-GEHEIM-7" });
+  const kb = JSON.parse(map.get("g2/" + K.KLUISBESTAND) || "{}"), sb = opslag.get("g2") || "";
+  if (K.kluis.status !== "open" || K.kluis.modus !== "account" || kb.kdf?.alg !== "accountsleutel") fout("K6: kluis niet vanzelf aan zonder wachtwoord: " + K.kluis.status + "/" + K.kluis.modus);
+  if (!JSON.parse(sb).sleutels?.[kb.kdf?.id]) fout("K6: accountsleutel niet in de app-opslag");
+  if (JSON.stringify(kb).includes("AIza") || sb.includes("AIza")) fout("K6: leesbaar geheim in kluis- of sleutelbestand");
+  const onth = [...idb.values()][0];
+  if (!onth?.key || onth.key.extractable !== false || onth.key.type !== "secret") fout("K6: sleutel niet als niet-exporteerbare CryptoKey onthouden");
+  // nieuw apparaat (lege IndexedDB): alleen ingelogd met hetzelfde account → kluis vanzelf open
+  await K.kluisDicht(true); idb.clear();
+  await K.kluisStart();
+  if (K.kluis.status !== "open" || !K.kluis.items.some(i => i.waarde === "AIza-GEHEIM-7")) fout("K6: nieuw apparaat opent de kluis niet vanzelf: " + K.kluis.status);
+  if (idb.size !== 1) fout("K6: nieuw apparaat onthoudt de sleutel niet");
+  // extra beveiliging aan: wachtwoord, accountsleutel weg; nieuw apparaat moet het wachtwoord geven
+  await K.kluisWachtwoordZet(WW);
+  if (K.kluis.modus !== "wachtwoord" || Object.keys(JSON.parse(opslag.get("g2")).sleutels).length) fout("K6: accountsleutel niet weggehaald na wachtwoord");
+  if (idb.size) fout("K6: sleutel nog onthouden na wachtwoord zonder 'onthoud'");
+  await K.kluisDicht(true); await K.kluisStart();
+  if (K.kluis.status !== "dicht") fout("K6: kluis met wachtwoord ging zonder wachtwoord open: " + K.kluis.status);
+  await K.kluisOpen(WW);
+  if (K.kluis.status !== "open" || !K.kluis.items.some(i => i.waarde === "AIza-GEHEIM-7")) fout("K6: openen met wachtwoord na omzetten mislukt");
+  // en weer uit: terug naar de accountsleutel
+  await K.kluisZonderWachtwoord();
+  await K.kluisDicht(true); idb.clear(); await K.kluisStart();
+  if (K.kluis.status !== "open" || K.kluis.modus !== "account") fout("K6: terug naar zonder wachtwoord mislukt: " + K.kluis.status);
+  // ander apparaat zet tussendoor een wachtwoord → hier NIET overschrijven met de oude sleutel
+  const voor = map.get("g2/" + K.KLUISBESTAND);
+  { const z = crypto.getRandomValues(new Uint8Array(16)), key = await K.afleiden("ander ww van apparaat 2", z, K.ITER);
+    map.set("g2/" + K.KLUISBESTAND, JSON.stringify(await K.sluit(key, z, K.ITER, { items: [{ id: "kX", naam: "x", waarde: "y" }], weg: {} }))); }
+  const anders = map.get("g2/" + K.KLUISBESTAND);
+  geweigerd = false; try { await K.itemErbij({ naam: "Nog een", waarde: "z" }); } catch { geweigerd = true; }
+  await new Promise(r => setTimeout(r, 50));
+  if (!geweigerd || map.get("g2/" + K.KLUISBESTAND) !== anders) fout("K6: kluis van een ander apparaat overschreven met een oude sleutel");
+  // accountsleutel kwijt (bijv. ander account) → 'sleutelWeg', niets overschreven
+  map.set("g2/" + K.KLUISBESTAND, voor); opslag.set("g2", JSON.stringify({ tk: "kluissleutel", v: 1, sleutels: {} })); idb.clear();
+  await K.kluisStart();
+  if (K.kluis.status !== "sleutelWeg" || map.get("g2/" + K.KLUISBESTAND) !== voor) fout("K6: verdwenen accountsleutel niet als 'sleutelWeg' gemeld: " + K.kluis.status);
+  K.kluisHaak.sleutelLees = echtLees; K.kluisHaak.sleutelSchrijf = echtSchrijf; K.kluisHaak.idb = () => undefined;
+  verb = { id: "g1", soort: "google" };
+}
+
 // ---------- K5 beheerde omgeving: nooit een privé-Drive ----------
 K.kluisHaak.mag = () => false;
 await K.kluisStart();
@@ -94,7 +157,7 @@ if (K.kluis.status !== "beheerder") fout("K5: beheerde omgeving zonder status 'b
 geweigerd = false; try { await K.kluisOpen(WW); } catch { geweigerd = true; }
 if (!geweigerd) fout("K5: kluis in een privé-Drive te openen in een beheerde omgeving");
 const O = await import(ROOT + "/js/omgeving.js");
-if (O.OMGEVINGEN.testbv.beleid.kluisEigenOpslag !== false || O.OMGEVINGEN.testbv.beleid.koppelenAlleenBeheerder !== true || O.OMGEVINGEN.live.beleid.kluisEigenOpslag !== true) fout("K5: beleid per omgeving klopt niet");
+if (O.OMGEVINGEN.testbv.beleid.kluisEigenOpslag !== false || O.OMGEVINGEN.testbv.beleid.koppelenAlleenBeheerder !== true || O.OMGEVINGEN.testbv.beleid.eigenOpslag !== false || O.OMGEVINGEN.live.beleid.kluisEigenOpslag !== true) fout("K5: beleid per omgeving klopt niet");
 // ---------- K4 er gaat niets uit de kluis naar een AI ----------
 const cloudBron = (await import("fs")).readFileSync(ROOT + "/js/cloud.js", "utf8");
 if (/kluis/i.test(cloudBron)) fout("K4: cloud.js (AI-link/brievenbus) gebruikt de kluis");

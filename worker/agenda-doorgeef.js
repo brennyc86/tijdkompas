@@ -14,16 +14,29 @@ const HERKOMST = ["https://brennyc86.github.io", "https://tijdkompas.nl", "https
 const FIREBASE_PROJECT = "brennycc86-apps";
 const FEED = /^\/feed\/([A-Za-z0-9_-]{32,64})\.ics$/;
 
+/** v202: document-id van een abonneerlink = base64url(SHA-256("tijdkompas-feed-id|" + sleutel)), 43 tekens (zelfde in js/cloud.js) */
+async function feedId(sleutel) {
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("tijdkompas-feed-id|" + sleutel)));
+  let t = ""; for (const b of h) t += String.fromCharCode(b);
+  return btoa(t).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
 async function geefFeed(req, sleutel) {
   // Tijdkompas zelf mag de link ook lezen (knop "Link testen"); agenda-apps sturen geen Origin mee
   const origin = req.headers.get("Origin") || "";
   const kop = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Tijdkompas-Feed": "1",
                 ...(HERKOMST.includes(origin) ? { "Access-Control-Allow-Origin": origin, "Access-Control-Expose-Headers": "X-Tijdkompas-Feed", "Vary": "Origin" } : {}) };
   if (req.method !== "GET" && req.method !== "HEAD") return new Response("Niet toegestaan", { status: 405, headers: kop });
-  const url = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT}/databases/(default)/documents/feeds/${sleutel}`;
-  let r;
-  try { r = await fetch(url, { headers: { "User-Agent": "Tijdkompas-feed" }, cache: "no-store" }); }
-  catch (e) { if (!/cache/i.test(String(e?.message || e))) throw e; r = await fetch(url, { headers: { "User-Agent": "Tijdkompas-feed" } }); }
+  // v202: het document heet bij voorkeur naar een hash van de sleutel (feedId), zodat de abonneerlink zelf nergens in de database
+  // staat; oude links (document-id = de sleutel) blijven werken
+  const haal = async (id) => {
+    const url = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT}/databases/(default)/documents/feeds/${id}`;
+    try { return await fetch(url, { headers: { "User-Agent": "Tijdkompas-feed" }, cache: "no-store" }); }
+    catch (e) { if (!/cache/i.test(String(e?.message || e))) throw e; return fetch(url, { headers: { "User-Agent": "Tijdkompas-feed" } }); }
+  };
+  let r = await haal(await feedId(sleutel));
+  // oude id alleen voor sleutels van een andere lengte dan een hash (sleutels zijn 32 tekens): zo werkt de hash (de document-id)
+  // zelf nooit als abonneerlink
+  if (!r.ok && sleutel.length !== 43) r = await haal(sleutel);
   if (!r.ok) return new Response("Onbekende of ingetrokken link", { status: 404, headers: kop });
   const ics = (await r.json())?.fields?.ics?.stringValue || "";
   if (!ics.startsWith("BEGIN:VCALENDAR")) return new Response("Onbekende of ingetrokken link", { status: 404, headers: kop });
@@ -58,7 +71,7 @@ async function fsGet(pad) {
  * 'grafsteen' is (alleenBus: true, gezet door de app na de live-gang). Zo werken oude links van agenten na het opruimen gewoon
  * door, zonder dat er nog iets leesbaars in de database staat, en zonder een tweede versie van dit doorgeefluik.
  */
-const WORKER_VERSIE = 198;
+const WORKER_VERSIE = 202;
 function aiBron(sleutel, f) {
   let inhoud = {}; try { inhoud = JSON.parse(waarde(f.json) || "{}"); } catch {}
   return { soort: "ai", sleutel, f, inhoud,
@@ -526,8 +539,11 @@ async function autoOpenAi({ bron, agent, apisleutel, model, reserve, invoer, ids
 // Werkt met o.a. Slack/Teams ("text"), Discord ("content"), ntfy, n8n, Make en Zapier. De geheime link gaat niet mee.
 // Het adres staat versleuteld bij de AI-link (seinBlob, zie /sein/versleutel): alleen dit doorgeefluik kan het openen,
 // en alleen voor de AI-link waarvoor het versleuteld is.
-async function seinAdres(sleutel, f, env) {
-  const blob = waarde(f.seinBlob);
+async function seinAdres(sleutel, f, env, bodyBlob = "") {
+  // v202: de app mag de versleutelde blob ook meesturen (POST …/sein met {"seinBlob":"v1.…"}), dan hoeft hij nergens in de database
+  // te staan. Alleen een blob (versleuteld met TK_SLEUTEL via /sein/versleutel, dus door de ingelogde eigenaar, en gebonden aan
+  // deze AI-link) — nooit een leesbaar adres uit de body: dan zou iedereen met de link het doorgeefluik overal heen kunnen sturen.
+  const blob = bodyBlob || waarde(f.seinBlob);
   if (blob) {
     if (!env?.TK_SLEUTEL) return { status: 503, fout: "Het doorgeefluik mist TK_SLEUTEL en kan het seintje niet openen" };
     let x; try { x = await ontsleutel(blob, env, "sein"); } catch { return { status: 400, fout: "Het seintje kan niet (meer) worden gelezen; stel het opnieuw in bij de agent" }; }
@@ -541,7 +557,9 @@ async function seinAdres(sleutel, f, env) {
 async function stuurSein(req, bron, env, ctx) {
   const sleutel = bron.sleutel, f = bron.f;
   if (req.method !== "POST") return aiJson({ fout: "Alleen POST" }, 405);
-  const adres = await seinAdres(sleutel, f, env);
+  let bodyBlob = "";
+  try { const t = (await req.text()).slice(0, 6000); if (t) { const b = JSON.parse(t); if (typeof b?.seinBlob === "string" && /^v1\.[A-Za-z0-9+/=]{40,4000}$/.test(b.seinBlob)) bodyBlob = b.seinBlob; } } catch {}
+  const adres = await seinAdres(sleutel, f, env, bodyBlob);
   if (adres.fout) return aiJson({ fout: adres.fout }, adres.status);
   const url = adres.url;
   if (!/^https:\/\/[^\s]+$/.test(url)) return aiJson({ fout: "Geen seintje (webhook) ingesteld voor deze agent" }, 400);
@@ -909,7 +927,7 @@ export default {
     if (!HERKOMST.includes(origin)) return new Response("Niet toegestaan", { status: 403, headers: cors });
     if (req.method === "OPTIONS") return new Response(null, { headers: { ...cors, "Access-Control-Allow-Methods": "GET, POST", "Access-Control-Allow-Headers": "Content-Type, Authorization", "Access-Control-Max-Age": "600" } });
     // v197: de app vraagt wat dit doorgeefluik kan (bijv. of oude /ai-links op de brievenbus terugvallen; pas dan ruimt hij op)
-    if (new URL(req.url).pathname === "/versie") return new Response(JSON.stringify({ versie: WORKER_VERSIE, kan: ["bus", "bus-sein", "bus-auto", "bus-bestand", "ai-naar-bus", "handmatig"] }), { headers: { ...cors, "Content-Type": "application/json" } });
+    if (new URL(req.url).pathname === "/versie") return new Response(JSON.stringify({ versie: WORKER_VERSIE, kan: ["bus", "bus-sein", "bus-auto", "bus-bestand", "ai-naar-bus", "handmatig", "sein-body", "feed-hash"] }), { headers: { ...cors, "Content-Type": "application/json" } });
     const gpad = new URL(req.url).pathname.match(/^\/google\/(status|ruil|vernieuw)$/);
     if (gpad) { try { return await geefGoogle(req, gpad[1], env, cors); } catch (e) { return new Response(JSON.stringify({ fout: "Doorgeefluik: " + String(e?.message || e).slice(0, 200) }), { status: 502, headers: { ...cors, "Content-Type": "application/json" } }); } }
     const bapp = new URL(req.url).pathname.match(/^\/bestand(?:\/(link|weg))?$/);

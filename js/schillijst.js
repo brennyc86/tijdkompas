@@ -17,7 +17,7 @@ import { opslag, bewaar } from "./data.js";
 import { verbindingen, heeft, VerlopenFout, isNetwerkFout } from "./koppeling.js";
 import { vingerafdruk } from "./sync.js";
 import { sfx, modus } from "./toestemming.js";
-import { schrijfInMap, leesUitMap, schilHaak } from "./schil.js";
+import { schrijfInMap, leesUitMap, schilHaak, eigenOpslagMag } from "./schil.js";
 
 export const LIJSTBESTAND = "tijdkompas-lijsten.json";
 const OPSLAG = "tk_schillijst" + sfx;
@@ -41,7 +41,7 @@ const d = () => opslag.d;
 export const bronVan = (lijstId, D = d()) => Object.entries(D.takenlijsten || {}).find(([, x]) => x?.lijst === lijstId)?.[0] || "";
 const accountVan = (bron) => verbindingen().find(v => bron.startsWith(v.id + "|"));
 /** Accounts waarvan dit apparaat de map gebruikt */
-export const lijstAccounts = () => verbindingen().filter(v => heeft(v, "map"));
+export const lijstAccounts = () => eigenOpslagMag() ? verbindingen().filter(v => heeft(v, "map")) : [];
 /** Alle schil-lijsten die dit apparaat kent: [{ lijstId, vId, naam, bron, sinds }] */
 export const schilLijsten = () => Object.entries(schilLijst.stand).flatMap(([vId, st]) => Object.entries(st.lijsten || {}).map(([lijstId, x]) => ({ lijstId, vId, ...x })));
 export const isSchilLijst = (lijstId) => schilLijsten().some(x => x.lijstId === lijstId);
@@ -54,6 +54,7 @@ export function kanSchilLijst(lijstId, D = d()) {
   const bron = bronVan(lijstId, D);
   if (!bron) return "koppel de lijst eerst aan een takenlijst van Google Taken of To Do";
   const v = accountVan(bron);
+  if (!eigenOpslagMag()) return "in deze beheerde omgeving regelt de beheerder de opslag";
   if (!v || !heeft(v, "map")) return "zet bij dat account eerst de map aan (Je eigen opslag)";
   return "";
 }

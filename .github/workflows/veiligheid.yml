@@ -48,9 +48,12 @@ jobs:
       - name: Test alleen nog versleuteld (grafsteen, brievenbus voor seintje/auto/bestand, nooit op test)
         working-directory: tests
         run: node alleenbus.mjs
-      - name: Test sleutelkluis (versleuteld in de eigen map, toegang per agent, alleen via de brievenbus)
+      - name: Test sleutelkluis (versleuteld in de eigen map; standaard zonder wachtwoord via de app-opslag van je account)
         working-directory: tests
         run: node kluis.mjs
+      - name: Test doorgeefluik v202 (seintje-blob in de body, abonneerlink op hash; geen gebruikersgeheimen in Firestore nodig)
+        working-directory: tests
+        run: node worker-geheimen.mjs
       - name: Test nieuwe taken van een agent niet dubbel (meerdere apparaten verwerken dezelfde melding)
         working-directory: tests
         run: node ai-dubbel.mjs

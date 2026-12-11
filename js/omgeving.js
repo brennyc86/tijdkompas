@@ -15,7 +15,7 @@ export const OMGEVINGEN = {
             uitleg: "Testomgeving van de bedrijfsversie. Je gegevens hier staan los van tijdkompas.nl op dit apparaat.",
             // v201 beleid (beheerde omgeving): geheimen nooit in een privé-Drive; AI-koppelingen kent de beheerder toe (komt met de
             // kantoor-backend, O2/O3). Tot die tijd staan beide hier uit.
-            beleid: { kluisEigenOpslag: false, koppelenAlleenBeheerder: true } },
+            beleid: { kluisEigenOpslag: false, eigenOpslag: false, koppelenAlleenBeheerder: true } },
 };
 /** Welke omgeving hoort bij dit adres? (hostname zonder poort) */
 export function omgevingVan(host) {

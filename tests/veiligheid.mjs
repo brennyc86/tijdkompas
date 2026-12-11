@@ -73,7 +73,7 @@ if (!/match \/feeds\/\{sleutel\} \{[\s\S]*?allow list: if false;/.test(regels)) 
 if (!/sleutel\.matches\('\^\[A-Za-z0-9_-\]\{32,64\}\$'\)/.test(regels)) fout("firestore.rules: feed-sleutel niet lang genoeg afgedwongen");
 if (!/const FEED = \/\^\\\/feed\\\/\(\[A-Za-z0-9_-\]\{32,64\}\)\\\.ics\$\//.test(wk)) fout("doorgeefluik: feed-route zonder strikte sleutel");
 const wkRuw = fs.readFileSync(ROOT + "/worker/agenda-doorgeef.js", "utf8");
-if (!/fetch\(url[^)]*\)/.test(wkRuw) || !/const url = `https:\/\/firestore\.googleapis\.com\/v1\/projects\/\$\{FIREBASE_PROJECT\}\/databases\/\(default\)\/documents\/feeds\/\$\{sleutel\}`/.test(wkRuw)) fout("doorgeefluik: feed komt niet (alleen) uit Firestore");
+if (!/fetch\(url[^)]*\)/.test(wkRuw) || !/const url = `https:\/\/firestore\.googleapis\.com\/v1\/projects\/\$\{FIREBASE_PROJECT\}\/databases\/\(default\)\/documents\/feeds\/\$\{(sleutel|id)\}`/.test(wkRuw)) fout("doorgeefluik: feed komt niet (alleen) uit Firestore");
 
 // Werkwijze (T3): elke wijziging via een pull request met goedkeuring van de eigenaar; gevoelige delen expliciet
 const co = fs.existsSync(ROOT + "/.github/CODEOWNERS") ? fs.readFileSync(ROOT + "/.github/CODEOWNERS", "utf8") : "";

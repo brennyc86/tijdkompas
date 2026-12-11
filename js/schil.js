@@ -11,7 +11,7 @@
 import { opslag, isIk } from "./data.js";
 import { verbindingen, heeft, api, VerlopenFout, isNetwerkFout } from "./koppeling.js";
 import { modus, sfx } from "./toestemming.js";
-import { omgeving } from "./omgeving.js";
+import { omgeving, beleid } from "./omgeving.js";
 
 export const MAPNAAM = "Tijdkompas";
 export const KOPIE = "tijdkompas-kopie.json", OVERZICHT = "Tijdkompas-overzicht.txt", LEESMIJ = "LEESMIJ.txt";
@@ -28,7 +28,9 @@ const bewaarStand = () => { try { localStorage.setItem(OPSLAG, JSON.stringify(sc
 
 /** app.js zet hier of alles geladen is (ingelogd: cloud volledig geladen, zonder laadfouten): nooit een halve stand kopiëren */
 export const schilHaak = { klaar: () => true };
-export const schilVerbindingen = () => verbindingen().filter(v => heeft(v, "map"));
+// v202: in een beheerde omgeving (beleid.eigenOpslag false, bijv. testbv) nooit naar een privé-Drive/OneDrive
+export const eigenOpslagMag = () => beleid.eigenOpslag !== false;
+export const schilVerbindingen = () => eigenOpslagMag() ? verbindingen().filter(v => heeft(v, "map")) : [];
 export const dienstNaam = (v) => v.soort === "ms" ? "OneDrive (Apps › Tijdkompas)" : "Google Drive (map Tijdkompas)";
 
 // ---------- inhoud ----------
@@ -94,6 +96,10 @@ Wat staat erin?
   bewaren (matrix, duur, streefdatum, wie, AI…). Dit bestand is de bron voor die lijsten. Wat bij een botsing werd overschreven,
   staat erin onder "conflicten".
 - ${LEESMIJ}: dit bestand.
+- tijdkompas-kluis.json (als je de sleutelkluis gebruikt): je koppellinks en API-sleutels, versleuteld (AES-GCM).${g ? "" : `
+- tijdkompas-kluissleutel.json: de sleutel van die kluis. LET OP: bij OneDrive kan die alleen in deze map staan. Wie bij je
+  OneDrive kan, kan dus ook de kluis openen: de beveiliging is je Microsoft-account. Wil je meer, zet dan in Tijdkompas een extra
+  kluiswachtwoord (Instellingen → Agenda's & accounts → Sleutelkluis); dan is dit bestand leeg. Verplaats of wijzig deze bestanden niet.`}
 
 Wat staat er NIET in?
 - Geheime links en sleutels (agenda-abonneerlinks, AI-toegang, inloggegevens).

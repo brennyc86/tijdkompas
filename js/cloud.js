@@ -812,8 +812,9 @@ export function feedsLater(ms = 3000) {
 }
 export async function feedsBijwerken() {
   if (!cloudGeladen()) return;
+  const opHash = await feedHashMag();
   for (const f of opslag.d.feeds || []) {
-    const ref = F.doc(db, "feeds", f.id);
+    const ref = F.doc(db, "feeds", opHash ? await feedId(f.id) : f.id);
     const { ics, kern } = maakFeedIcs(feedBlokken(f), { naam: f.naam, titels: f.titels !== false });
     const h = hash(kern);
     try {
@@ -826,6 +827,8 @@ export async function feedsBijwerken() {
       const bijgewerkt = new Date().toISOString();
       await F.setDoc(ref, { eigenaar: sessie.ik, naam: String(f.naam || "Tijdkompas").slice(0, 100), ics, hash: h, bijgewerkt });
       feedStand.set(f.id, { hash: h, bijgewerkt });
+      // het oude document (id = de link zelf) opruimen: het doorgeefluik vindt de nieuwe op de hash
+      if (opHash) await F.deleteDoc(F.doc(db, "feeds", f.id)).catch(() => {});
     } catch (e) { feedStand.set(f.id, { ...(feedStand.get(f.id) || {}), fout: foutTekst(e) }); }
   }
 }
@@ -836,6 +839,8 @@ export async function feedsBijwerken() {
  */
 export async function feedWeg(sleutel) {
   if (!cloud.gebruiker) throw new Error("Log eerst in");
+  // v202: ook de versie op de hash (die kan er staan als een apparaat met v202 hem al verhuisde)
+  await F.deleteDoc(F.doc(db, "feeds", await feedId(sleutel))).catch(() => {});
   const ref = F.doc(db, "feeds", sleutel);
   let bestaat = true;
   try { bestaat = (await F.getDoc(ref)).exists(); }
@@ -1229,7 +1234,24 @@ export async function busSein(sleutel) {
  * database met live: daar nooit), in een tabblad met de nieuwste versie, en alleen als het doorgeefluik oude /ai-links naar de
  * brievenbus doorstuurt (GET /versie ≥ 198). Zo gebeurt het opruimen na de live-gang vanzelf, zonder nieuwe Worker of regels.
  */
-let alleenBusStand = { tot: 0, ja: false };
+let alleenBusStand = { tot: 0, ja: false }, workerKanStand = { tot: 0, kan: [] };
+/** v202: wat het live doorgeefluik kan (GET /versie → kan[]), 6 uur onthouden */
+async function workerKan(iets) {
+  if (Date.now() >= workerKanStand.tot) {
+    let kan = [], ok = false;
+    try { const j = await (await fetch(`${CONFIG.icsProxy}/versie`)).json(); kan = Array.isArray(j?.kan) ? j.kan : []; ok = true; } catch {}
+    workerKanStand = { tot: Date.now() + (ok ? 6 * 36e5 : 30 * 60e3), kan };
+  }
+  return workerKanStand.kan.includes(iets);
+}
+/** v202: document-id van een abonneerlink = base64url(SHA-256("tijdkompas-feed-id|" + sleutel)) (zelfde als in het doorgeefluik):
+ *  zo staat de link zelf niet als document-id in de database. Alleen op live (test/testbv delen de database met live) en alleen
+ *  als het doorgeefluik het kent ("feed-hash"); anders blijft alles zoals het was. */
+export async function feedId(sleutel) {
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("tijdkompas-feed-id|" + sleutel)));
+  return btoa(String.fromCharCode(...h)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+const feedHashMag = async () => !alleenBusHaak.isTest() && !appStaat.verouderd && await workerKan("feed-hash");
 export const alleenBusHaak = { isTest: () => isTest };   // voor tests
 async function alleenBusMag() {
   if (alleenBusHaak.isTest() || appStaat.verouderd || !cloud.gebruiker) return false;

@@ -1,8 +1,12 @@
-// Tijdkompas — sleutelkluis (v201, op test). API-sleutels en tokens van diensten (Grok, OpenAI …) en AI-links, versleuteld in je
+// Tijdkompas — sleutelkluis (v201, op test; v202: standaard zonder wachtwoord). API-sleutels en tokens van diensten (Grok, OpenAI …) en AI-links, versleuteld in je
 // EIGEN map Tijdkompas (Google Drive drive.file / OneDrive Apps › Tijdkompas). Nooit in Firestore, KV, logs of leesbaar op je Drive.
 //
-//  - Versleuteling volledig in de browser: AES-GCM 256 met een sleutel uit je kluiswachtwoord (PBKDF2-SHA-256, 600.000 rondes,
-//    eigen zout). Het wachtwoord gaat nergens heen. Kwijt = de kluis is niet meer te openen (niemand kan je helpen; bewust).
+//  - Versleuteling volledig in de browser met AES-GCM 256. De sleutel is (v202) standaard een willekeurige ACCOUNTSLEUTEL in de
+//    verborgen app-opslag van je eigen account: Google Drive appDataFolder (scope drive.appdata; onzichtbaar in Drive, alleen
+//    Tijdkompas kan erbij) of OneDrive Apps › Tijdkompas (approot; Microsoft heeft geen verborgen map, dus daar staat hij naast de
+//    kluis, met een waarschuwing in LEESMIJ). Inloggen met je Google/Microsoft-account is dan genoeg, op elk apparaat.
+//    Optioneel 'extra beveiliging': een kluiswachtwoord (PBKDF2-SHA-256, 600.000 rondes, eigen zout); dan wordt de accountsleutel
+//    weggehaald en kan alleen wie het wachtwoord kent de kluis openen. Wachtwoord kwijt = kluis niet meer te openen (bewust).
 //  - Onthouden op dit apparaat (optioneel): alleen de afgeleide sleutel als NIET-exporteerbare CryptoKey in IndexedDB. Een script
 //    kan hem gebruiken maar niet uitlezen; wissen met 'Vergeet op dit apparaat'.
 //  - Voor de geheimen die jij (en de app) gebruikt: koppellinks van je AI-agenten en API-sleutels voor de automatische AI.
@@ -13,8 +17,10 @@
 //    geheimen en koppelingen (komt met de kantoor-backend). Dan staat de kluis hier uit (status 'beheerder').
 import { schilVerbindingen, schrijfInMap, leesUitMap } from "./schil.js";
 import { beleid } from "./omgeving.js";
+import { heeft, api } from "./koppeling.js";
 
 export const KLUISBESTAND = "tijdkompas-kluis.json";
+export const SLEUTELBESTAND = "tijdkompas-kluissleutel.json";
 export const ITER = 600000;
 export const SOORTEN = { ailink: "Koppellink AI-agent", api: "API-sleutel (automatische AI)", token: "Token", anders: "Anders" };
 const MIN_WACHTWOORD = 12;
@@ -24,12 +30,35 @@ const unb64 = (s) => Uint8Array.from(atob(String(s || "")), c => c.charCodeAt(0)
 const nieuwId = () => "k" + b64(crypto.getRandomValues(new Uint8Array(9))).replace(/[+/=]/g, "").slice(0, 12);
 
 /** Toestand in het geheugen van dit tabblad (NIET in opslag.d: dat gaat naar Firestore) */
-export const kluis = { status: "onbekend", items: [], weg: {}, fout: "", v: null };   // status: onbekend | geen | dicht | open | geenMap | beheerder
-let sleutel = null, zout = null, rondes = ITER;
+// status: onbekend | geen | dicht (wachtwoord nodig) | open | geenMap | beheerder | toestemming (Google: drive.appdata ontbreekt)
+//         | sleutelWeg (accountsleutel niet te vinden: ander account gekoppeld of het bestand is weggehaald)
+// modus: "account" (sleutel in de app-opslag van je account) | "wachtwoord" (extra beveiliging)
+export const kluis = { status: "onbekend", items: [], weg: {}, fout: "", v: null, modus: "" };
+let sleutel = null, kdf = null;   // kdf = { alg: "PBKDF2-SHA-256", iter, zout } of { alg: "accountsleutel", id }
 const luisteraars = new Set();
 export const opKluis = (f) => luisteraars.add(f);
 const meld = () => { for (const f of luisteraars) try { f(); } catch {} };
-export const kluisHaak = { mag: () => beleid.kluisEigenOpslag !== false, verbinding: () => schilVerbindingen()[0] || null, lees: leesUitMap, schrijf: schrijfInMap, idb: () => globalThis.indexedDB, nu: () => Date.now() };
+// ---------- de accountsleutel in de app-opslag van je account ----------
+const GD = "https://www.googleapis.com/drive/v3/files", GU = "https://www.googleapis.com/upload/drive/v3/files";
+class GeenToestemming extends Error {}
+async function appdataLees(v, naam) {
+  const r = await api(v, `${GD}?spaces=appDataFolder&q=${encodeURIComponent(`name='${naam}' and trashed=false`)}&fields=files(id)&orderBy=modifiedTime desc`);
+  const f = r.files?.[0];
+  return f ? { id: f.id, tekst: await api(v, `${GD}/${f.id}?alt=media`, { tekst: true }) } : { id: null, tekst: null };
+}
+async function appdataZet(v, naam, tekst) {
+  const { id } = await appdataLees(v, naam);
+  if (id) { await api(v, `${GU}/${id}?uploadType=media`, { method: "PATCH", body: tekst, headers: { "Content-Type": "application/json" } }); return; }
+  const grens = "tk" + Math.random().toString(36).slice(2);
+  const body = `--${grens}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: naam, parents: ["appDataFolder"] })}\r\n` +
+               `--${grens}\r\nContent-Type: application/json\r\n\r\n${tekst}\r\n--${grens}--`;
+  await api(v, `${GU}?uploadType=multipart&fields=id`, { method: "POST", body, headers: { "Content-Type": `multipart/related; boundary=${grens}` } });
+}
+const geenPlek = () => { throw new GeenToestemming("Tijdkompas mag nog niet in de verborgen app-opslag van je Google-account (toestemming 'drive.appdata')"); };
+export const kluisHaak = {
+  sleutelLees: async (v) => v.soort === "google" ? (heeft(v, "schijf") ? (await appdataLees(v, SLEUTELBESTAND)).tekst : geenPlek()) : leesUitMap(v, SLEUTELBESTAND),
+  sleutelSchrijf: async (v, tekst) => v.soort === "google" ? (heeft(v, "schijf") ? appdataZet(v, SLEUTELBESTAND, tekst) : geenPlek()) : schrijfInMap(v, SLEUTELBESTAND, tekst),
+  mag: () => beleid.kluisEigenOpslag !== false, verbinding: () => schilVerbindingen()[0] || null, lees: leesUitMap, schrijf: schrijfInMap, idb: () => globalThis.indexedDB, nu: () => Date.now() };
 
 // ---------- versleutelen ----------
 export async function afleiden(wachtwoord, salt, iter = ITER) {
@@ -47,7 +76,39 @@ export async function open(key, bestand) {
   const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(bestand.iv), additionalData: enc.encode("tijdkompas-kluis-v1") }, key, unb64(bestand.ct));
   return JSON.parse(dec.decode(pt));
 }
-const isBestand = (b) => b && b.tk === "kluis" && b.v === 1 && b.kdf?.alg === "PBKDF2-SHA-256" && +b.kdf.iter >= 100000 && b.kdf.zout && b.iv && b.ct;
+/** Zelfde als sluit, maar met een kdf-beschrijving (ook { alg: "accountsleutel", id }) */
+async function sluitMet(key, k, inhoud) {
+  const b = await sluit(key, new Uint8Array(0), 0, inhoud);
+  b.kdf = { ...k }; return b;
+}
+const isBestand = (b) => b && b.tk === "kluis" && b.v === 1 && b.iv && b.ct && (b.kdf?.alg === "PBKDF2-SHA-256" ? +b.kdf.iter >= 100000 && !!b.kdf.zout
+  : b.kdf?.alg === "accountsleutel" && /^[A-Za-z0-9]{8,40}$/.test(b.kdf.id || ""));
+/** Waaraan je ziet of een onthouden sleutel bij dit bestand hoort */
+const kenmerk = (k) => k?.alg === "accountsleutel" ? "acc:" + k.id : k?.zout || "";
+/** Sleutelbestand: { tk: "kluissleutel", v: 1, sleutels: { id: base64 } }. Meerdere, zodat twee apparaten die tegelijk een kluis
+ *  maken elkaars sleutel niet overschrijven; oude worden pas weggehaald als de kluis zeker met een andere sleutel is weggeschreven. */
+async function sleutelsLees(v) {
+  const t = await kluisHaak.sleutelLees(v);
+  if (t == null || t === "") return {};
+  const x = typeof t === "string" ? JSON.parse(t) : t;
+  return x?.tk === "kluissleutel" && x.sleutels && typeof x.sleutels === "object" ? { ...x.sleutels } : {};
+}
+const sleutelsZet = (v, sl) => kluisHaak.sleutelSchrijf(v, JSON.stringify({ tk: "kluissleutel", v: 1,
+  uitleg: "Sleutel van je Tijdkompas-sleutelkluis. Niet wijzigen of delen. Liever extra beveiliging? Zet in Tijdkompas een kluiswachtwoord.", sleutels: sl }));
+const importeer = (raw) => crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);   // niet exporteerbaar
+async function accountSleutel(v, id) {
+  const raw = (await sleutelsLees(v))[id];
+  if (!raw) { const e = new Error("de sleutel van je kluis staat niet (meer) in de app-opslag van dit account"); e.weg = true; throw e; }
+  return importeer(unb64(raw));
+}
+/** Nieuwe accountsleutel maken en EERST in de app-opslag zetten (dan is er nooit een kluis zonder sleutel) */
+async function nieuweAccountSleutel(v) {
+  const raw = crypto.getRandomValues(new Uint8Array(32)), id = nieuwId().slice(1);
+  const sl = await sleutelsLees(v); sl[id] = b64(raw);
+  const ids = Object.keys(sl); for (const x of ids.slice(0, Math.max(0, ids.length - 5))) delete sl[x];
+  await sleutelsZet(v, sl);
+  return { key: await importeer(raw), k: { alg: "accountsleutel", id } };
+}
 
 // ---------- onthouden op dit apparaat (niet-exporteerbare CryptoKey in IndexedDB) ----------
 function idbStore(modus, werk) {
@@ -82,35 +143,87 @@ export async function kluisStart() {
   if (!v) { kluis.status = "geenMap"; meld(); return; }
   try {
     const b = await leesBestand(v);
-    if (!b) { kluis.status = "geen"; meld(); return; }
+    if (!b) { kluis.status = "geen"; kluis.modus = ""; meld(); return; }
+    kluis.modus = b.kdf.alg === "accountsleutel" ? "account" : "wachtwoord";
     const k = await idbPak(idbSleutel(v));
-    if (k?.key && k.zout === b.kdf.zout) {
-      try { zetInhoud(await open(k.key, b)); sleutel = k.key; zout = unb64(b.kdf.zout); rondes = +b.kdf.iter; kluis.status = "open"; kluis.fout = ""; meld(); return; }
-      catch { await idbWeg(idbSleutel(v)); }   // wachtwoord elders gewijzigd: opnieuw vragen
+    if (k?.key && k.zout === kenmerk(b.kdf)) {
+      try { zetInhoud(await open(k.key, b)); sleutel = k.key; kdf = { ...b.kdf }; kluis.status = "open"; kluis.fout = ""; meld(); return; }
+      catch { await idbWeg(idbSleutel(v)); }   // sleutel of wachtwoord elders gewijzigd: opnieuw ophalen/vragen
+    }
+    if (kluis.modus === "account") {
+      // geen wachtwoord: de sleutel uit de app-opslag van je account halen en op dit apparaat onthouden
+      try {
+        const key = await accountSleutel(v, b.kdf.id);
+        zetInhoud(await open(key, b)); sleutel = key; kdf = { ...b.kdf };
+        await idbZet(idbSleutel(v), { key, zout: kenmerk(kdf) });
+        kluis.status = "open"; kluis.fout = ""; meld(); return;
+      } catch (e) {
+        kluis.fout = String(e?.message || e);
+        kluis.status = e instanceof GeenToestemming ? "toestemming" : e.weg ? "sleutelWeg" : "dicht"; meld(); return;
+      }
     }
     kluis.status = "dicht"; meld();
-  } catch (e) { kluis.fout = String(e?.message || e); kluis.status = "dicht"; meld(); }
+  } catch (e) { kluis.fout = String(e?.message || e); kluis.status = e instanceof GeenToestemming ? "toestemming" : "dicht"; meld(); }
 }
-export async function kluisMaak(wachtwoord, onthoud = false) {
+/** Kluis maken. Zonder wachtwoord (standaard): accountsleutel in de app-opslag van je account. Met wachtwoord: extra beveiliging. */
+/** Accountsleutel kwijt (status sleutelWeg): het oude bestand bewaren onder een andere naam en een nieuwe lege kluis beginnen.
+ *  Er wordt nooit iets weggegooid: komt de sleutel terug (bijv. ander account), dan is het oude bestand er nog. */
+export async function kluisOpnieuw() {
+  if (kluis.status !== "sleutelWeg") throw new Error("alleen als de sleutel van je kluis kwijt is");
+  const v = kluis.v, oud = await kluisHaak.lees(v, KLUISBESTAND);
+  if (oud != null) {
+    const naam = `tijdkompas-kluis-oud-${new Date(kluisHaak.nu()).toISOString().slice(0, 10)}-${nieuwId().slice(1, 6)}.json`;
+    await kluisHaak.schrijf(v, naam, typeof oud === "string" ? oud : JSON.stringify(oud));
+  }
+  return kluisMaak("", false, true);
+}
+export async function kluisMaak(wachtwoord = "", onthoud = false, overschrijf = false) {
   if (!kluisHaak.mag()) throw new Error("in deze omgeving regelt de beheerder sleutels en tokens");
   const v = kluisHaak.verbinding(); if (!v) throw new Error("zet eerst 'Je eigen opslag' aan (Instellingen → Agenda's & accounts)");
-  if (String(wachtwoord || "").length < MIN_WACHTWOORD) throw new Error(`kies een kluiswachtwoord van minstens ${MIN_WACHTWOORD} tekens`);
-  if (await leesBestand(v)) throw new Error("er staat al een kluis in je map; open die met je kluiswachtwoord");
-  zout = crypto.getRandomValues(new Uint8Array(16)); rondes = ITER;
-  sleutel = await afleiden(wachtwoord, zout, rondes); kluis.v = v;
+  if (wachtwoord && String(wachtwoord).length < MIN_WACHTWOORD) throw new Error(`kies een kluiswachtwoord van minstens ${MIN_WACHTWOORD} tekens`);
+  if (!overschrijf && await leesBestand(v)) throw new Error("er staat al een kluis in je map");
+  let key, k;
+  if (wachtwoord) { const z = crypto.getRandomValues(new Uint8Array(16)); key = await afleiden(wachtwoord, z, ITER); k = { alg: "PBKDF2-SHA-256", iter: ITER, zout: b64(z) }; }
+  else ({ key, k } = await nieuweAccountSleutel(v));
+  sleutel = key; kdf = k; kluis.v = v; kluis.modus = wachtwoord ? "wachtwoord" : "account";
   zetInhoud({ items: [], weg: {} });
-  await kluisHaak.schrijf(v, KLUISBESTAND, JSON.stringify(await sluit(sleutel, zout, rondes, { items: [], weg: {} })));
-  if (onthoud) await idbZet(idbSleutel(v), { key: sleutel, zout: b64(zout) });
+  await kluisHaak.schrijf(v, KLUISBESTAND, JSON.stringify(await sluitMet(sleutel, kdf, { items: [], weg: {} })));
+  if (onthoud || !wachtwoord) await idbZet(idbSleutel(v), { key: sleutel, zout: kenmerk(kdf) });
   kluis.status = "open"; kluis.fout = ""; meld();
+}
+/** Extra beveiliging aan (of wachtwoord wijzigen): opnieuw versleutelen met een kluiswachtwoord; daarna de accountsleutel weghalen */
+export async function kluisWachtwoordZet(wachtwoord, onthoud = false) {
+  if (kluis.status !== "open" || !sleutel) throw new Error("open eerst de kluis");
+  if (String(wachtwoord || "").length < MIN_WACHTWOORD) throw new Error(`kies een kluiswachtwoord van minstens ${MIN_WACHTWOORD} tekens`);
+  const v = kluis.v, oud = kdf;
+  await bewaarKluis();   // eerst alles van andere apparaten erbij
+  const z = crypto.getRandomValues(new Uint8Array(16)), key = await afleiden(wachtwoord, z, ITER), k = { alg: "PBKDF2-SHA-256", iter: ITER, zout: b64(z) };
+  await kluisHaak.schrijf(v, KLUISBESTAND, JSON.stringify(await sluitMet(key, k, { items: kluis.items, weg: kluis.weg })));
+  sleutel = key; kdf = k; kluis.modus = "wachtwoord";
+  if (onthoud) await idbZet(idbSleutel(v), { key, zout: kenmerk(k) }); else await idbWeg(idbSleutel(v));
+  if (oud?.alg === "accountsleutel") { try { const sl = await sleutelsLees(v); delete sl[oud.id]; await sleutelsZet(v, sl); } catch {} }
+  meld();
+}
+/** Extra beveiliging uit: terug naar de accountsleutel (inloggen met je account is dan weer genoeg) */
+export async function kluisZonderWachtwoord() {
+  if (kluis.status !== "open" || !sleutel) throw new Error("open eerst de kluis");
+  const v = kluis.v;
+  await bewaarKluis();
+  const { key, k } = await nieuweAccountSleutel(v);   // eerst de sleutel, dan pas de kluis
+  await kluisHaak.schrijf(v, KLUISBESTAND, JSON.stringify(await sluitMet(key, k, { items: kluis.items, weg: kluis.weg })));
+  sleutel = key; kdf = k; kluis.modus = "account";
+  await idbZet(idbSleutel(v), { key, zout: kenmerk(k) });
+  meld();
 }
 export async function kluisOpen(wachtwoord, onthoud = false) {
   if (!kluisHaak.mag()) throw new Error("in deze omgeving regelt de beheerder sleutels en tokens");
   const v = kluisHaak.verbinding(); if (!v) throw new Error("zet eerst 'Je eigen opslag' aan");
   const b = await leesBestand(v); if (!b) throw new Error("er is nog geen kluis");
+  if (b.kdf.alg === "accountsleutel") return kluisStart();   // geen wachtwoord nodig
   const z = unb64(b.kdf.zout), key = await afleiden(wachtwoord, z, +b.kdf.iter);
   let x; try { x = await open(key, b); } catch { throw new Error("verkeerd kluiswachtwoord"); }
-  sleutel = key; zout = z; rondes = +b.kdf.iter; kluis.v = v; zetInhoud(x);
-  if (onthoud) await idbZet(idbSleutel(v), { key, zout: b.kdf.zout });
+  sleutel = key; kdf = { ...b.kdf }; kluis.v = v; kluis.modus = "wachtwoord"; zetInhoud(x);
+  if (onthoud) await idbZet(idbSleutel(v), { key, zout: kenmerk(kdf) });
   kluis.status = "open"; kluis.fout = ""; meld();
 }
 /** Dichtdoen in dit tabblad; 'vergeet' haalt ook de onthouden sleutel van dit apparaat weg */
@@ -124,9 +237,15 @@ export const kluisOnthouden = async () => !!(await idbPak(idbSleutel(kluis.v)))?
 async function bewaarKluis() {
   if (kluis.status !== "open" || !sleutel) throw new Error("de kluis is dicht");
   const v = kluis.v;
+  const b0 = await leesBestand(v).catch(() => undefined);
+  if (b0 && kenmerk(b0.kdf) !== kenmerk(kdf)) {
+    // op een ander apparaat is het wachtwoord/de sleutel veranderd: NIET overschrijven (dan raakt dat apparaat alles kwijt)
+    sleutel = null; kluis.status = "dicht"; await idbWeg(idbSleutel(v)); kluisStart();
+    throw new Error("de kluis is op een ander apparaat opnieuw beveiligd; open hem opnieuw en probeer het nog eens");
+  }
   try {
-    const b = await leesBestand(v);
-    if (b && b.kdf.zout === b64(zout)) {
+    const b = b0;
+    if (b) {
       const daar = await open(sleutel, b);
       // wat hier gewijzigd is wint (niet op klok: klokken van apparaten lopen niet gelijk); de rest komt uit de map
       const weg = { ...(daar.weg || {}), ...kluis.weg }, per = new Map();
@@ -135,13 +254,13 @@ async function bewaarKluis() {
       kluis.weg = weg; kluis.items = [...per.values()].filter(i => !weg[i.id]);
     }
   } catch {}
-  await kluisHaak.schrijf(v, KLUISBESTAND, JSON.stringify(await sluit(sleutel, zout, rondes, { items: kluis.items, weg: kluis.weg })));
+  await kluisHaak.schrijf(v, KLUISBESTAND, JSON.stringify(await sluitMet(sleutel, kdf, { items: kluis.items, weg: kluis.weg })));
   vuil.clear(); meld();
 }
 /** Nieuwste versie uit de map halen (bijv. bij het openen van Instellingen) */
 export async function kluisVernieuw() {
   if (kluis.status !== "open" || !sleutel) return;
-  try { const b = await leesBestand(kluis.v); if (b && b.kdf.zout === b64(zout)) { zetInhoud(await open(sleutel, b)); meld(); } } catch {}
+  try { const b = await leesBestand(kluis.v); if (b && kenmerk(b.kdf) === kenmerk(kdf)) { zetInhoud(await open(sleutel, b)); meld(); } else if (b) { sleutel = null; kluisStart(); } } catch {}
 }
 
 // ---------- items ----------
@@ -152,6 +271,7 @@ const vind = (id) => { const i = kluis.items.find(x => x.id === id); if (!i) thr
 export async function itemErbij({ naam, soort = "api", waarde, voor = "", notitie = "" }, agentNaam = (a) => a) {
   naam = String(naam || "").trim().slice(0, 80); waarde = String(waarde || "");
   if (!naam || !waarde) throw new Error("geef een naam en een waarde");
+  if (kluis.status === "geen") await kluisMaak();   // standaard zonder wachtwoord: de eerste keer vanzelf
   if (waarde.length > 8000) throw new Error("waarde te lang (hooguit 8000 tekens)");
   const i = { id: nieuwId(), naam, soort: SOORTEN[soort] ? soort : "anders", waarde, voor: String(voor || ""), notitie: String(notitie || "").slice(0, 500), log: [] };
   log(i, i.voor ? `Aangemaakt, hoort bij ${agentNaam(i.voor)}` : "Aangemaakt");
