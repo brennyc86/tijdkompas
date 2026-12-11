@@ -39,6 +39,7 @@ function welkomHtml() {
     ${terugKan ? `<button type="button" class="knop klein welkomterug" data-welkom="terug">← Terug naar ${modus === "demo" ? "de demo" : "je planning"}</button>` : ""}
     <div class="welkomkop"><span class="kompas groot" aria-hidden="true"></span><h1 id="welkomTitel">Tijdkompas</h1></div>
     <p class="welkomsub">Je planner voor werk, privé en hobby: taken, projecten, je agenda en je AI-agenten op één plek, en automatisch ingepland in je vrije tijd.</p>
+    <p class="welkomsub welkomuitleg">Koppel je Google Agenda en Google Taken (of Outlook en To Do): je ziet je afspraken naast je taken, taken worden in je vrije tijd ingepland en je takenlijsten blijven gelijk. <a href="privacy.html" target="_blank" rel="noopener">Wat we met je gegevens doen</a></p>
     <button type="button" class="knop prim welkomgoogle" data-welkom="google"${inlogUit ? " disabled" : ""}>${GOOGLE}<span>Inloggen met Google</span></button>
     ${inlogUit ? `<p class="hint welkomhint">Inloggen staat uit in je cookie-instellingen. <button type="button" class="linkknop" data-welkom="cookies">Aanzetten</button> of gebruik Lokaal of Demo.</p>`
       : `<p class="hint welkomhint">Je planning staat veilig in je account en is op al je apparaten hetzelfde. <button type="button" class="linkknop" data-welkom="anders">Andere manier van inloggen</button></p>`}
@@ -47,7 +48,7 @@ function welkomHtml() {
       <button type="button" class="welkomkeuze" data-welkom="lokaal"><b>💻 Lokaal</b><span>${esc(lokaalTekst)}</span></button>
       <button type="button" class="welkomkeuze" data-welkom="demo"><b>👀 Demo</b><span>Kijk rond met voorbeelddata. Wat je verandert, wordt niet onthouden.</span></button>
     </div>
-    <p class="welkomvoet"><span class="aiv-badge" aria-hidden="true">AI (KI)</span> Gemaakt met AI · <a href="ai-verklaring.html" target="_blank" rel="noopener">AI-verklaring</a> · <button type="button" class="linkknop" data-welkom="cookies">Cookies en opslag</button> · <a href="ai-koppelen.html" target="_blank" rel="noopener">AI koppelen</a> · <a href="https://github.com/brennyc86/tijdkompas" target="_blank" rel="noopener">Over Tijdkompas</a></p>
+    <p class="welkomvoet"><span class="aiv-badge" aria-hidden="true">AI (KI)</span> Gemaakt met AI · <a href="ai-verklaring.html" target="_blank" rel="noopener">AI-verklaring</a> · <a href="privacy.html" target="_blank" rel="noopener">Privacy</a> · <button type="button" class="linkknop" data-welkom="cookies">Cookies en opslag</button> · <a href="ai-koppelen.html" target="_blank" rel="noopener">AI koppelen</a> · <a href="https://github.com/brennyc86/tijdkompas" target="_blank" rel="noopener">Over Tijdkompas</a></p>
   </div>`;
 }
 function plek() {
