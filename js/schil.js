@@ -90,6 +90,9 @@ Wat staat erin?
 - ${KOPIE}: een volledige kopie van je eigen lijsten, projecten, taken, koers en instellingen.
   Tijdkompas werkt hem regelmatig bij en controleert daarna of hij goed is aangekomen.
 - ${OVERZICHT}: hetzelfde als leesbare lijst, voor als je Tijdkompas niet bij de hand hebt.
+- tijdkompas-lijsten.json (als je schil-lijsten hebt): alles van die lijsten wat ${g ? "Google Taken" : "To Do"} niet kan
+  bewaren (matrix, duur, streefdatum, wie, AI…). Dit bestand is de bron voor die lijsten. Wat bij een botsing werd overschreven,
+  staat erin onder "conflicten".
 - ${LEESMIJ}: dit bestand.
 
 Wat staat er NIET in?
@@ -103,7 +106,7 @@ ${g ? "- Alleen bij bestanden die Tijdkompas zelf heeft gemaakt (Google-toestemm
   via de koppelingen in Tijdkompas (Instellingen → Koppelingen).
 
 Toegang intrekken: ${g ? "https://myaccount.google.com/permissions" : "https://myapps.microsoft.com (of account.live.com/consent/Manage)"}
-Fase 1: de Tijdkompas-cloud houdt (nog) een eigen kopie; die wordt pas later en alleen na jouw akkoord opgeruimd.
+De Tijdkompas-cloud houdt (nog) een eigen kopie als reserve; die wordt pas later en alleen na jouw akkoord opgeruimd.
 `;
 }
 

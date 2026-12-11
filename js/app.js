@@ -3275,11 +3275,12 @@ function schilLijstDeel(v) {
     return `<div class="schillijst" data-lijst="${esc(x.lijstId)}">🛡 <b>${esc(o ? `${o.icoon || ""} ${o.naam}` : x.naam)}</b>
       <span class="hint">↔ ${v.soort === "ms" ? "To Do" : "Google Taken"}${tl?.naam ? ` „${esc(tl.naam)}”` : ""}${!o || !tl ? " · niet actief op dit apparaat" : ""}</span>
       <button class="knop klein" data-actie="schilLijstStop" title="Geen schil-lijst meer: haalt de lijst uit het bestand in je map; in Tijdkompas en de cloud verandert niets">Stoppen</button></div>`; };
-  return `<div class="schillijsten"><div class="hint"><b>Schil-lijst</b> (fase 2): een lijst die in je eigen opslag woont — taken in ${v.soort === "ms" ? "To Do" : "Google Taken"},
-    de rest (matrix, duur, streefdatum, wie, AI…) in je map. De Tijdkompas-cloud wordt gewoon parallel bijgewerkt; er wordt nooit iets gewist.</div>
+  return `<div class="schillijsten"><div class="hint"><b>Schil-lijst</b>: een lijst die in je eigen opslag woont — taken in ${v.soort === "ms" ? "To Do" : "Google Taken"},
+    de rest (matrix, duur, streefdatum, wie, AI…) in je map. Je map is de bron: botst er iets, dan wint je map en bewaart Tijdkompas de andere versie
+    in je map onder „conflicten”. De Tijdkompas-cloud wordt parallel bijgewerkt als reserve; er wordt nooit iets gewist.</div>
     ${mijn.map(rij).join("")}
     ${mijn.length ? `<div class="imeta">${schilLijst.bezig ? "afstemmen…" : f ? `<span style="color:var(--oranje)">⚠️ ${esc(f)}</span>`
-      : st.t ? `${st.gecontroleerd === false ? "⚠️ niet gecontroleerd" : "✓ gecontroleerd"} · ${tijd(st.t)} · ${st.tellers?.items ?? 0} taken/projecten in je map · ${st.verschil ? `<span style="color:var(--oranje)">${st.verschil} verschillen met Tijdkompas</span>` : "geen verschil met Tijdkompas"}${st.overgenomen ? ` · ${st.overgenomen} overgenomen uit je map` : ""}` : "nog niet afgestemd op dit apparaat"}</div>` : ""}
+      : st.t ? `${st.gecontroleerd === false ? "⚠️ niet gecontroleerd" : "✓ gecontroleerd"} · ${tijd(st.t)} · ${st.tellers?.items ?? 0} taken/projecten in je map · ${st.verschil ? `<span style="color:var(--oranje)">${st.verschil} verschillen met Tijdkompas</span>` : "geen verschil met Tijdkompas"}${st.overgenomen ? ` · ${st.overgenomen} overgenomen uit je map` : ""}${st.conflicten ? ` · <span title="Bij een botsing won je map; de versie van hier staat in tijdkompas-lijsten.json onder conflicten">${st.conflicten} ${st.conflicten === 1 ? "botsing" : "botsingen"} bewaard</span>` : ""}` : "nog niet afgestemd op dit apparaat"}</div>` : ""}
     ${kan.length ? `<div class="schilnieuw"><select aria-label="Lijst die schil-lijst wordt">${kan.map(o => `<option value="${esc(o.id)}">${esc(o.icoon || "")} ${esc(o.naam)}</option>`).join("")}</select>
       <button class="knop klein" data-actie="schilLijstMaak" ${schilLijst.bezig ? "disabled" : ""}>🛡 Maak schil-lijst</button></div>`
       : mijn.length ? "" : `<div class="hint">Koppel eerst een lijst aan een takenlijst van dit account (Instellingen → Lijsten → Takenlijst), dan kun je hem hier schil-lijst maken.</div>`}

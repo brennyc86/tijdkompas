@@ -1,4 +1,4 @@
-// Tijdkompas — test v194 schil-fase 2: schil-lijst (js/schillijst.js) en uploaden in delen (js/schil.js).
+// Tijdkompas — test v194/v195 schil-fase 2 en 3: schil-lijst (js/schillijst.js) en uploaden in delen (js/schil.js).
 // Nagebootste Google Drive (ook resumable upload), geen echte diensten. Draait in Actions.
 //  - 3-wegs afstemmen (stemAf): alleen bestand veranderd → overnemen; hier veranderd → naar bestand; nieuw elders → erbij;
 //    ontbreekt in het bestand → terugzetten, NOOIT hier weggooien; eerste keer: hier wint en niets uit het bestand erbij
@@ -85,8 +85,15 @@ const h = L.hashVan;
   if (!r.naarHier.some(x => x.id === "n") || !r.bestand.n) fout("stemAf: nieuw item van elders niet erbij");
   const r2 = L.stemAf({ ...b, n: h(t("n", "x")) }, { a: t("a", "A"), b: t("b", "B"), d: t("d", "D") }, { a: t("a", "A"), b: t("b", "B"), c: t("c", "C"), d: t("d", "D"), n: t("n", "x") });
   if (r2.bestand.c || r2.bestand.n || r2.naarHier.length) fout("stemAf: hier weggegooid niet uit het bestand, of toch naar hier");
-  const r3 = L.stemAf({ a: h(t("a", "A")) }, { a: t("a", "A hier") }, { a: t("a", "A daar") });
-  if (r3.bestand.a.titel !== "A hier" || r3.naarHier.length) fout("stemAf: beide veranderd → hier hoort te winnen");
+  // v195 fase 3: beide veranderd → per veld samenvoegen; zelfde veld: het bestand (bron) wint, versie van hier in conflicten
+  const r3 = L.stemAf({ a: h(t("a", "A")) }, { a: t("a", "A hier") }, { a: t("a", "A daar") });   // oude basis (v194, alleen hash)
+  if (r3.bestand.a.titel !== "A daar" || r3.naarHier[0]?.titel !== "A daar" || r3.conflicten[0]?.versie?.titel !== "A hier") fout("stemAf (oude basis): bestand hoort te winnen met de versie van hier bewaard");
+  const bo = L.basisVan(t("a", "A", { duur: 30, notitie: "n" }));
+  const r6 = L.stemAf({ a: bo }, { a: t("a", "A hier", { duur: 30, notitie: "n" }) }, { a: t("a", "A", { duur: 45, notitie: "n" }) });
+  if (r6.bestand.a.titel !== "A hier" || r6.bestand.a.duur !== 45 || r6.conflicten.length || r6.naarHier[0]?.duur !== 45) fout("stemAf: verschillende velden niet samengevoegd: " + JSON.stringify(r6.bestand.a));
+  const r7 = L.stemAf({ a: bo }, { a: t("a", "A hier", { duur: 30 }) }, { a: t("a", "A daar", { duur: 30, notitie: "n" }) });
+  if (r7.bestand.a.titel !== "A daar" || r7.conflicten[0]?.velden?.titel !== "A hier" || r7.bestand.a.notitie !== undefined) fout("stemAf: botsend veld: bestand hoort te winnen, hier bewaard, weggehaald veld weg: " + JSON.stringify([r7.bestand.a, r7.conflicten]));
+  if (!r7.basis.a?.h || !r7.basis.a?.f?.titel) fout("stemAf: nieuwe basis heeft geen velden");
   const r4 = L.stemAf(null, { a: t("a", "A hier") }, { a: t("a", "A daar"), z: t("z", "Oud daar") });
   if (r4.bestand.a.titel !== "A hier" || r4.bestand.z || r4.naarHier.length) fout("stemAf: eerste keer hoort hier te winnen en niets uit het bestand erbij te halen");
   const r5 = L.stemAf(b, lokaal, {});
@@ -134,6 +141,13 @@ if (!item("t9")) fout("nieuw item van elders niet in Tijdkompas");
 if (!item("t1")) fout("t1 hier weggegooid omdat hij in het bestand ontbrak");
 if (!inBestand().items.t1) fout("t1 niet teruggezet in het bestand");
 if (L.schilLijst.stand[G.id].overgenomen !== 2) fout("overgenomen ≠ 2: " + L.schilLijst.stand[G.id].overgenomen);
+
+// v195: beide kanten veranderd (zelfde veld en ander veld) → bestand wint bij botsing, conflict bewaard in het bestand
+x = inBestand(); x.items.t2.titel = "Twee van elders"; x.items.t2.duur = 15; bestand(L.LIJSTBESTAND).inhoud = JSON.stringify(x);
+item("t2").titel = "Twee hier"; item("t2").streef = "2026-12-24";
+await L.stemAllesAf();
+if (item("t2").titel !== "Twee van elders" || item("t2").duur !== 15 || item("t2").streef !== "2026-12-24") fout("samenvoegen in het echt klopt niet: " + JSON.stringify(item("t2")));
+if (inBestand().conflicten?.at(-1)?.velden?.titel !== "Twee hier" || L.schilLijst.stand[G.id].conflicten !== 1) fout("conflict niet bewaard in het bestand");
 
 // hier weggooien → uit het bestand
 d.taken = d.taken.filter(y => y.id !== "t9");

@@ -1,4 +1,4 @@
-// Tijdkompas — schil-lijst (v194, schil-fase 2): een lijst die "in je eigen opslag woont".
+// Tijdkompas — schil-lijst (v194 schil-fase 2; v195 fase 3: je map is de bron, zie stemAf): een lijst die "in je eigen opslag woont".
 //
 // Een schil-lijst is een Tijdkompas-lijst die gekoppeld is aan een takenlijst in Google Taken of Microsoft To Do (takensync.js
 // doet titel, notitie, deadline, afgerond en projecten-als-taak), en waarvan ALLES wat Google/Microsoft niet kan bewaren (matrix,
@@ -59,24 +59,48 @@ export function kanSchilLijst(lijstId, D = d()) {
 }
 
 /**
- * 3-wegs afstemmen (puur). basis: {id: hash} | null, lokaal/ver: {id: item}.
- * Geeft { bestand: {id: item}, naarHier: [items om in Tijdkompas te zetten], basis: {id: hash} }.
+ * 3-wegs afstemmen (puur). v195 (fase 3): je eigen opslag is de bron.
+ * basis: {id: {h, f:{veld: hash}}} (v195) of {id: hash} (v194) of null; lokaal/ver: {id: item}.
+ *   gelijk / alleen hier veranderd      → hier (gaat naar het bestand; ook wijzigingen die via de cloud binnenkwamen, bijv. van live)
+ *   alleen in het bestand veranderd     → bestand (in Tijdkompas overnemen)
+ *   beide veranderd                     → per veld samenvoegen; zelfde veld aan beide kanten anders: het BESTAND wint (bron) en
+ *                                          de versie van hier wordt bewaard in 'conflicten' (niets raakt kwijt)
+ *   eerste keer op dit apparaat         → hier wint (het bestand kan achterlopen op wat live intussen in de cloud zette)
+ *   ontbreekt in het bestand            → terugzetten; NOOIT in Tijdkompas weggooien
+ *   nieuw in het bestand                → erbij (niet bij de eerste keer)
+ * Geeft { bestand, naarHier, basis, conflicten: [{id, t, velden:{veld: waarde van hier}}] }.
  */
-export function stemAf(basis, lokaal, ver) {
-  const B = basis || {}, eerst = !basis, bestand = {}, naarHier = [];
+const LEEG = "∅";
+const veldHash = (w) => w === undefined ? LEEG : vingerafdruk(stabiel(w));
+export const basisVan = (x) => ({ h: hashVan(x), f: Object.fromEntries(Object.keys(x).filter(k => k !== "_t" && x[k] !== undefined).map(k => [k, veldHash(x[k])])) });
+export function stemAf(basis, lokaal, ver, nu = new Date().toISOString()) {
+  const B = basis || {}, eerst = !basis, bestand = {}, naarHier = [], conflicten = [];
   for (const id of new Set([...Object.keys(B), ...Object.keys(lokaal), ...Object.keys(ver)])) {
-    const l = lokaal[id], r = ver[id], hb = B[id], hl = l && hashVan(l), hr = r && hashVan(r);
+    const l = lokaal[id], r = ver[id], b = B[id], hb = typeof b === "string" ? b : b?.h, hl = l && hashVan(l), hr = r && hashVan(r);
     if (l && r) {
-      if (hl === hr || hr === hb || eerst) bestand[id] = l;            // gelijk, alleen hier veranderd, of eerste keer: hier wint
-      else if (hl === hb) { bestand[id] = r; naarHier.push(r); }       // alleen in het bestand veranderd
-      else bestand[id] = l;                                            // beide veranderd: hier wint (staat ook al in de cloud)
-    } else if (l) bestand[id] = l;                                     // ontbreekt in het bestand: terugzetten (nooit hier weggooien)
-    else if (r && !hb && !eerst) { bestand[id] = r; naarHier.push(r); } // nieuw van een ander apparaat
-    // r zonder l, en wel in basis (of eerste keer): hier weggegooid of verplaatst → uit het bestand
+      if (hl === hr || hr === hb || eerst) bestand[id] = l;
+      else if (hl === hb) { bestand[id] = r; naarHier.push(r); }
+      else if (b && typeof b === "object") {                          // beide veranderd: per veld
+        const m = {}, botst = {};
+        for (const k of new Set([...Object.keys(l), ...Object.keys(r)])) {
+          if (k === "_t") continue;
+          const vl = veldHash(l[k]), vr = veldHash(r[k]), vb = b.f?.[k] ?? LEEG;
+          const w = vl === vr || vr === vb ? l[k] : vl === vb ? r[k] : (botst[k] = l[k] ?? null, r[k]);
+          if (w !== undefined) m[k] = w;
+        }
+        bestand[id] = m;
+        if (hashVan(m) !== hl) naarHier.push(m);
+        if (Object.keys(botst).length) conflicten.push({ id, t: nu, velden: botst });
+      } else {                                                         // oude basis (alleen een hash): het bestand wint, hier bewaard
+        bestand[id] = r; naarHier.push(r); conflicten.push({ id, t: nu, versie: l });
+      }
+    } else if (l) bestand[id] = l;
+    else if (r && !hb && !eerst) { bestand[id] = r; naarHier.push(r); }
   }
-  const nieuweBasis = Object.fromEntries(Object.entries(bestand).map(([id, x]) => [id, hashVan(x)]));
-  return { bestand, naarHier, basis: nieuweBasis };
+  const nieuweBasis = Object.fromEntries(Object.entries(bestand).map(([id, x]) => [id, basisVan(x)]));
+  return { bestand, naarHier, basis: nieuweBasis, conflicten };
 }
+export const MAX_CONFLICTEN = 500;
 
 const itemsVan = (lijstIds, D = d()) => Object.fromEntries([...D.taken, ...D.projecten].filter(x => lijstIds.has(x.overzicht)).map(x => [x.id, kopie(x)]));
 function zetHier(items) {
@@ -110,9 +134,11 @@ export async function stemAccountAf(v, { nieuw = null, stop = null } = {}) {
   if (r.naarHier.length) { zetHier(r.naarHier); bewaar(); }
   const uit = { app: "tijdkompas", soort: "schil-lijsten", versie: 1, gewijzigd: new Date().toISOString(),
     uitleg: "Je schil-lijsten: wat Google Taken / To Do niet kan bewaren. Tijdkompas werkt dit bestand zelf bij.",
-    lijsten, items: { ...blijven, ...r.bestand } };
+    lijsten, items: { ...blijven, ...r.bestand },
+    // v195: wat bij een botsing van hier werd overschreven door je eigen opslag (de bron); de nieuwste 500
+    conflicten: [...(ver?.conflicten || []), ...r.conflicten].slice(-MAX_CONFLICTEN) };
   const nieuweTekst = JSON.stringify(uit);
-  const veranderd = !ver || stabiel({ l: ver.lijsten, i: ver.items }) !== stabiel({ l: uit.lijsten, i: uit.items });
+  const veranderd = !ver || stabiel({ l: ver.lijsten, i: ver.items, c: ver.conflicten || [] }) !== stabiel({ l: uit.lijsten, i: uit.items, c: uit.conflicten });
   let gecontroleerd = st.gecontroleerd ?? true;
   if (veranderd) {
     await schrijfInMap(v, LIJSTBESTAND, nieuweTekst);
@@ -120,7 +146,7 @@ export async function stemAccountAf(v, { nieuw = null, stop = null } = {}) {
   }
   // verschil tussen het bestand en wat Tijdkompas (en dus de cloud) nu heeft, per item: hoort 0 te zijn
   const hier = itemsVan(actief), verschil = Object.keys({ ...hier, ...r.bestand }).filter(id => !hier[id] || !r.bestand[id] || hashVan(hier[id]) !== hashVan(r.bestand[id])).length;
-  Object.assign(st, { basis: r.basis, lijsten, t: new Date().toISOString(), gecontroleerd, verschil, overgenomen: r.naarHier.length,
+  Object.assign(st, { basis: r.basis, lijsten, t: new Date().toISOString(), gecontroleerd, verschil, overgenomen: r.naarHier.length, conflicten: uit.conflicten.length, nieuweConflicten: r.conflicten.length,
     tellers: { lijsten: actief.size, items: Object.keys(r.bestand).length } });
   bewaarStand();
   if (!gecontroleerd) throw new Error(`${LIJSTBESTAND} in je map komt niet overeen met wat Tijdkompas schreef; probeer het opnieuw`);
