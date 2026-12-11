@@ -1,6 +1,6 @@
 // Tijdkompas — gebruikersinterface
 import "./kader.js";   // eerst: niet starten in een frame van een andere site (clickjacking)
-import "./omgeving.js";   // v192: test/testbv: balk bovenin, titel en manifest met de naam van de omgeving
+import { isTest } from "./omgeving.js";   // v192: test/testbv: balk bovenin, titel en manifest met de naam van de omgeving
 import { modus, mag } from "./toestemming.js";   // v182: modus (cloud/lokaal/demo) en wat er bewaard mag worden; bewaakt de opslag vanaf het begin
 import { startWelkom, modusBalk, openWelkom, cookieVenster, toonWelkom } from "./welkom.js";
 import { opslag, bewaar, bewaarStil, KWADRANTEN, kwadrant, IMPACTVAKKEN, impactVak, isAi, aiStatus, AISTATUS, aiProject, aiAgent, agentNaam, HANDMATIG, HANDNAAM, isHandmatig, afwijkendVan, overzicht, project, taak, takenVan, projectVoortgang, isLang, deelprojecten, ouderVan, projectIcoon, zelfInTePlannen, allesVan,
@@ -1655,6 +1655,9 @@ function aanhaakVan(t) {
 /** Momenten-agent met een geldig schema → volgende check (ms) of null */
 const aiVolgende = (t, nu = Date.now()) => { const a = aanhaakVan(t); return a?.wijze === "momenten" && a.regels.length ? volgendeCheck(a.regels, nu) : null; };
 /** Taken (of na toestemming deelprojecten) die een agent zelf aanmaakt in zijn project. Geeft een regel voor het logboek terug. */
+export const aiVerwerkHaak = { isTest: () => isTest };   // voor tests
+/** Vaste id voor de i-de nieuwe taak uit melding m (zelfde melding → zelfde id op elk apparaat); geldig als Firestore-/veilige id */
+const aiNieuwId = (m, i) => ("an" + String(m?.id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 100) + "_" + i);
 function aiNieuw(t, m) {
   let alle = []; try { alle = JSON.parse(m.nieuw) || []; } catch { return ""; }
   if (!Array.isArray(alle)) alle = [alle];
@@ -1678,17 +1681,21 @@ function aiHandmatig(t, m, lijst) {
   if (!x0 || !aiMag(t, m.taak)) return "Taak voor de eigenaar aanmaken lukte niet: die taak staat niet (meer) op jouw link";
   const p = x0.type === "project" ? x0 : x0.project ? project(x0.project) : null;
   const gemaakt = [], bij = [], nu = new Date().toISOString();
-  for (const y of lijst.slice(0, 20)) {
+  for (const [i, y] of lijst.slice(0, 20).entries()) {
     const titel = String(y?.titel || "").trim().slice(0, 200); if (!titel) continue;
     const oms = String(y.omschrijving || "").slice(0, 4000), sl = handSleutel(y.sleutel);
-    const log = { id: "n" + uid(), t: nu, door: t.naam };
+    // v199: vaste ids uit de melding (zie aiNieuwId): dezelfde melding op meerdere apparaten → één taak, één logregel
+    const vast = m?.id ? "ah" + aiNieuwId(m, i).slice(2) : uid();
+    const log = { id: "l" + vast, t: nu, door: t.naam };
+    if (taak(vast)) continue;
     const bestaand = sl && d().taken.find(z => z.status !== "klaar" && z.handSleutel === sl && isHandmatig(z));
+    if (bestaand && (bestaand.ai?.log || []).some(l => l.id === log.id)) continue;
     if (bestaand) {
       bestaand.titel = titel; bestaand.omschrijving = oms;
       bestaand.ai = { ...bestaand.ai, log: [...(bestaand.ai?.log || []), { ...log, tekst: `Bijgewerkt door ${t.naam}: de omschrijving is de nieuwste stand` }].slice(-30) };
       bij.push("„" + titel + "”"); continue;
     }
-    nieuweTaak({ titel, omschrijving: oms, ...(p ? { project: p.id } : {}), overzicht: (p || x0).overzicht, urgent: false, belangrijk: true,
+    nieuweTaak({ id: vast, titel, omschrijving: oms, ...(p ? { project: p.id } : {}), overzicht: (p || x0).overzicht, urgent: false, belangrijk: true,
       schatting: Math.max(0, Math.min(10000, +y.geschat_minuten || 0)), ...(sl ? { handSleutel: sl } : {}),
       ai: { aan: true, agent: HANDMATIG, ...ikDoor(), status: "open", deeltaken: [], log: [{ ...log, tekst: `Aangemaakt door ${t.naam}: dit moet jij doen` }], chat: [] } });
     gemaakt.push("„" + titel + "”");
@@ -1703,15 +1710,19 @@ function aiNieuwInProject(t, m, l) {
   if (!aiMag(t, p.id)) return `Taken aanmaken lukte niet: het project „${p.titel}” is niet aan ${t.naam} gegeven (alleen deze taak) — knip hem op in deeltaken, of vraag de eigenaar het project te geven`;
   if (p.status === "klaar") return `Taken aanmaken lukte niet: het project „${p.titel}” is al afgerond`;
   const gemaakt = [];
-  for (const x of l.slice(0, 20)) {
+  for (const [i, x] of l.slice(0, 20).entries()) {
     const titel = String(x?.titel || "").trim().slice(0, 200); if (!titel) continue;
+    // Spoedfix (v199): vaste id uit de melding. Verwerken meerdere apparaten/vensters dezelfde melding (die pas na het verwerken
+    // gewist wordt), dan maken ze allemaal dezelfde taak in plaats van elk een eigen kopie; bestaat hij al, dan niet nog eens.
+    const vast = m?.id ? aiNieuwId(m, i) : uid();
+    if (taak(vast) || project(vast)) continue;
     const log = [{ id: "n" + uid(), t: new Date().toISOString(), door: t.naam, tekst: "Aangemaakt door " + t.naam }];
     if (x.soort === "deelproject" && isLang(p)) {
-      nieuwProject({ titel, omschrijving: String(x.omschrijving || "").slice(0, 4000), looptijd: "kort", ouder: p.id, overzicht: p.overzicht, urgent: false, belangrijk: true,
+      nieuwProject({ id: vast, titel, omschrijving: String(x.omschrijving || "").slice(0, 4000), looptijd: "kort", ouder: p.id, overzicht: p.overzicht, urgent: false, belangrijk: true,
         ai: { aan: true, agent: t.aid, ...ikDoor(), status: "open", deeltaken: [], log, chat: [] } });
       gemaakt.push("deelproject „" + titel + "”");
     } else {
-      nieuweTaak({ titel, omschrijving: String(x.omschrijving || "").slice(0, 4000), project: p.id, overzicht: p.overzicht, urgent: !!p.urgent, belangrijk: p.belangrijk ?? true,
+      nieuweTaak({ id: vast, titel, omschrijving: String(x.omschrijving || "").slice(0, 4000), project: p.id, overzicht: p.overzicht, urgent: !!p.urgent, belangrijk: p.belangrijk ?? true,
         schatting: Math.max(0, Math.min(10000, +x.geschat_minuten || 0)), ...(p.ai?.aan ? { ai: { aan: false, status: "open", deeltaken: [], log, chat: [] } } : { ai: { aan: true, agent: t.aid, ...ikDoor(), status: "open", deeltaken: [], log, chat: [] } }) });
       gemaakt.push("„" + titel + "”");
     }
@@ -1799,6 +1810,9 @@ function aiWachtBlok() {
 // bron: alleen voor tests (tests/ai-terug.mjs) — meldingen lezen/wissen zonder Firestore
 export async function aiVerwerk(bron = null) {
   const lees = bron?.lees || aiMeldingen, wis = bron?.wis || aiMeldingWeg;
+  // v200: de testomgeving deelt de database met live. Meldingen van agenten verwerkt alleen live (één versie bepaalt wat er met
+  // de gedeelde gegevens gebeurt); op test alleen als je het op dit apparaat bewust aanzet: localStorage tk_testai = "1".
+  if (!bron && aiVerwerkHaak.isTest() && localStorage.getItem("tk_testai") !== "1") return;
   if (!bron && ingelogd() && !cloudGeladen()) return;   // pas als alles geladen is (anders lijkt een taak 'weg')
   if (aiBezig || (!bron && (!ingelogd() || !cloudGeladen())) || !alleAgenten().length) return;
   aiBezig = true;

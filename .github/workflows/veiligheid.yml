@@ -48,6 +48,9 @@ jobs:
       - name: Test alleen nog versleuteld (grafsteen, brievenbus voor seintje/auto/bestand, nooit op test)
         working-directory: tests
         run: node alleenbus.mjs
+      - name: Test nieuwe taken van een agent niet dubbel (meerdere apparaten verwerken dezelfde melding)
+        working-directory: tests
+        run: node ai-dubbel.mjs
       - name: Test Ook tonen in (in een lijst van jou nooit licht, ook deelprojecten, blokken in agenda en Vandaag)
         working-directory: tests
         run: node ook-tonen-in.mjs

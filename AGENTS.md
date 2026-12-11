@@ -100,6 +100,7 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
 | `tests/bus.mjs` | schil fase 4 (v196): versleutelde brievenbus — app (`js/bus.js`) en doorgeefluik versleutelen hetzelfde, geen leesbare inhoud of sleutel in Firestore, GET/POST `/bus/<sleutel>`, onbekend → 404, ongeldig → 400, `/ai/<sleutel>` ongewijzigd (ook in Actions) |
 | `tests/alleenbus.mjs` | v198: alleen nog versleuteld zonder tweede Worker/regels — doorgeefluik: grafsteen `ai/<sleutel>` (`alleenBus`) → `/ai` leest/schrijft de brievenbus, `/bus/…/sein`, `/auto`, `/bestand`, `/versie`; app: nooit een grafsteen op de testomgeving, alleen live + doorgeefluik ≥198 + regels, seintje via de bus, geen lus, oude regels → zoals voorheen (ook in Actions) |
 | `tests/handmatig.mjs` | v197: agent "Handmatig" (voor jou) en eigen agent per taak (afwijkend van het project): wie ziet wat op de AI-link (`bij_anderen`), aiMag, isMijn, markering, `nieuw` met `voor:"handmatig"` + `sleutel` (bijwerken i.p.v. dubbel), deeltaken met omschrijving, doorgeefluik (voor/sleutel/omschrijving, geldige JSON ≤ 20000) (ook in Actions) |
+| `tests/ai-dubbel.mjs` | spoedfix v199: `nieuw` van een agent maakt elke taak één keer, ook als meerdere apparaten/vensters (of live en test, zelfde database) dezelfde melding verwerken: taak-id volgt uit de melding-id (ook in Actions) |
 | `tests/overzetten.mjs` | v186: lokale gegevens overzetten (`voegSamen`): leeg account, samenvoegen zonder dubbele, lijst van een ander blijft apart, id-botsingen, verwijzingen, tweede keer niets dubbel; en via de echte synchronisatie (Firestore nagebootst) — nieuwe lijsten met eigenaar, bestaande taken blijven, niets in de lijst van een ander (ook in Actions) |
 | `tests/mobiel-nav.mjs` | browsertest (Playwright, lokaal; niet in Actions; zonder `TK_URL` serveert hij de repo zelf via `page.route`): op telefoonformaat de schuivende onderbalk (ook Instellingen, teken aan de rand als er meer is), elk menu-item in beeld schuiven en aantikken met rijke data, controleren dat niets over de onderbalk ligt (ook geen weggegane melding), tikvlakken ≥ 48×56 px, de juiste pagina opent, en ⚙️ rechtsboven in de kopbalk |
 
@@ -141,6 +142,10 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
   of een `vraag` als live zetten niet lukt (v174: berichten bij een goedgekeurde taak komen stil binnen).
   Bij Tijdkompas zelf is "live zetten" het mergen van je pull request: dat doet de eigenaar. Zet de link naar de pull request
   in je melding en laat de taak op 'beoordelen' staan.
+- **Testomgeving en AI-meldingen (v200)**: test/testbv delen de database met live. Meldingen van agenten (POST op de AI-link)
+  verwerkt alleen live; op test alleen als je dat op dat apparaat bewust aanzet (`localStorage.tk_testai = "1"`). Verwerking moet
+  altijd idempotent zijn: meerdere apparaten kunnen dezelfde melding verwerken voordat hij gewist is (taak-id uit de melding-id,
+  logregel-id uit de melding; zie `tests/ai-dubbel.mjs`).
 - **Alleen nog versleuteld (v198)**: op de live-omgeving vervangt de app `ai/<sleutel>` vanzelf door een grafsteen
   (`{eigenaar, alleenBus: true, bijgewerkt}`) zodra het doorgeefluik dat kan (`GET /versie` ≥ 198) en de regels het toestaan; de
   testomgeving doet dat nooit (gedeelde database). Het doorgeefluik stuurt `/ai/<sleutel>` dan naar de brievenbus. Geen tweede
