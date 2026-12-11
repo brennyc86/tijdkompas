@@ -36,7 +36,7 @@ async function geefFeed(req, sleutel) {
 //        gebruik = optioneel hoe vol het tegoed/de limiet van de agent is (zie schoonGebruik); telt niet als "weer bezig"
 // Het doorgeefluik bewaart niets zelf: alles staat in Firestore, waar de beveiligingsregels het formaat afdwingen.
 // v196: /bus/<sleutel> — dezelfde AI-link, maar als versleutelde brievenbus (zie "Versleutelde brievenbus" onderaan)
-const BUS = /^\/bus\/([A-Za-z0-9_-]{32,64})\/?$/;
+const BUS = /^\/bus\/([A-Za-z0-9_-]{32,64})(\/sein|\/auto|\/bestand)?\/?$/;
 const AI = /^\/ai\/([A-Za-z0-9_-]{32,64})(?:\.json)?(\/sein|\/auto|\/bestand)?\/?$/;
 const FS = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT}/databases/(default)/documents`;
 const aiKop = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
@@ -50,39 +50,74 @@ async function fsGet(pad) {
   catch (e) { if (!/cache/i.test(String(e?.message || e))) throw e; r = await fetch(`${FS}/${pad}`, { headers: { "User-Agent": "Tijdkompas-ai" } }); }
   return r;
 }
-async function geefAi(req, sleutel, extra, env, ctx) {
-  if (req.method === "OPTIONS") return new Response(null, { headers: aiKop });
-  const doc = await fsGet(`ai/${sleutel}`);
-  if (!doc.ok) return aiJson({ fout: "Onbekende of ingetrokken AI-link" }, 404);
+/**
+ * v197: één afhandeling voor /ai/<sleutel> en /bus/<sleutel> (lezen, melden, /sein, /auto, /bestand) via een 'bron':
+ *  - ai  = het leesbare document ai/<sleutel> (zoals altijd; v192 schrijft en leest alleen dit);
+ *  - bus = de versleutelde brievenbus aibus/<id> (v196+).
+ * Op /ai/<sleutel> valt het doorgeefluik vanzelf terug op de brievenbus als ai/<sleutel> er niet (meer) is of alleen nog een
+ * 'grafsteen' is (alleenBus: true, gezet door de app na de live-gang). Zo werken oude links van agenten na het opruimen gewoon
+ * door, zonder dat er nog iets leesbaars in de database staat, en zonder een tweede versie van dit doorgeefluik.
+ */
+const WORKER_VERSIE = 198;
+function aiBron(sleutel, f) {
+  let inhoud = {}; try { inhoud = JSON.parse(waarde(f.json) || "{}"); } catch {}
+  return { soort: "ai", sleutel, f, inhoud,
+    posten: async () => { const m = await fsGet(`ai/${sleutel}/meldingen?pageSize=${MAX_WACHTEND}`);
+      return m.ok ? ((await m.json()).documents || []).map(x => Object.fromEntries(Object.entries(x.fields || {}).map(([k, v]) => [k, waarde(v)]))) : []; },
+    opslaan: (b, intern) => meldingOpslaan(sleutel, b, intern) };
+}
+function busBron(sleutel, id, f, inhoud) {
+  return { soort: "bus", sleutel, id, f, inhoud,
+    posten: async () => { const m = await fsGet(`aibus/${id}/post?pageSize=${MAX_WACHTEND}`), uit = [];
+      if (m.ok) for (const x of (await m.json()).documents || []) {
+        try { uit.push({ ...JSON.parse(await busOntsleutel(sleutel, waarde(x.fields?.blob))), tijd: waarde(x.fields?.tijd) }); } catch {}
+      }
+      return uit; },
+    opslaan: (b, intern) => busOpslaan(sleutel, id, b, intern) };
+}
+/** De bron voor deze sleutel → bron, null (onbekend/ingetrokken) of { kapot: true } (brievenbus onleesbaar) */
+async function bronVan(sleutel, via) {
+  if (via !== "bus") {
+    const doc = await fsGet(`ai/${sleutel}`);
+    if (doc.ok) { const f = (await doc.json())?.fields || {}; if (waarde(f.alleenBus) !== true) return aiBron(sleutel, f); }
+  }
+  const id = await busId(sleutel), doc = await fsGet(`aibus/${id}`);
+  if (!doc.ok) return null;
   const f = (await doc.json())?.fields || {};
-  if (extra === "/sein") return stuurSein(req, sleutel, f, env, ctx);
-  if (extra === "/bestand") return aiBestand(req, sleutel, f, env);
+  let inhoud; try { inhoud = JSON.parse(await busOntsleutel(sleutel, waarde(f.blob))); } catch { return { kapot: true }; }
+  return busBron(sleutel, id, f, inhoud);
+}
+async function geefLink(req, sleutel, extra, env, ctx, via) {
+  if (req.method === "OPTIONS") return new Response(null, { headers: aiKop });
+  const bron = await bronVan(sleutel, via);
+  if (!bron) return aiJson({ fout: "Onbekende of ingetrokken AI-link" }, 404);
+  if (bron.kapot) return aiJson({ fout: "De brievenbus kon niet worden geopend" }, 502);
+  if (extra === "/sein") return stuurSein(req, bron, env, ctx);
+  if (extra === "/bestand") return aiBestand(req, bron, env);
   if (extra === "/auto") {   // handmatig aanroepen (bijv. om te testen): POST /ai/<sleutel>/auto?ai=gemini
     if (req.method !== "POST") return aiJson({ fout: "Alleen POST" }, 405);
-    const r = await autoAi(sleutel, f, new URL(req.url).searchParams, env); return aiJson(r.json, r.status);
+    const r = await autoAi(bron, null, new URL(req.url).searchParams, env); return aiJson(r.json, r.status);
   }
   if (req.method === "GET" || req.method === "HEAD") {
-    let inhoud = {};
-    try { inhoud = JSON.parse(waarde(f.json) || "{}"); } catch {}
-    let wachtend = [];
-    const m = await fsGet(`ai/${sleutel}/meldingen?pageSize=100`);
-    if (m.ok) wachtend = ((await m.json()).documents || []).filter(x => !alleenGebruik(x.fields)).map(x => {
-      const v = x.fields || {}; let deel = null;
-      try { deel = v.deeltaken ? JSON.parse(waarde(v.deeltaken)) : null; } catch {}
-      let bestand = null; try { bestand = v.bestand ? JSON.parse(waarde(v.bestand)) : null; } catch {}
-      return { taak: waarde(v.taak), status: waarde(v.status), tekst: waarde(v.tekst), deeltaken: deel, ...(v.bericht ? { [waarde(v.vraag) ? "vraag" : "bericht"]: waarde(v.bericht) } : {}), ...(bestand ? { bestand } : {}), door: waarde(v.door), tijd: waarde(v.tijd) };
+    const inhoud = bron.inhoud;
+    const wachtend = (await bron.posten()).filter(v => !alleenGebruik(v)).map(v => {
+      let deel = null; try { deel = v.deeltaken ? JSON.parse(v.deeltaken) : null; } catch {}
+      let bestand = null; try { bestand = v.bestand ? JSON.parse(v.bestand) : null; } catch {}
+      return { taak: v.taak ?? null, status: v.status ?? null, tekst: v.tekst ?? null, deeltaken: deel, ...(v.bericht ? { [v.vraag ? "vraag" : "bericht"]: v.bericht } : {}), ...(bestand ? { bestand } : {}), door: v.door ?? null, tijd: v.tijd ?? null };
     });
     // bestanden bij de taken: elk met een tijdelijke downloadlink (24 uur; lees de link opnieuw voor een verse)
     const bestandenAan = !!(env?.BESTANDEN && env?.TK_SLEUTEL);
     if (bestandenAan) await bestandLinksErbij(inhoud.taken, env, new URL(req.url).origin);
-    return aiJson({ ...inhoud, bijgewerkt: waarde(f.bijgewerkt), wachtend, kan: ["gebruik", "aanhaak", ...(bestandenAan ? ["bestand"] : [])] });
+    return aiJson({ ...inhoud, bijgewerkt: waarde(bron.f.bijgewerkt), wachtend, ...(bron.soort === "bus" ? { versleuteld: true } : {}), kan: ["gebruik", "aanhaak", ...(bestandenAan ? ["bestand"] : [])] });
   }
   if (req.method !== "POST") return aiJson({ fout: "Alleen GET en POST" }, 405);
   let b;
   try { b = JSON.parse((await req.text()).slice(0, 60000)); } catch { return aiJson({ fout: "Body is geen geldige JSON" }, 400); }
-  const r = await meldingOpslaan(sleutel, b);
+  const r = await bron.opslaan(b);
   return aiJson(r.json, r.status);
 }
+const geefAi = (req, sleutel, extra, env, ctx) => geefLink(req, sleutel, extra, env, ctx, "ai");
+const geefBus = (req, sleutel, env, extra = "", ctx) => geefLink(req, sleutel, extra, env, ctx, "bus");
 
 /** Een melding van de AI controleren en opslaan (POST /ai/<sleutel>, en de automatische AI) → { status, json } */
 function meldingVelden(b, intern = {}) {
@@ -256,9 +291,9 @@ async function openrouterTegoed(apisleutel, meter) {
   } catch {} finally { clearTimeout(klok); }
 }
 /** Na een automatische aanroep: wat we zagen over limieten en tokens als gebruik-melding (niet voor Gemini: die geeft niets) */
-async function meldGebruik(sleutel, agent, naam, model, meter) {
+async function meldGebruik(bron, agent, naam, model, meter) {
   if (naam === "gemini" || !Object.keys(meter).some(k => k !== "run" || meter.run?.in || meter.run?.uit)) return;
-  try { await meldingOpslaan(sleutel, { taak: "algemeen", door: agent, gebruik: { dienst: naam, model, ...meter } }); } catch {}
+  try { await bron.opslaan({ taak: "algemeen", door: agent, gebruik: { dienst: naam, model, ...meter } }); } catch {}
 }
 
 // ---------- Automatische AI: /ai/<sleutel>/auto?ai=gemini ----------
@@ -323,7 +358,8 @@ function openaiModellen(env) {
   const l = String(env?.OPENAI_MODELLEN || "").split(",").map(x => x.trim()).filter(x => /^[A-Za-z0-9._:\/-]{1,80}$/.test(x));
   return l.length ? l : [AANBIEDERS.openai.model, ...(AANBIEDERS.openai.reserve || [])];
 }
-async function autoAi(sleutel, f, params, env) {
+async function autoAi(bronOfSleutel, fOud, params, env) {
+  const bron = typeof bronOfSleutel === "string" ? aiBron(bronOfSleutel, fOud || {}) : bronOfSleutel, f = bron.f;
   const naam = (params.get("ai") || "gemini").toLowerCase(), a = AANBIEDERS[naam];
   if (!a) return { status: 400, json: { fout: "Onbekende AI; kies gemini, openai, openrouter of grok" } };
   const eigen = params.get("sleutel") || "", eigenOk = /^[A-Za-z0-9_.-]{20,200}$/.test(eigen) || /^xai-[A-Za-z0-9]{20,}$/.test(eigen);
@@ -339,16 +375,15 @@ async function autoAi(sleutel, f, params, env) {
   const model = viaCentraal ? (centraalModellen.includes(env?.OPENAI_MODEL) ? env.OPENAI_MODEL : centraalModellen[0])
     : eigenModel ? params.get("model") : (naam === "openai" && geldig(env?.OPENAI_MODEL) ? env.OPENAI_MODEL : a.model);
   const reserves = viaCentraal ? centraalModellen.filter(m => m !== model) : eigenModel ? [] : (a.reserve || []);
-  let inhoud = {}; try { inhoud = JSON.parse(waarde(f.json) || "{}"); } catch {}
+  const inhoud = bron.inhoud || {};
   const agent = String(inhoud.agent || waarde(f.naam) || "AI").slice(0, 60);
   const aandacht = Array.isArray(inhoud.aandacht) ? inhoud.aandacht : [];
   if (!aandacht.length) return { status: 200, json: { ok: true, overgeslagen: "niets in aandacht" } };
   // wat al wacht (nog niet verwerkt) en wat vandaag al gedaan is
-  const m = await fsGet(`ai/${sleutel}/meldingen?pageSize=100`);
-  const wachtend = m.ok ? ((await m.json()).documents || []).filter(x => !alleenGebruik(x.fields)).map(x => ({ taak: waarde(x.fields?.taak), door: waarde(x.fields?.door), tijd: waarde(x.fields?.tijd) || "" })) : [];
+  const wachtend = (await bron.posten()).filter(v => !alleenGebruik(v)).map(v => ({ taak: v.taak, door: v.door, tijd: v.tijd || "" }));
   const vanMij = (door) => door === agent || String(door || "").startsWith(agent + " (");
   if (!apisleutel) {   // zeg het in Tijdkompas (bovenaan Vandaag), anders lijkt de agent gewoon niet te reageren
-    if (!wachtend.some(w => w.taak === "algemeen" && vanMij(w.door))) await meldingOpslaan(sleutel, { taak: "algemeen", door: agent,
+    if (!wachtend.some(w => w.taak === "algemeen" && vanMij(w.door))) await bron.opslaan({ taak: "algemeen", door: agent,
       wacht: { soort: "anders", tekst: `Geen API-sleutel voor ${naam}: plak je eigen sleutel bij de agent (Instellingen → Agenda's & accounts → AI-agenten)`, waar: "Tijdkompas" } });
     return { status: 400, json: { fout: "Geen API-sleutel: plak je eigen sleutel bij de agent in Tijdkompas" } };
   }
@@ -356,7 +391,7 @@ async function autoAi(sleutel, f, params, env) {
   const gedaan = wachtend.filter(w => vanMij(w.door) && w.tijd.slice(0, 10) === dag).length
     + alle.reduce((n, t) => n + (t.logboek || []).filter(l => vanMij(l.door) && String(l.tijd || "").slice(0, 10) === dag).length, 0);
   if (gedaan >= AUTO_MAX) {
-    if (!wachtend.some(w => w.taak === "algemeen" && vanMij(w.door))) await meldingOpslaan(sleutel, { taak: "algemeen", door: agent,
+    if (!wachtend.some(w => w.taak === "algemeen" && vanMij(w.door))) await bron.opslaan({ taak: "algemeen", door: agent,
       wacht: { soort: "limiet", tekst: `Daglimiet van ${AUTO_MAX} automatische antwoorden bereikt`, waar: naam, tot: new Date(Date.parse(dag + "T23:00:00Z")).toISOString() } });
     return { status: 200, json: { ok: true, overgeslagen: "daglimiet" } };
   }
@@ -368,8 +403,8 @@ async function autoAi(sleutel, f, params, env) {
   const invoer = JSON.stringify({ agent, aandacht: open, taken: relevant.length ? relevant : (inhoud.taken || []) }).slice(0, 60000);
   const meter = {};   // limieten en tokens die we onderweg zien (zie meldGebruik)
   if (naam === "openai") {
-    const r = await autoOpenAi({ sleutel, agent, apisleutel, model, reserve: reserves, invoer, ids, open, wachtend, vanMij, url: a.url, meter });
-    await meldGebruik(sleutel, agent, naam, r.json?.model || model, meter); return r;
+    const r = await autoOpenAi({ bron, agent, apisleutel, model, reserve: reserves, invoer, ids, open, wachtend, vanMij, url: a.url, meter });
+    await meldGebruik(bron, agent, naam, r.json?.model || model, meter); return r;
   }
   let gebruikt = model;
   const vraag = async (extra, mdl = gebruikt) => {
@@ -394,9 +429,9 @@ async function autoAi(sleutel, f, params, env) {
     const detail = zonderGeheim(await r.text().catch(() => ""), apisleutel).slice(0, 300);   // nooit een sleutel in een foutmelding
     const uitleg = r.status === 429 ? "het gratis tegoed van de AI is (even) op; later gaat het vanzelf verder"
       : r.status === 400 || r.status === 401 || r.status === 403 ? `de AI weigerde (${r.status}); klopt je API-sleutel?` : `de AI gaf fout ${r.status}`;
-    if (!wachtend.some(w => w.taak === "algemeen" && vanMij(w.door))) await meldingOpslaan(sleutel, { taak: "algemeen", door: agent, wacht: { soort: r.status === 429 ? "limiet" : "anders", tekst: `Automatisch antwoorden lukte niet: ${uitleg}`, waar: naam } });
+    if (!wachtend.some(w => w.taak === "algemeen" && vanMij(w.door))) await bron.opslaan({ taak: "algemeen", door: agent, wacht: { soort: r.status === 429 ? "limiet" : "anders", tekst: `Automatisch antwoorden lukte niet: ${uitleg}`, waar: naam } });
     if (naam === "openrouter") await openrouterTegoed(apisleutel, meter);
-    await meldGebruik(sleutel, agent, naam, gebruikt, meter);
+    await meldGebruik(bron, agent, naam, gebruikt, meter);
     return { status: 502, json: { fout: `AI-aanroep mislukt (${r.status})`, uitleg, detail } };
   }
   let tekst = "";
@@ -410,14 +445,14 @@ async function autoAi(sleutel, f, params, env) {
     const b = { taak: x.taak, door: agent };
     for (const k of ["status", "tekst", "deeltaken", "vraag", "bericht", "nieuw"]) if (x[k] != null && x[k] !== "") b[k] = x[k];
     if (b.status && !["open", "bezig", "beoordelen"].includes(b.status)) delete b.status;
-    const o = await meldingOpslaan(sleutel, b);
+    const o = await bron.opslaan(b);
     resultaat.push({ taak: x.taak, status: o.status, ...(o.json.fout ? { fout: o.json.fout } : {}) });
   }
   if (!lijst.length) {   // de AI gaf geen bruikbaar antwoord: zeg het, anders lijkt het alsof hij niet reageert
-    await meldingOpslaan(sleutel, { taak: open[0].taak, door: agent, bericht: "Ik kon hier geen goed antwoord op geven (het antwoord van de AI was onleesbaar). Probeer het nog eens of geef de taak aan een andere agent." });
+    await bron.opslaan({ taak: open[0].taak, door: agent, bericht: "Ik kon hier geen goed antwoord op geven (het antwoord van de AI was onleesbaar). Probeer het nog eens of geef de taak aan een andere agent." });
   }
   if (naam === "openrouter") await openrouterTegoed(apisleutel, meter);
-  await meldGebruik(sleutel, agent, naam, gebruikt, meter);
+  await meldGebruik(bron, agent, naam, gebruikt, meter);
   return { status: 200, json: { ok: true, ai: naam, model: gebruikt, meldingen: resultaat } };
 }
 
@@ -435,7 +470,7 @@ const MELDING_TOOL = { type: "function", name: "melding", description: "Meld iet
     vraag: { type: "string", description: "één duidelijke vraag aan de eigenaar" },
     bericht: { type: "string", description: "mededeling aan de eigenaar (geen vraag)" },
     nieuw: { type: "array", items: { type: "object", additionalProperties: false, required: ["titel"], properties: { titel: { type: "string" }, omschrijving: { type: "string" }, geschat_minuten: { type: "number" } } }, description: "nieuwe taken in dit project (alleen als het project aan jou gegeven is)" } } } };
-async function autoOpenAi({ sleutel, agent, apisleutel, model, reserve, invoer, ids, open, wachtend, vanMij, url, meter = {} }) {
+async function autoOpenAi({ bron, agent, apisleutel, model, reserve, invoer, ids, open, wachtend, vanMij, url, meter = {} }) {
   const regels = AUTO_REGELS(agent).replace(/Antwoord UITSLUITEND met JSON[\s\S]*$/, "Voer elke actie uit met de functie 'melding' (één aanroep per taak of per stap). Je mag meerdere keren melden. Stop als alles in 'aandacht' is afgehandeld; geef dan een korte samenvatting als tekst.");
   let gebruikt = model, vorige = null, invoerNu = [{ role: "user", content: invoer }], acties = [], fout = null;
   const roep = async (body) => {
@@ -445,7 +480,7 @@ async function autoOpenAi({ sleutel, agent, apisleutel, model, reserve, invoer, 
     finally { clearTimeout(klok); }
   };
   const meldFout = async (soort, tekst) => {
-    if (!wachtend.some(w => w.taak === "algemeen" && vanMij(w.door))) await meldingOpslaan(sleutel, { taak: "algemeen", door: agent, wacht: { soort, tekst: `Automatisch antwoorden lukte niet: ${tekst}`, waar: "openai" } });
+    if (!wachtend.some(w => w.taak === "algemeen" && vanMij(w.door))) await bron.opslaan({ taak: "algemeen", door: agent, wacht: { soort, tekst: `Automatisch antwoorden lukte niet: ${tekst}`, waar: "openai" } });
   };
   for (let ronde = 0; ronde < OPENAI_RONDES; ronde++) {
     const body = { model: gebruikt, instructions: regels, input: invoerNu, tools: [MELDING_TOOL], tool_choice: "auto", parallel_tool_calls: true, max_output_tokens: 4000, ...(vorige ? { previous_response_id: vorige } : {}) };
@@ -473,7 +508,7 @@ async function autoOpenAi({ sleutel, agent, apisleutel, model, reserve, invoer, 
         else {
           const b = { taak: x.taak, door: agent };
           for (const k of ["status", "tekst", "deeltaken", "vraag", "bericht", "nieuw"]) if (x[k] != null && x[k] !== "" && !(Array.isArray(x[k]) && !x[k].length)) b[k] = x[k];
-          const o = await meldingOpslaan(sleutel, b);
+          const o = await bron.opslaan(b);
           res = o.status < 400 ? { ok: true } : { ok: false, fout: o.json.fout };
           acties.push({ taak: x.taak, ...(res.ok ? {} : { fout: res.fout }) });
         }
@@ -482,7 +517,7 @@ async function autoOpenAi({ sleutel, agent, apisleutel, model, reserve, invoer, 
     }
     invoerNu = uit;
   }
-  if (!fout && !acties.some(a => !a.fout)) await meldingOpslaan(sleutel, { taak: open[0].taak, door: agent, bericht: "Ik kon hier geen actie voor bepalen. Kun je de taak iets concreter maken, of hem aan een andere agent geven?" });
+  if (!fout && !acties.some(a => !a.fout)) await bron.opslaan({ taak: open[0].taak, door: agent, bericht: "Ik kon hier geen actie voor bepalen. Kun je de taak iets concreter maken, of hem aan een andere agent geven?" });
   if (fout) return { status: 502, json: { fout: "AI-aanroep mislukt", model: gebruikt, ...fout } };
   return { status: 200, json: { ok: true, ai: "openai", model: gebruikt, meldingen: acties } };
 }
@@ -503,7 +538,8 @@ async function seinAdres(sleutel, f, env) {
   // en de nieuwe firestore.rules weigeren het.
   return { url: waarde(f.sein) || "" };
 }
-async function stuurSein(req, sleutel, f, env, ctx) {
+async function stuurSein(req, bron, env, ctx) {
+  const sleutel = bron.sleutel, f = bron.f;
   if (req.method !== "POST") return aiJson({ fout: "Alleen POST" }, 405);
   const adres = await seinAdres(sleutel, f, env);
   if (adres.fout) return aiJson({ fout: adres.fout }, adres.status);
@@ -512,14 +548,14 @@ async function stuurSein(req, sleutel, f, env, ctx) {
   // Seintje naar de automatische AI van dit doorgeefluik zelf: hier afhandelen (een Worker kan zichzelf niet via internet aanroepen)
   try {
     const u = new URL(url);
-    if (u.host === new URL(req.url).host && u.pathname.replace(/\/$/, "") === `/ai/${sleutel}/auto`) {
-      const klus = autoAi(sleutel, f, u.searchParams, env).catch(e => ({ status: 502, json: { fout: zonderGeheim(e?.message || e, u.searchParams.get("sleutel"), url).slice(0, 200) } }));
+    if (u.host === new URL(req.url).host && [`/ai/${sleutel}/auto`, `/bus/${sleutel}/auto`].includes(u.pathname.replace(/\/$/, ""))) {
+      const klus = autoAi(bron, null, u.searchParams, env).catch(e => ({ status: 502, json: { fout: zonderGeheim(e?.message || e, u.searchParams.get("sleutel"), url).slice(0, 200) } }));
       if (ctx?.waitUntil) ctx.waitUntil(klus);   // loopt door als de app de verbinding sluit…
       const r = await klus;                       // …maar normaal wachten we gewoon op het antwoord
       return aiJson({ ok: r.status < 400, auto: true, ...r.json }, r.status < 400 ? 200 : r.status);
     }
   } catch {}
-  let inhoud = {}; try { inhoud = JSON.parse(waarde(f.json) || "{}"); } catch {}
+  const inhoud = bron.inhoud || {};
   const a = Array.isArray(inhoud.aandacht) ? inhoud.aandacht : [], agent = inhoud.agent || waarde(f.naam) || "AI";
   const REDEN = { nieuw: "nieuw", antwoord: "antwoord van de eigenaar", teruggestuurd: "teruggestuurd" };
   const tekst = a.length ? `🤖 ${agent}: er ${a.length === 1 ? "is 1 taak" : `zijn ${a.length} taken`} in Tijdkompas die je aandacht ${a.length === 1 ? "vraagt" : "vragen"} — ` + a.slice(0, 10).map(x => `${x.titel} (${REDEN[x.reden] || x.reden})`).join("; ")
@@ -801,19 +837,20 @@ async function appBestand(req, wat, env, cors) {
   return json({ ok: true });
 }
 /** Agent: POST /ai/<sleutel>/bestand?taak=<id>&naam=<bestandsnaam> */
-async function aiBestand(req, sleutel, f, env) {
+async function aiBestand(req, bron, env) {
+  const sleutel = bron.sleutel;
   if (req.method === "OPTIONS") return new Response(null, { headers: aiKop });
   if (req.method !== "POST") return aiJson({ fout: "Upload een bestand met POST (body = de inhoud van het bestand)" }, 405);
   if (!env?.BESTANDEN || !env?.TK_SLEUTEL) return aiJson({ fout: "Bestanden staan (nog) niet aan voor deze AI-link" }, 503);
   const q = new URL(req.url).searchParams, taak = q.get("taak") || "";
-  let inhoud = {}; try { inhoud = JSON.parse(waarde(f.json) || "{}"); } catch {}
+  const inhoud = bron.inhoud || {};
   const zoek = (ts) => { for (const t of Array.isArray(ts) ? ts : []) { if (t?.id === taak) return t; const x = zoek(t?.taken); if (x) return x; } return null; };
   if (!TAAK_ID.test(taak) || !zoek(inhoud.taken)) return aiJson({ fout: "Veld 'taak' ontbreekt, of die taak staat niet op jouw link" }, 404);
   const agent = String(inhoud.agent || "AI").slice(0, 60);
   const r = await bewaarBestand(req, env, taak, q.get("naam"), { van: "ai", door: agent, ai: sleutel.slice(0, 8) });
   if (r.fout) return aiJson({ fout: r.fout }, r.status);
   const door = q.get("door") ? String(q.get("door")).slice(0, 60) : agent;
-  const m = await meldingOpslaan(sleutel, { taak, door }, { bestand: { id: r.bestand.id, naam: r.bestand.naam, grootte: r.bestand.grootte, type: r.bestand.type } });
+  const m = await bron.opslaan({ taak, door }, { bestand: { id: r.bestand.id, naam: r.bestand.naam, grootte: r.bestand.grootte, type: r.bestand.type } });
   if (m.status !== 200) { await env.BESTANDEN.delete(`taken/${taak}/${r.bestand.id}`).catch(() => {}); return aiJson(m.json, m.status); }
   return aiJson({ ok: true, bestand: r.bestand, uitleg: "Ontvangen. Het bestand komt bij de taak zodra de eigenaar Tijdkompas open heeft; tot die tijd staat het bij 'wachtend'." });
 }
@@ -840,45 +877,23 @@ async function busOntsleutel(sleutel, blob) {
   return busLees.decode(await busPers(new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: u.subarray(0, 12) }, await busSleutel(sleutel), u.subarray(12))), true));
 }
 const busGewoon = (velden) => Object.fromEntries(Object.entries(velden).filter(([k]) => k !== "tijd").map(([k, v]) => [k, v.stringValue ?? v.booleanValue ?? v.timestampValue ?? null]));
-async function geefBus(req, sleutel, env) {
-  if (req.method === "OPTIONS") return new Response(null, { headers: aiKop });
-  const id = await busId(sleutel);
-  const doc = await fsGet(`aibus/${id}`);
-  if (!doc.ok) return aiJson({ fout: "Onbekende of ingetrokken AI-link (of de eigenaar heeft de versleutelde brievenbus nog niet aan staan; gebruik dan /ai/<sleutel>)" }, 404);
-  const f = (await doc.json())?.fields || {};
-  if (req.method === "GET" || req.method === "HEAD") {
-    let inhoud;
-    try { inhoud = JSON.parse(await busOntsleutel(sleutel, waarde(f.blob))); } catch { return aiJson({ fout: "De brievenbus kon niet worden geopend" }, 502); }
-    let wachtend = [];
-    const m = await fsGet(`aibus/${id}/post?pageSize=${MAX_WACHTEND}`);
-    if (m.ok) for (const x of (await m.json()).documents || []) {
-      let v; try { v = JSON.parse(await busOntsleutel(sleutel, waarde(x.fields?.blob))); } catch { continue; }
-      if (alleenGebruik(Object.fromEntries(Object.keys(v).map(k => [k, v[k]])))) continue;
-      let deel = null; try { deel = v.deeltaken ? JSON.parse(v.deeltaken) : null; } catch {}
-      let bestand = null; try { bestand = v.bestand ? JSON.parse(v.bestand) : null; } catch {}
-      wachtend.push({ taak: v.taak, status: v.status ?? null, tekst: v.tekst ?? null, deeltaken: deel, ...(v.bericht ? { [v.vraag ? "vraag" : "bericht"]: v.bericht } : {}), ...(bestand ? { bestand } : {}), door: v.door ?? null, tijd: waarde(x.fields?.tijd) });
-    }
-    if (env?.BESTANDEN && env?.TK_SLEUTEL) await bestandLinksErbij(inhoud.taken, env, new URL(req.url).origin);
-    return aiJson({ ...inhoud, bijgewerkt: waarde(f.bijgewerkt), wachtend, versleuteld: true, kan: ["gebruik", "aanhaak"] });
-  }
-  if (req.method !== "POST") return aiJson({ fout: "Alleen GET en POST" }, 405);
-  let b;
-  try { b = JSON.parse((await req.text()).slice(0, 60000)); } catch { return aiJson({ fout: "Body is geen geldige JSON" }, 400); }
-  const mv = meldingVelden(b); if (mv.json) return aiJson(mv.json, mv.status);
+/** Melding versleuteld in de brievenbus (aibus/<id>/post) → { status, json }, zelfde controle als meldingOpslaan */
+async function busOpslaan(sleutel, id, b, intern = {}) {
+  const mv = meldingVelden(b, intern); if (mv.json) return mv;
   const lijst = await fsGet(`aibus/${id}/post?pageSize=${MAX_WACHTEND}`).catch(() => null);
-  if (lijst?.ok && ((await lijst.json().catch(() => ({}))).documents || []).length >= MAX_WACHTEND) return aiJson({ fout: "Te veel onverwerkte meldingen; wacht tot de eigenaar Tijdkompas opent" }, 429);
+  if (lijst?.ok && ((await lijst.json().catch(() => ({}))).documents || []).length >= MAX_WACHTEND) return { json: { fout: "Te veel onverwerkte meldingen; wacht tot de eigenaar Tijdkompas opent" }, status: 429 };
   const blob = await busVersleutel(sleutel, JSON.stringify(busGewoon(mv.velden)));
   const mid = "m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const r = await fetch(`${FS}/aibus/${id}/post?documentId=${mid}`, { method: "POST", headers: { "Content-Type": "application/json", "User-Agent": "Tijdkompas-ai" },
     body: JSON.stringify({ fields: { blob: { stringValue: blob }, tijd: { timestampValue: new Date().toISOString() } } }) });
-  if (!r.ok) return aiJson({ fout: `Melding niet opgeslagen (${r.status})` }, 502);
-  return aiJson({ ok: true, id: mid, versleuteld: true, uitleg: "Ontvangen (versleuteld). Wordt verwerkt zodra de eigenaar Tijdkompas open heeft; daarna gewist." });
+  if (!r.ok) return { json: { fout: `Melding niet opgeslagen (${r.status})` }, status: 502 };
+  return { json: { ok: true, id: mid, versleuteld: true, uitleg: "Ontvangen (versleuteld). Wordt verwerkt zodra de eigenaar Tijdkompas open heeft; daarna gewist.", ...(mv.velden.gebruik ? { gebruik: true } : {}) }, status: 200 };
 }
 
 export default {
   async fetch(req, env, ctx) {
     const bus = new URL(req.url).pathname.match(BUS);
-    if (bus) { try { return await geefBus(req, bus[1], env); } catch (e) { return aiJson({ fout: "Doorgeefluik: " + zonderGeheim(e?.message || e).slice(0, 200) }, 502); } }
+    if (bus) { try { return await geefBus(req, bus[1], env, bus[2] || "", ctx); } catch (e) { return aiJson({ fout: "Doorgeefluik: " + zonderGeheim(e?.message || e).slice(0, 200) }, 502); } }
     const ai = new URL(req.url).pathname.match(AI);
     if (ai) { try { return await geefAi(req, ai[1], ai[2] || "", env, ctx); } catch (e) { return aiJson({ fout: "Doorgeefluik: " + zonderGeheim(e?.message || e).slice(0, 200) }, 502); } }
     // Abonneer-link: agenda-apps sturen geen Origin mee; de lange sleutel is de toegang
@@ -893,6 +908,8 @@ export default {
     // Alleen vragen vanuit Tijdkompas zelf (een browser stuurt altijd Origin mee bij zo'n verzoek)
     if (!HERKOMST.includes(origin)) return new Response("Niet toegestaan", { status: 403, headers: cors });
     if (req.method === "OPTIONS") return new Response(null, { headers: { ...cors, "Access-Control-Allow-Methods": "GET, POST", "Access-Control-Allow-Headers": "Content-Type, Authorization", "Access-Control-Max-Age": "600" } });
+    // v197: de app vraagt wat dit doorgeefluik kan (bijv. of oude /ai-links op de brievenbus terugvallen; pas dan ruimt hij op)
+    if (new URL(req.url).pathname === "/versie") return new Response(JSON.stringify({ versie: WORKER_VERSIE, kan: ["bus", "bus-sein", "bus-auto", "bus-bestand", "ai-naar-bus", "handmatig"] }), { headers: { ...cors, "Content-Type": "application/json" } });
     const gpad = new URL(req.url).pathname.match(/^\/google\/(status|ruil|vernieuw)$/);
     if (gpad) { try { return await geefGoogle(req, gpad[1], env, cors); } catch (e) { return new Response(JSON.stringify({ fout: "Doorgeefluik: " + String(e?.message || e).slice(0, 200) }), { status: 502, headers: { ...cors, "Content-Type": "application/json" } }); } }
     const bapp = new URL(req.url).pathname.match(/^\/bestand(?:\/(link|weg))?$/);

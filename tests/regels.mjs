@@ -233,6 +233,37 @@ await zaai(FAMILIE);
   await mag("T1: eigenaar wist verwerkte melding", () => deleteDoc(doc(H, `ai/${SLEUTEL}/meldingen/m1`)));
   await magNiet("T1: vreemde wist AI-document", () => deleteDoc(doc(X, "ai/" + SLEUTEL)));
   await mag("T1: eigenaar wist AI-document", () => deleteDoc(doc(H, "ai/" + SLEUTEL)));
+
+  // v197: grafsteen (na de live-gang alleen nog de versleutelde brievenbus) en seinBlob in de brievenbus
+  const GRAF = { eigenaar: "hoofd", alleenBus: true, bijgewerkt: "2026-12-11T10:00:00.000Z" };
+  await mag("v197: AI-document wordt grafsteen", async () => { await setDoc(doc(H, "ai/" + SLEUTEL), ai()); await setDoc(doc(H, "ai/" + SLEUTEL), GRAF); });
+  await magNiet("v197: grafsteen terug naar leesbaar (oude app-versie)", () => setDoc(doc(H, "ai/" + SLEUTEL), ai()));
+  await magNiet("v197: grafsteen met json erbij", () => updateDoc(doc(H, "ai/" + SLEUTEL), { json: "{}" }));
+  await magNiet("v197: grafsteen met leesbaar seintje", () => setDoc(doc(H, "ai/Graf_" + "g".repeat(30)), { ...GRAF, sein: "https://ntfy.sh/x" }));
+  await magNiet("v197: grafsteen met alleenBus false", () => setDoc(doc(H, "ai/Graf_" + "g".repeat(30)), { ...GRAF, alleenBus: false }));
+  await magNiet("v197: vreemde zet grafsteen op jouw naam", () => setDoc(doc(X, "ai/Graf_" + "h".repeat(30)), GRAF));
+  await magNiet("v197: geen leesbare melding meer bij een grafsteen", () => setDoc(doc(A, `ai/${SLEUTEL}/meldingen/m9`), { taak: "t1", tijd: Timestamp.now(), tekst: "x" }));
+  await mag("v197: grafsteen lezen (doorgeefluik ziet: brievenbus gebruiken)", () => getDoc(doc(A, "ai/" + SLEUTEL)));
+  await mag("v197: eigenaar wist grafsteen (agent intrekken)", () => deleteDoc(doc(H, "ai/" + SLEUTEL)));
+  const BUSID = "B".repeat(43), bus = (extra = {}) => ({ eigenaar: "hoofd", blob: "b1.abc", hash: "h1", bijgewerkt: "2026-12-11T10:00:00.000Z", ...extra });
+  await mag("v197: brievenbus met versleuteld seintje", () => setDoc(doc(H, "aibus/" + BUSID), bus({ seinBlob: b64(200) })));
+  await magNiet("v197: brievenbus met leesbaar seintje", () => setDoc(doc(H, "aibus/" + BUSID), bus({ sein: "https://ntfy.sh/x" })));
+  await magNiet("v197: brievenbus met seinBlob zonder v1.", () => setDoc(doc(H, "aibus/" + BUSID), bus({ seinBlob: "x" + b64(200).slice(1) })));
+  await magNiet("v197: vreemde overschrijft brievenbus", () => setDoc(doc(X, "aibus/" + BUSID), bus({ eigenaar: "vreemd" })));
+  await mag("v197: post in de brievenbus (doorgeefluik, zonder inlog)", () => setDoc(doc(A, `aibus/${BUSID}/post/m1`), { blob: "b1.xyz", tijd: Timestamp.now() }));
+  await mag("v197: eigenaar wist brievenbus", () => deleteDoc(doc(H, "aibus/" + BUSID)));
+
+  // v198 verhuisd-slot (schil): een verhuisde lijst krijgt geen items meer in Firestore, ook niet van oude app-versies
+  const VL = "VerhuisdL1";
+  await mag("v198: lijst aanmaken", () => setDoc(doc(H, "lijsten/" + VL), { naam: "Schil", eigenaar: "hoofd", leden: ["hoofd"], ledenInfo: {} }));
+  await mag("v198: item schrijven vóór verhuizen", () => setDoc(doc(H, `lijsten/${VL}/items/i1`), { titel: "a", type: "taak", status: "open" }));
+  await mag("v198: eigenaar zet verhuisd", () => updateDoc(doc(H, "lijsten/" + VL), { verhuisd: true }));
+  await magNiet("v198: item schrijven na verhuizen (oude app)", () => setDoc(doc(H, `lijsten/${VL}/items/i2`), { titel: "b", type: "taak", status: "open" }));
+  await magNiet("v198: item bijwerken na verhuizen", () => updateDoc(doc(H, `lijsten/${VL}/items/i1`), { titel: "c" }));
+  await mag("v198: item lezen na verhuizen", () => getDoc(doc(H, `lijsten/${VL}/items/i1`)));
+  await mag("v198: item weghalen na verhuizen", () => deleteDoc(doc(H, `lijsten/${VL}/items/i1`)));
+  await mag("v198: eigenaar zet verhuisd terug", () => updateDoc(doc(H, "lijsten/" + VL), { verhuisd: false }));
+  await mag("v198: daarna weer items schrijven", () => setDoc(doc(H, `lijsten/${VL}/items/i3`), { titel: "d", type: "taak", status: "open" }));
 }
 
 // =====================================================================================================

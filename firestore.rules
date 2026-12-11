@@ -194,7 +194,10 @@ service cloud.firestore {
       }
       match /items/{item} {
         allow read:            if lidVan(get(/databases/$(db)/documents/lijsten/$(lijst)));
-        allow create, update:  if veiligeId(item) && lidVan(getAfter(/databases/$(db)/documents/lijsten/$(lijst))) && aiToewijzingOk() && itemGrootteOk();
+        // v198 'verhuisd'-slot (schil): staat een lijst helemaal in de eigen opslag (verhuisd: true, alleen de eigenaar zet dat),
+        // dan schrijft niemand meer items in de Firestore-kopie — ook oude app-versies niet. Lezen en weghalen blijven mogelijk.
+        allow create, update:  if veiligeId(item) && lidVan(getAfter(/databases/$(db)/documents/lijsten/$(lijst))) && aiToewijzingOk() && itemGrootteOk()
+                                 && getAfter(/databases/$(db)/documents/lijsten/$(lijst)).data.get('verhuisd', false) != true;
         allow delete:          if lidVan(get(/databases/$(db)/documents/lijsten/$(lijst)));
       }
       // Koersafspraken voor iedereen in deze lijst
@@ -285,10 +288,19 @@ service cloud.firestore {
           && x.json is string && x.json.size() < 800000 && x.naam is string && x.naam.size() <= 100
           && x.hash is string && x.hash.size() <= 40 && x.bijgewerkt is string && x.bijgewerkt.size() <= 40;
       }
+      // v197 'grafsteen': na de live-gang vervangt de app dit leesbare document door alleen { eigenaar, alleenBus: true, bijgewerkt }.
+      // Het doorgeefluik gebruikt dan de versleutelde brievenbus (ook voor oude /ai-links). Een grafsteen kan niet meer terug
+      // worden gezet naar leesbaar (oude app-versies krijgen een weigering); alleen weghalen (agent intrekken) kan nog.
+      function grafOk(x) {
+        return x.keys().hasOnly(['eigenaar', 'alleenBus', 'bijgewerkt']) && x.alleenBus == true
+          && x.bijgewerkt is string && x.bijgewerkt.size() <= 40;
+      }
+      function isGraf() { return resource.data.get('alleenBus', false) == true; }
       allow get: if aiSleutelOk();
       allow list: if false;
-      allow create: if aiSleutelOk() && magAi(request.resource.data.eigenaar) && aiOk(request.resource.data);
-      allow update: if magAi(resource.data.eigenaar) && request.resource.data.eigenaar == resource.data.eigenaar && aiOk(request.resource.data);
+      allow create: if aiSleutelOk() && magAi(request.resource.data.eigenaar) && (aiOk(request.resource.data) || grafOk(request.resource.data));
+      allow update: if magAi(resource.data.eigenaar) && request.resource.data.eigenaar == resource.data.eigenaar && !isGraf()
+        && (aiOk(request.resource.data) || grafOk(request.resource.data));
       allow delete: if aiSleutelOk() && ingelogd() && (resource == null || magAi(resource.data.eigenaar));
 
       match /meldingen/{m} {
@@ -311,7 +323,9 @@ service cloud.firestore {
             && (!('aanhaak' in x) || (x.aanhaak is string && x.aanhaak.size() <= 1000));
         }
         allow get, list: if aiSleutelOk();
-        allow create: if aiSleutelOk() && veiligeId(m) && exists(/databases/$(db)/documents/ai/$(sleutel)) && meldingOk(request.resource.data);
+        // geen nieuwe leesbare meldingen meer bij een grafsteen (die gaan versleuteld naar de brievenbus)
+        allow create: if aiSleutelOk() && veiligeId(m) && exists(/databases/$(db)/documents/ai/$(sleutel))
+          && get(/databases/$(db)/documents/ai/$(sleutel)).data.get('alleenBus', false) != true && meldingOk(request.resource.data);
         allow update: if false;
         allow delete: if ingelogd() && magAi(get(/databases/$(db)/documents/ai/$(sleutel)).data.eigenaar);
       }
@@ -323,7 +337,10 @@ service cloud.firestore {
       function busIdOk() { return bus.matches('^[A-Za-z0-9_-]{43}$'); }
       function magBus(e) { return ingelogd() && e is string && (e == request.auth.uid || familieVan(request.auth.uid, e)); }
       function busOk(x) {
-        return x.keys().hasOnly(['eigenaar', 'blob', 'hash', 'bijgewerkt'])
+        // v197: seinBlob = het seintje-adres, versleuteld door het doorgeefluik (zoals bij ai/), voor /bus/<sleutel>/sein en /auto
+        return x.keys().hasOnly(['eigenaar', 'blob', 'hash', 'bijgewerkt', 'seinBlob'])
+          && (!('seinBlob' in x) || (x.seinBlob is string && x.seinBlob.size() >= 43 && x.seinBlob.size() <= 4003
+                                     && x.seinBlob.matches('^v1\\.[A-Za-z0-9+/=]+$')))
           && x.blob is string && x.blob.size() > 3 && x.blob.size() < 1000000 && x.blob.matches('^b1[.].*')
           && x.hash is string && x.hash.size() <= 40 && x.bijgewerkt is string && x.bijgewerkt.size() <= 40;
       }

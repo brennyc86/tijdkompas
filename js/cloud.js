@@ -30,7 +30,8 @@ import { herkenLocatie, maakFeedIcs, telt } from "./plan.js";
 import { vingerafdruk } from "./sync.js";
 import { veiligIcoon, veiligeKleur, veiligId, GRENS } from "./veilig.js";
 import { vergeetSleutels } from "./koppeling.js";
-import { busId, versleutel, ontsleutel } from "./bus.js";   // v196: versleutelde brievenbus voor de AI-link (schil-fase 4)
+import { busId, versleutel, ontsleutel } from "./bus.js";
+import { isTest } from "./omgeving.js";   // v196: versleutelde brievenbus voor de AI-link (schil-fase 4)
 
 const B = "https://www.gstatic.com/firebasejs/10.14.1/";
 let A = null, F = null, auth = null, db = null;
@@ -1053,10 +1054,27 @@ export async function aiBijwerken() {
     const { _k, doc } = aiDocVoor(t, sb.blob, undefined, sb.oud ? t.sein : ""), { json, hash: h } = doc;
     try {
       // v196: dezelfde inhoud ook versleuteld in de brievenbus (naast ai/<sleutel>; fout daar raakt de gewone link niet)
-      await busBijwerken(t, doc).catch(e => busFout.set(t.id, foutTekst(e)));
+      const bus = await busBijwerken(t, doc).catch(e => { busFout.set(t.id, foutTekst(e)); return null; });
       if (aiStand.get(t.id)?.hash === h) continue;
       if (json.length > 790000) throw new Error("te veel AI-taken voor één link (kies minder lijsten)");
       const nu0 = await F.getDoc(ref).catch(() => null);
+      // v197: alleen nog versleuteld. Staat er een grafsteen (alleenBus), of mag het nu (live, doorgeefluik kan het: alleenBusMag),
+      // dan is de brievenbus de enige bron en komt er niets leesbaars meer in ai/<sleutel>; oude /ai-links vallen in het
+      // doorgeefluik vanzelf terug op de brievenbus. Lukt de grafsteen niet (oude regels), dan gewoon zoals hiervoor.
+      const graf = nu0?.exists() && nu0.data().alleenBus === true;
+      if (graf || (bus && await alleenBusMag())) {
+        if (!bus) { aiStand.set(t.id, { ...(aiStand.get(t.id) || {}), fout: busFout.get(t.id) || "de versleutelde brievenbus kon niet worden bijgewerkt" }); continue; }
+        let gelukt = graf;
+        if (!graf) {
+          try { await F.setDoc(ref, { eigenaar: doc.eigenaar, alleenBus: true, bijgewerkt: new Date().toISOString() }); gelukt = true; }
+          catch (e) { if (!weigering(e)) throw e; alleenBusStand = { tot: Date.now() + 30 * 60e3, ja: false }; }
+        }
+        if (gelukt) {
+          aiStand.set(t.id, { hash: h, bijgewerkt: bus.bijgewerkt, alleenBus: true, ...(sb.fout ? { seinFout: sb.fout } : {}) });
+          if (bus.geschreven && doc.seinBlob && bus.oud && _k.some(k => !bus.oud.has(k))) busSein(t.id).catch(() => {});
+          continue;
+        }
+      }
       // staat precies dit er al (een ander tabblad, apparaat of je gekoppelde account was je voor)? Niet nog eens schrijven, geen tweede seintje
       if (nu0?.exists() && nu0.data().hash === h) { aiStand.set(t.id, { hash: h, bijgewerkt: nu0.data().bijgewerkt, ...(sb.fout ? { seinFout: sb.fout } : {}) }); continue; }
       let oud = null;
@@ -1169,19 +1187,57 @@ export async function aiSein(sleutel) {
 export const busUrl = (sleutel) => `${CONFIG.icsProxy}/bus/${sleutel}`;
 const busStand = new Map();          // sleutel → hash die versleuteld klaarstaat (of "x:"+hash na een weigering: niet steeds opnieuw)
 export const busFout = new Map();    // sleutel → waarom de brievenbus niet bijgewerkt kon worden
+/**
+ * Brievenbus bijwerken → { geschreven, oud (Set van 'intern' van daarvoor, of null), bijgewerkt }. Gooit bij een fout.
+ * v197: met het versleutelde seintje (seinBlob) erbij, zodat /bus/<sleutel>/sein en /auto werken; weigeren de regels dat
+ * (nog niet gepubliceerd), dan zonder seintje.
+ */
 async function busBijwerken(t, doc) {
-  if (busStand.get(t.id) === doc.hash || busStand.get(t.id) === "x:" + doc.hash) return;
+  if (busStand.get(t.id)?.hash === doc.hash) return busStand.get(t.id).r;
+  if (busStand.get(t.id)?.hash === "x:" + doc.hash) throw new Error(busFout.get(t.id) || "de versleutelde brievenbus kon niet worden bijgewerkt");
   const ref = F.doc(db, "aibus", await busId(t.id));
   const nu = await F.getDoc(ref).catch(() => null);
-  if (nu?.exists() && nu.data().hash === doc.hash) { busStand.set(t.id, doc.hash); busFout.delete(t.id); return; }   // stond er al (ander venster/apparaat)
-  const blob = await versleutel(t.id, doc.json);
-  if (blob.length >= 1000000) { busStand.set(t.id, "x:" + doc.hash); throw new Error("te veel AI-taken voor de versleutelde brievenbus (kies minder lijsten)"); }
-  try { await F.setDoc(ref, { eigenaar: doc.eigenaar, blob, hash: doc.hash, bijgewerkt: new Date().toISOString() }); }
-  catch (e) {
-    if (weigering(e)) { busStand.set(t.id, "x:" + doc.hash); throw new Error("de versleutelde brievenbus staat nog niet aan: publiceer eerst de nieuwe Firebase-regels (firestore.rules)"); }
-    throw e;
+  if (nu?.exists() && nu.data().hash === doc.hash) {   // stond er al (ander venster/apparaat): geen tweede seintje
+    const r = { geschreven: false, oud: null, bijgewerkt: nu.data().bijgewerkt }; busStand.set(t.id, { hash: doc.hash, r }); busFout.delete(t.id); return r;
   }
-  busStand.set(t.id, doc.hash); busFout.delete(t.id);
+  let oud = null;
+  if (nu?.exists()) { try { oud = new Set(JSON.parse(await ontsleutel(t.id, nu.data().blob)).intern || []); } catch { oud = new Set(); } }
+  const blob = await versleutel(t.id, doc.json);
+  if (blob.length >= 1000000) { busStand.set(t.id, { hash: "x:" + doc.hash }); throw new Error("te veel AI-taken voor de versleutelde brievenbus (kies minder lijsten)"); }
+  const bijgewerkt = new Date().toISOString(), basis = { eigenaar: doc.eigenaar, blob, hash: doc.hash, bijgewerkt };
+  const pogingen = doc.seinBlob ? [{ ...basis, seinBlob: doc.seinBlob }, basis] : [basis];
+  for (let i = 0; ; i++) {
+    try { await F.setDoc(ref, pogingen[i]); break; }
+    catch (e) {
+      if (!weigering(e)) throw e;
+      if (i < pogingen.length - 1) continue;
+      busStand.set(t.id, { hash: "x:" + doc.hash });
+      throw new Error("de versleutelde brievenbus staat nog niet aan: publiceer eerst de nieuwe Firebase-regels (firestore.rules)");
+    }
+  }
+  const r = { geschreven: true, oud, bijgewerkt }; busStand.set(t.id, { hash: doc.hash, r }); busFout.delete(t.id); return r;
+}
+/** v197: seintje via de brievenbus (als ai/<sleutel> een grafsteen is) */
+export async function busSein(sleutel) {
+  const r = await fetch(`${busUrl(sleutel)}/sein`, { method: "POST" });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.fout || `seintje mislukt (${r.status})`);
+  return j;
+}
+/**
+ * v197: mag ai/<sleutel> een grafsteen worden (alleen nog versleuteld)? Alleen op de live-omgeving (de testomgeving deelt de
+ * database met live: daar nooit), in een tabblad met de nieuwste versie, en alleen als het doorgeefluik oude /ai-links naar de
+ * brievenbus doorstuurt (GET /versie ≥ 198). Zo gebeurt het opruimen na de live-gang vanzelf, zonder nieuwe Worker of regels.
+ */
+let alleenBusStand = { tot: 0, ja: false };
+export const alleenBusHaak = { isTest: () => isTest };   // voor tests
+async function alleenBusMag() {
+  if (alleenBusHaak.isTest() || appStaat.verouderd || !cloud.gebruiker) return false;
+  if (Date.now() < alleenBusStand.tot) return alleenBusStand.ja;
+  let ja = false;
+  try { const j = await (await fetch(`${CONFIG.icsProxy}/versie`)).json(); ja = +j?.versie >= 198 && (j.kan || []).includes("ai-naar-bus"); } catch {}
+  alleenBusStand = { tot: Date.now() + (ja ? 6 * 36e5 : 30 * 60e3), ja };
+  return ja;
 }
 /** Post uit de brievenbus: ontsleuteld, met id "bus:<id>". Onleesbare post wordt meteen gewist (alleen wie de link heeft kan schrijven). */
 async function busPost(sleutel) {
@@ -1213,7 +1269,7 @@ export async function aiWeg(sleutel) {
   if (bestaat) await F.deleteDoc(ref);
   // v196: ook de versleutelde brievenbus weg (de post is hierboven al gewist via aiMeldingen)
   try { await F.deleteDoc(F.doc(db, "aibus", await busId(sleutel))); } catch {}
-  busStand.delete(sleutel); busFout.delete(sleutel);
+  busStand.delete(sleutel); busFout.delete(sleutel);   // (een grafsteen in ai/<sleutel> is hierboven al weggehaald)
   aiStand.delete(sleutel); aiGelezen.delete(sleutel);
 }
 
