@@ -12,6 +12,7 @@ import { familieHaak, planAutomatisch, werkGeplandBij, doelDatum, harde, priorit
   AFWIJKING, aftrekken, maakRuimte, magWijkenVoor, wijkbaar, plekGebonden, plaatsMetWijken, telt, isHerinnering, buitenBeschikbaarheid, regelVoor, rolKeuze, afspraakSleutel, standaardTijden, afwijkingOp, afwijkingDatums, zetAfwijking, dagTijden, tijdenZonder, tijdenMet, effLijst, rolBotsingen, planStatus, grootsteGat, voorstellen as planVoorstellen, botsingen, raster, metVoorrang, plaatsVanaf, vrijkomend, vrijeTijd, trekAllesNaarVoren, nogNodig, plaatsBlok, haalBlokWeg, plekVan, doorGelinktIngepland, reisRond, plaatsVan, herkenLocatie } from "./plan.js";
 import { ids, verbindingen as alleVerbindingen, heeft, isVerlopen, voorbereiden, koppelGoogle, koppelMs, vernieuw, ontkoppel, zonderDoel, koppelHaak, neemGedeeldeOver, blijvendHaak, maakBlijvend, blijvendMogelijk, vernieuwStil, vergeetSleutels } from "./koppeling.js";
 import { schijf, opSchijf, startSchijf, schijfVerbindingen, verplaats, synchroniseerAlles, naamVan, lijstWeg } from "./schijf.js";
+import { schil, opSchil, schilHaak, startSchil, kopieerAlles } from "./schil.js";   // v193: kopie in je eigen Drive/OneDrive (schil fase 1)
 import { verversAgendas, zetNaarAgendas, verversLinks, linkBron, doelAgendaVan, standaardAgenda, agendaNaam, AGENDA_STANDAARD, eigenAgenda, viaEigenaar, vingerafdruk, kanVerplaatsen, verplaatsAgendaAfspraak, schrijfAgendas, maakAfspraak, verwijderAgendaAfspraak, kanVerwijderen, wijzigAgendaAfspraak, zetReisNaarAgendas, reisNaarAgendaAan, haalReisUitAgendas, reisStand, reisSleutel, reisDoel } from "./sync.js";
 import { syncTaken, takenVerbindingen, koppelTakenlijst, takenlijstVan, takenVerbindingVan, takenBesluit, dubbelDaar, dubbelDaarUitvoeren } from "./takensync.js";
 import { kiesEmoji, voorstellen } from "./emoji.js";
@@ -806,6 +807,9 @@ opCloud(() => {
 });
 // schijfstatus: niet hertekenen terwijl iemand in een veld typt
 opSchijf(() => { if (document.activeElement?.matches?.("input,select,textarea")) renderAccount(); else render(); });
+// v193 schil: alleen kopiëren als alles geladen is (ingelogd: cloud volledig, geen laadfouten); scherm bijwerken bij Instellingen
+schilHaak.klaar = () => !ingelogd() || (allesEchtGeladen() && !laadFouten().length);
+opSchil(() => { if (location.hash.startsWith("#instellingen") && !document.activeElement?.matches?.("input,select,textarea")) render(); });
 
 function demoBanner() {
   return d().demo && modus !== "demo" ? `<div class="banner"><span>🧭 Je kijkt naar <b>voorbeelddata</b>. Speel ermee — en begin schoon zodra je zover bent.</span>
@@ -3206,6 +3210,8 @@ function instKoppelingen() {
   ${feedBlok()}
   ${aiToegangBlok()}
 
+  ${kanAgenda ? schilBlok() : ""}
+
   ${kanAgenda ? `<h3>Opslag in je eigen Drive of OneDrive</h3>
   <p class="hint">Je kunt per lijst kiezen om hem in je eigen Google Drive of OneDrive te bewaren (Instellingen → Lijsten → Opslag), bijvoorbeeld je werklijst in je zakelijke OneDrive.
     Tijdkompas krijgt dan alleen toegang tot een eigen verborgen map, niet tot je andere bestanden. Zulke lijsten zijn persoonlijk: delen kan alleen vanuit de Tijdkompas-cloud.
@@ -3224,6 +3230,38 @@ function instKoppelingen() {
   ${icsBronnen.length ? `<div class="paneel agendagroep"><div class="hint" style="margin-bottom:6px">Agenda's via link en .ics-bestanden</div>${icsBronnen.map(b => agendaRij([b, d().agendas[b]])).join("")}</div>` : ""}
   ${lijst.length ? `<div style="margin-top:8px"><button class="knop" data-actie="ophalen">🔄 Agenda's ophalen</button>
     <span class="hint">${d().agendaSync ? "Laatst: " + new Date(d().agendaSync).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}</span></div>` : ""}` : ""}`;
+}
+
+// ---------- v193 schil fase 1: je eigen opslag (map Tijdkompas + taken + agenda bij Google/Microsoft) ----------
+function schilBlok() {
+  const acc = alleVerbindingen().filter(v => heeft(v, "agenda") || heeft(v, "taken") || heeft(v, "map"));
+  const tijd = (t) => new Date(t).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const rij = (v) => {
+    const ms = v.soort === "ms", act = ms ? "koppelMs" : "koppelGoogle", st = schil.stand[v.id] || {}, f = schil.fout[v.id];
+    const nLijst = Object.keys(d().takenlijsten || {}).filter(k => k.startsWith(v.id + "|") && d().takenlijsten[k]).length;
+    const stuk = (doel, naam, uitleg) => heeft(v, doel) ? `<span class="tag" title="${esc(uitleg)}">✓ ${naam}</span>`
+      : `<button type="button" class="knop klein" data-actie="${act}" data-w="${doel}" data-email="${esc(v.email)}" title="${esc(uitleg)}">＋ ${naam}</button>`;
+    const kaart = heeft(v, "map") ? `<div class="imeta schilstand">${schil.bezig ? "kopie wordt gemaakt…" : f ? `<span style="color:var(--oranje)">⚠️ ${esc(f)}</span>`
+        : st.t ? `${st.gecontroleerd ? "✓ gecontroleerd" : "⚠️ niet gecontroleerd"} · ${tijd(st.t)} · ${st.tellers?.lijsten ?? 0} lijsten, ${st.tellers?.projecten ?? 0} projecten, ${st.tellers?.taken ?? 0} taken` : "nog geen kopie op dit apparaat"}</div>` : "";
+    return `<div class="accrij schilrij" data-verb="${esc(v.id)}">
+    ${v.foto ? `<img class="avatar" src="${esc(v.foto)}" alt="" referrerpolicy="no-referrer">` : `<span class="avatar">${esc((v.naam || v.email)[0].toUpperCase())}</span>`}
+    <div class="ibody"><div class="ititel">${esc(v.email)} <span class="hint">${ms ? "Microsoft" : "Google"}</span></div>
+      <div class="imeta" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        ${stuk("map", ms ? "Map (Apps › Tijdkompas)" : "Map Tijdkompas", ms ? "OneDrive → Apps → Tijdkompas: kopie van je lijsten, taken en instellingen" : "Zichtbare map Tijdkompas in je Google Drive: kopie van je lijsten, taken en instellingen")}
+        ${stuk("taken", ms ? "To Do" : "Google Taken", "Je takenlijsten, projecten staan er als taak")}${heeft(v, "taken") ? `<span class="hint">${nLijst} ${nLijst === 1 ? "lijst" : "lijsten"} gekoppeld</span>` : ""}
+        ${stuk("agenda", ms ? "Outlook-agenda" : "Google Agenda", "Afspraken lezen en ingeplande blokken in je agenda zetten")}
+      </div>${kaart}</div>
+    ${heeft(v, "map") ? `<div class="schilknop">${!ms && st.map && st.map !== "approot" ? `<a class="knop klein" href="https://drive.google.com/drive/folders/${encodeURIComponent(st.map)}" target="_blank" rel="noopener">📁 Map openen</a>` : ""}
+      <button class="knop klein" data-actie="schilNu" ${schil.bezig ? "disabled" : ""}>Nu kopiëren</button>
+      <button class="knop klein gevaar" data-actie="schilUit" title="Stopt met kopiëren op dit apparaat; de map en de bestanden blijven staan">Uit</button></div>` : ""}
+  </div>`; };
+  return `<h3>Je eigen opslag <span class="tag">nieuw · test</span></h3>
+  <p class="hint">Je gegevens ook in je eigen Google Drive of OneDrive, zichtbaar en van jou: een map <b>Tijdkompas</b> met een LEESMIJ, een leesbaar overzicht
+    en een kopie van je eigen lijsten, projecten, taken, koers en instellingen. Tijdkompas ziet alleen die map, niet je andere bestanden.
+    Taken staan in Google Taken / To Do (projecten als taak), afspraken in je agenda.
+    <b>Fase 1: alleen kopiëren.</b> De Tijdkompas-cloud blijft voorlopig de bron en verandert niet; na elke kopie leest Tijdkompas het bestand terug ter controle.
+    Geheime links en sleutels gaan nooit mee.</p>
+  ${acc.length ? `<div class="lijst">${acc.map(rij).join("")}</div>` : `<div class="leeg">Koppel eerst hierboven een Google- of Microsoft-account.</div>`}`;
 }
 
 // ---------- waar ingeplande blokken standaard komen ----------
@@ -3891,6 +3929,14 @@ async function doeKoppel(soort, doel = "agenda+taken", lijstId = null, email = "
       if (doelen.includes("taken")) await doeTakenSync(true);
       const wel = doelen.filter(x => heeft(v, x)), niet = doelen.filter(x => !heeft(v, x)), nm = (x) => x === "agenda" ? "agenda" : "takenlijsten";
       toast(`${wel.map(nm).join(" en ").replace(/^./, c => c.toUpperCase())} van ${v.email} gekoppeld${niet.length ? ` (zonder ${niet.map(nm).join(" en ")}; dat kan later met ＋)` : ""}`);
+    }
+    else if (doelen.includes("map")) {
+      if (!heeft(v, "map")) throw new Error("Geen toestemming voor de map Tijdkompas gekregen; probeer opnieuw en vink het aan");
+      toast(`Map Tijdkompas in ${soort === "ms" ? "OneDrive" : "Google Drive"} van ${v.email} aan — eerste kopie wordt gemaakt…`);
+      startSchil(); render();
+      await kopieerAlles({ altijd: true });
+      const f = schil.fout[v.id];
+      toast(f ? `Kopie naar ${v.email} niet gelukt: ${f}` : `Kopie in je ${soort === "ms" ? "OneDrive" : "Google Drive"} gemaakt en gecontroleerd ✓`);
     }
     else {
       toast(`${soort === "ms" ? "OneDrive" : "Google Drive"} van ${v.email} gekoppeld`);
@@ -6642,6 +6688,11 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
         d().bezet = d().bezet.filter(b => !String(b.bron).startsWith(v.id + "|")); bewaar(); toast("Ontkoppeld"); render();
       }
     }
+    else if (a === "schilNu") { el.disabled = true; await kopieerAlles({ altijd: true }); const f = Object.values(schil.fout)[0]; toast(f ? `Kopie niet (helemaal) gelukt: ${f}` : "Kopie gemaakt en gecontroleerd ✓"); render(); }
+    else if (a === "schilUit") {
+      const v = alleVerbindingen().find(x => x.id === el.closest("[data-verb]").dataset.verb);
+      if (v && confirm(`Stoppen met kopiëren naar ${v.email}?\nDe map Tijdkompas en de bestanden erin blijven gewoon staan; je kunt ze zelf weggooien.`)) { await zonderDoel(v, "map"); toast("Kopiëren gestopt"); render(); }
+    }
     else if (a === "schijfWeg") {
       const v = schijfVerbindingen().find(x => x.id === el.closest("[data-verb]").dataset.verb);
       const n = d().overzichten.filter(o => o.opslag === v.id);
@@ -6943,6 +6994,7 @@ voorbereiden();
 // v182: Lokaal en Demo laden de inlogdienst niet (dan kan er ook niets naar de cloud); staat inloggen uit, dan ook niet
 if (modus === "cloud" && mag("inlog.sessie")) cloudStart();
 startSchijf();
+startSchil();
 startWelkom({ cloud, opCloud, cloudStart, login, foutTekst, uitloggen, toast, render, verbindingen: alleVerbindingen, voorbereiden, koppelingenWeg: vergeetSleutels,
   accountVenster: () => $("#accountKnop").click() });
 verbindingen().filter(isVerlopen).forEach(v => verlopenSessies.set(v.id, v));

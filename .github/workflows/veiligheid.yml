@@ -33,6 +33,9 @@ jobs:
       - name: Test omgeving per adres (live / test.tijdkompas.nl / testbv.tijdkompas.nl)
         working-directory: tests
         run: node omgeving.mjs
+      - name: Test schil fase 1 (kopie in je eigen Drive/OneDrive, alleen kopiëren, geen geheimen, map-doel alleen op dit apparaat)
+        working-directory: tests
+        run: node schil.mjs
       - name: Test Ook tonen in (in een lijst van jou nooit licht, ook deelprojecten, blokken in agenda en Vandaag)
         working-directory: tests
         run: node ook-tonen-in.mjs

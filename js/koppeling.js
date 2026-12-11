@@ -13,13 +13,23 @@ const G_SCOPES = {
            "https://www.googleapis.com/auth/calendar.events"],     // ingeplande blokken wegschrijven
   schijf: ["https://www.googleapis.com/auth/drive.appdata"],       // alleen de eigen verborgen app-map, niet je andere bestanden
   taken:  ["https://www.googleapis.com/auth/tasks"],               // Google Taken lezen en bijwerken
+  map:    ["https://www.googleapis.com/auth/drive.file"],          // v193 schil: zichtbare map "Tijdkompas", alleen bestanden die Tijdkompas zelf maakte
 };
 // MailboxSettings.Read: alleen om de kleuren van je Outlook-categorieën over te nemen
-const M_SCOPES = { basis: ["User.Read"], agenda: ["Calendars.ReadWrite", "MailboxSettings.Read"], schijf: ["Files.ReadWrite.AppFolder"], taken: ["Tasks.ReadWrite"] };
-const DOELNAAM = { agenda: "je agenda", schijf: "de Tijdkompas-map in je Drive", taken: "je takenlijsten" };
+const M_SCOPES = { basis: ["User.Read"], agenda: ["Calendars.ReadWrite", "MailboxSettings.Read"], schijf: ["Files.ReadWrite.AppFolder"], taken: ["Tasks.ReadWrite"], map: ["Files.ReadWrite.AppFolder"] };
+const DOELNAAM = { agenda: "je agenda", schijf: "de Tijdkompas-map in je Drive", taken: "je takenlijsten", map: "de map Tijdkompas in je Drive" };
 const scopesVoor = (tabel, doelen) => [...new Set([...tabel.basis, ...doelen.flatMap(d => tabel[d] || [])])];
+// v193 schil: het doel "map" (je eigen map Tijdkompas) staat per apparaat in tk_schilacc, NIET in de doelen die naar de cloud gaan:
+// oudere versies (live) kennen "map" niet en zouden bij opnieuw koppelen struikelen.
+const SCHILACC = "tk_schilacc" + sfx;
+const schilIds = () => { try { return JSON.parse(localStorage.getItem(SCHILACC) || "[]"); } catch { return []; } };
+export const schilAan = (id) => schilIds().includes(id);
+export function zetSchil(id, aan) {
+  const l = schilIds().filter(x => x !== id); if (aan) l.push(id);
+  try { localStorage.setItem(SCHILACC, JSON.stringify(l)); } catch {}
+}
 /** Waarvoor is deze koppeling? Oudere koppelingen waren alleen voor de agenda. */
-export const doelenVan = (v) => v.doelen || ["agenda"];
+export const doelenVan = (v) => { const d = (v.doelen || ["agenda"]).filter(x => x !== "map"); return schilAan(v.id) ? [...d, "map"] : d; };
 export const heeft = (v, doel) => doelenVan(v).includes(doel);
 // MSAL staat in de app zelf (gecontroleerd tegen de officiële npm-hash van @azure/msal-browser 3.28.1), en de browser
 // controleert bij elk laden of het bestand nog precies hetzelfde is (Subresource Integrity). Geen externe CDN.
@@ -99,7 +109,9 @@ export function neemGedeeldeOver(metas, eigenaar) {
   const naarCloud = uit.map(zonderSleutel);
   return JSON.stringify(naarCloud) !== JSON.stringify(metas ?? null) ? naarCloud : null;
 }
-function werkV(v) { const l = verbindingen(); const i = l.findIndex(x => x.id === v.id); if (i >= 0) l[i] = v; else l.push(v); bewaarV(l); return v; }
+function werkV(v) {
+  if (v.doelen?.includes("map")) { zetSchil(v.id, true); v = { ...v, doelen: v.doelen.filter(x => x !== "map") }; }   // v193: "map" alleen op dit apparaat
+  const l = verbindingen(); const i = l.findIndex(x => x.id === v.id); if (i >= 0) l[i] = v; else l.push(v); bewaarV(l); return v; }
 export const primair = () => verbindingen().find(v => v.primair && v.soort === "google") || null;
 export const isVerlopen = (v) => v.soort === "google" && (!v.token || Date.now() > v.verloopt);
 
@@ -179,6 +191,7 @@ export async function koppelGoogle(doelen = ["agenda"], email = "") {
   const v = { ...(oud || {}), id: "google:" + info.email, soort: "google", email: info.email, naam: info.name || info.email, foto: info.picture || "",
               primair: oud?.primair ?? !primair(), doelen: nu, rechten: { agenda: nu.includes("agenda") } };
   bewaarToken(v, r);
+  if (!nu.includes("map")) zetSchil(v.id, false);   // v193: geen toestemming voor de map (meer): schil uit op dit apparaat
   werkV(v);
   const geweigerd = doelen.filter(d => !nu.includes(d));
   if (geweigerd.length === doelen.length) throw new Error(`Je hebt geen toestemming gegeven voor ${geweigerd.map(d => DOELNAAM[d] || d).join(" en ")}. Probeer opnieuw en vink het aan.`);
@@ -310,7 +323,8 @@ async function msToken(v, interactief = false) {
 }
 /** Haalt één doel weg van een koppeling; zonder doelen wordt de koppeling helemaal verbroken. */
 export async function zonderDoel(v, doel) {
-  const rest = doelenVan(v).filter(d => d !== doel);
+  if (doel === "map") return zetSchil(v.id, false);
+  const rest = (v.doelen || ["agenda"]).filter(d => d !== doel && d !== "map");
   if (!rest.length) return ontkoppel(v);
   werkV({ ...v, doelen: rest, rechten: { agenda: rest.includes("agenda") } });
 }
@@ -320,6 +334,7 @@ export async function ontkoppel(v) {
     if (v.soort === "google" && v.token && window.google?.accounts) google.accounts.oauth2.revoke(v.token, () => {});
     if (v.soort === "ms") { const pca = await msClient(); const a = pca.getAccountByHomeId(v.homeAccountId); if (a) await pca.clearCache({ account: a }); }
   } catch {}
+  zetSchil(v.id, false);
   let l = verbindingen().filter(x => x.id !== v.id);
   if (v.primair) { const g = l.find(x => x.soort === "google"); if (g) g.primair = true; }
   bewaarV(l);
