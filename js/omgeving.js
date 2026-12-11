@@ -7,11 +7,15 @@
 // Verder verandert er niets aan het gedrag. Wordt als eerste geïmporteerd (na kader.js) door app.js en bekijk.js.
 
 export const OMGEVINGEN = {
-  live:   { id: "live",   label: "",        naam: "Tijdkompas",         kleur: "",        bedrijf: false, uitleg: "" },
+  live:   { id: "live",   label: "",        naam: "Tijdkompas",         kleur: "",        bedrijf: false, uitleg: "", beleid: { kluisEigenOpslag: true, koppelenAlleenBeheerder: false } },
   test:   { id: "test",   label: "TEST",    naam: "Tijdkompas TEST",    kleur: "#c0392b", bedrijf: false,
-            uitleg: "Testomgeving: nieuwe versies vóórdat ze live gaan. Je gegevens hier staan los van tijdkompas.nl op dit apparaat." },
+            uitleg: "Testomgeving: nieuwe versies vóórdat ze live gaan. Je gegevens hier staan los van tijdkompas.nl op dit apparaat.",
+            beleid: { kluisEigenOpslag: true, koppelenAlleenBeheerder: false } },
   testbv: { id: "testbv", label: "TEST BV", naam: "Tijdkompas TEST BV", kleur: "#6c3fa0", bedrijf: true,
-            uitleg: "Testomgeving van de bedrijfsversie. Je gegevens hier staan los van tijdkompas.nl op dit apparaat." },
+            uitleg: "Testomgeving van de bedrijfsversie. Je gegevens hier staan los van tijdkompas.nl op dit apparaat.",
+            // v201 beleid (beheerde omgeving): geheimen nooit in een privé-Drive; AI-koppelingen kent de beheerder toe (komt met de
+            // kantoor-backend, O2/O3). Tot die tijd staan beide hier uit.
+            beleid: { kluisEigenOpslag: false, koppelenAlleenBeheerder: true } },
 };
 /** Welke omgeving hoort bij dit adres? (hostname zonder poort) */
 export function omgevingVan(host) {
@@ -22,6 +26,9 @@ export function omgevingVan(host) {
 }
 export const omgeving = omgevingVan(typeof location !== "undefined" ? location.hostname : "");
 export const isTest = omgeving.id !== "live";
+/** v201: beleid van deze omgeving (zie OMGEVINGEN): waar geheimen mogen staan en wie AI-koppelingen maakt */
+export const beleid = omgeving.beleid || OMGEVINGEN.live.beleid;
+export const BEHEERDER_UITLEG = "In deze beheerde omgeving regelt de beheerder dit (koppelingen, tokens en sleutels). Vraag het aan je beheerder.";
 /** Achtervoegsel voor de titel: "" op live, " · TEST" op test */
 export const titelSuffix = omgeving.label ? ` · ${omgeving.label}` : "";
 

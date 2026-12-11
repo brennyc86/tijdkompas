@@ -60,7 +60,7 @@ main{padding:22px 26px 100px;min-width:0;max-width:1300px;width:100%}
 .knop.gevaar{color:var(--rood)}
 .knop.klein{padding:4px 10px;font-size:13px}
 .knop:disabled{opacity:.5;cursor:not-allowed}
-input[type=text],input[type=email],input[type=url],input[type=date],input[type=time],input[type=number],select,textarea{
+input[type=text],input[type=password],input[type=email],input[type=url],input[type=date],input[type=time],input[type=number],select,textarea{
   background:var(--bg2);border:1px solid var(--rand);border-radius:9px;padding:8px 10px;width:100%;min-width:0}
 input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:transparent}
 textarea{resize:vertical;min-height:70px}
@@ -1351,3 +1351,9 @@ body.welkomopen{overflow:hidden}
 .handlogo{font-size:1em;line-height:1}
 .deelinfo summary{cursor:pointer}
 .deelomschr{white-space:pre-wrap;font-size:13px;color:var(--meta);margin:4px 0 6px 18px}
+/* v201: sleutelkluis */
+.kluisform{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.kluisform input[type=password],.kluisform input[type=text]{flex:1 1 180px;min-width:0}
+.kluisitem{padding:8px 10px;border:1px solid var(--rand,#334);border-radius:10px;margin:6px 0}
+.kluisitem .tag .knop{padding:0 6px;margin-left:4px}
+.beheerderhint{border-color:#6c3fa0}

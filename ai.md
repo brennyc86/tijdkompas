@@ -8,6 +8,8 @@
 > bestanden uploaden (§2b) en `/auto` (`/bus/<sleutel>/sein`, `/bestand`, `/auto`). Een gewone `/ai/`-link blijft altijd werken: heeft
 > de eigenaar alles op 'alleen versleuteld' gezet, dan leest en schrijft het doorgeefluik voor die link vanzelf de brievenbus (dan staat
 > er `"versleuteld": true` in het antwoord).
+> **Sleutels en tokens:** Tijdkompas geeft je nooit ruwe API-sleutels van diensten. Je krijgt alleen je eigen koppellink; diensten
+> die de eigenaar voor je regelt, gebruik je via Tijdkompas (bijv. de automatische AI via `/auto`). Mis je iets, stel dan een `vraag`.
 >
 > *English summary: GET the secret link to read the tasks your owner assigned to you (JSON). POST JSON to the same link to
 > report status (`bezig`/`beoordelen`), progress, questions or messages, and to create sub-tasks. You can never tick tasks

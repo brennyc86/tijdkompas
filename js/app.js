@@ -1,6 +1,6 @@
 // Tijdkompas — gebruikersinterface
 import "./kader.js";   // eerst: niet starten in een frame van een andere site (clickjacking)
-import { isTest } from "./omgeving.js";   // v192: test/testbv: balk bovenin, titel en manifest met de naam van de omgeving
+import { isTest, beleid, BEHEERDER_UITLEG } from "./omgeving.js";   // v192: test/testbv: balk bovenin, titel en manifest met de naam van de omgeving
 import { modus, mag } from "./toestemming.js";   // v182: modus (cloud/lokaal/demo) en wat er bewaard mag worden; bewaakt de opslag vanaf het begin
 import { startWelkom, modusBalk, openWelkom, cookieVenster, toonWelkom } from "./welkom.js";
 import { opslag, bewaar, bewaarStil, KWADRANTEN, kwadrant, IMPACTVAKKEN, impactVak, isAi, aiStatus, AISTATUS, aiProject, aiAgent, agentNaam, HANDMATIG, HANDNAAM, isHandmatig, afwijkendVan, overzicht, project, taak, takenVan, projectVoortgang, isLang, deelprojecten, ouderVan, projectIcoon, zelfInTePlannen, allesVan,
@@ -28,6 +28,7 @@ import { bestandenKunnen, bestandUpload, bestandLink, bestandWeg, bestandAccept,
 import { VERVOER, vervoer, bron as routeBron, routeStand, mapsSleutel, routesAan, opRoute, wisRoutes, isFysiek, routeUitleg, reistijdenLijst, reistijdWeg, reistijdZelf, isKamer, reistijd as routeReistijd } from "./route.js";
 import { familieSchrijfAgendas, verzoekenVoorMij, verzoekGedaan, idToken } from "./cloud.js";
 import { busUrl, busFout } from "./cloud.js";   // v196: versleutelde brievenbus voor de AI-link
+import { kluis, kluisStart, kluisMaak, kluisOpen, kluisDicht, kluisVernieuw, itemErbij, itemWeg, itemWaarde, neemOver, opKluis, SOORTEN as KLUISSOORTEN } from "./kluis.js";   // v201: sleutelkluis
 import { appStaat, laadFouten, allesEchtGeladen, alleAgenten, aiSein, seinVastleggen, aiLijstMag, aiGedeeldAan, lijstAlleenFamilie, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieBotsKeuzes, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, losVanHoofd, losVanHoofdMogelijk, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink,
          koppel as koppelStaat, vraagKoppelcode, gebruikKoppelcode, beantwoordKoppel, stopKoppelcode, stuurBevestiging, controleerBevestiging } from "./cloud.js";
 familieHaak.agenda = familieAgenda;
@@ -3280,6 +3281,7 @@ function instKoppelingen() {
   ${aiToegangBlok()}
 
   ${kanAgenda ? schilBlok() : ""}
+  ${kanAgenda ? kluisBlok() : ""}
 
   ${kanAgenda ? `<h3>Opslag in je eigen Drive of OneDrive</h3>
   <p class="hint">Je kunt per lijst kiezen om hem in je eigen Google Drive of OneDrive te bewaren (Instellingen → Lijsten → Opslag), bijvoorbeeld je werklijst in je zakelijke OneDrive.
@@ -3331,6 +3333,69 @@ function schilBlok() {
     <b>Alleen kopiëren en parallel:</b> de Tijdkompas-cloud blijft gewoon bijgewerkt en er wordt niets gewist; na elke kopie leest Tijdkompas het bestand terug ter controle.
     Geheime links en sleutels gaan nooit mee.</p>
   ${acc.length ? `<div class="lijst">${acc.map(rij).join("")}</div>` : `<div class="leeg">Koppel eerst hierboven een Google- of Microsoft-account.</div>`}`;
+}
+
+async function kluisActie(a, el) {
+  const naam = (aid) => agentNaam(aid), id = el.closest("[data-kluis]")?.dataset.kluis, w = (q) => document.querySelector(q)?.value || "";
+  try {
+    if (a === "kluisMaak") {
+      if (w("#kluisWw") !== w("#kluisWw2")) throw new Error("de twee wachtwoorden zijn niet gelijk");
+      el.disabled = true; await kluisMaak(w("#kluisWw"), !!document.querySelector("#kluisOnthoud")?.checked); toast("🔐 Kluis gemaakt in je map Tijdkompas");
+    }
+    else if (a === "kluisOpen") { el.disabled = true; await kluisOpen(w("#kluisWw"), !!document.querySelector("#kluisOnthoud")?.checked); toast("🔓 Kluis open"); }
+    else if (a === "kluisDicht") await kluisDicht(false);
+    else if (a === "kluisVergeet") { if (confirm("Kluis dichtdoen en het onthouden wachtwoord van dit apparaat wissen?")) await kluisDicht(true); }
+    else if (a === "kluisVernieuw") await kluisVernieuw();
+    else if (a === "kluisErbij") { await itemErbij({ naam: w("#kluisNaam"), soort: w("#kluisSoort"), waarde: w("#kluisWaarde"), voor: w("#kluisVoor") }, naam); toast("In de kluis"); }
+    else if (a === "kluisWeg") { if (confirm("Dit item uit de kluis verwijderen?")) await itemWeg(id); }
+    else if (a === "kluisVervang") { const v = prompt("Nieuwe waarde (wordt versleuteld opgeslagen)"); if (v) await itemWaarde(id, v); }
+    else if (a === "kluisKopieer") { const i = kluis.items.find(x => x.id === id); await navigator.clipboard?.writeText(i?.waarde || ""); toast("Gekopieerd"); }
+    else if (a === "kluisOverneem") { const n = await neemOver(kluisAgenten()); toast(n ? `${n} ${n === 1 ? "item" : "items"} in de kluis gezet of bijgewerkt` : "Alles stond er al"); }
+  } catch (e) { toast("Kluis: " + (e.message || e)); }
+}
+// ---------- v201 sleutelkluis: sleutels en tokens versleuteld in je eigen map, alleen via de versleutelde brievenbus naar een agent ----------
+function kluisBlok() {
+  const ag = alleAgenten().filter(a => !a.vanUid), naam = (aid) => ag.find(a => a.aid === aid)?.naam || agentNaam(aid);
+  const tijd = (t) => new Date(t).toLocaleString("nl-NL", { dateStyle: "short", timeStyle: "short" });
+  const kop = `<h3>🔐 Sleutelkluis <span class="tag">nieuw · test</span></h3>
+  <p class="hint">De koppellinks van je AI-agenten en API-sleutels (bijv. voor de automatische AI van Grok of OpenAI), <b>versleuteld in je eigen
+    map Tijdkompas</b> met een kluiswachtwoord dat alleen jij kent (versleuteld in je browser; niets gaat naar de Tijdkompas-cloud).
+    Er gaat niets uit de kluis naar een AI: een AI krijgt alleen zijn eigen koppellink en gebruikt diensten via Tijdkompas.
+    Wachtwoord kwijt = kluis niet meer te openen; niemand kan dat herstellen.</p>`;
+  if (kluis.status === "beheerder") return `<h3>🔐 Sleutelkluis</h3><div class="paneel beheerderhint">🏢 ${esc(BEHEERDER_UITLEG)} Geheimen van het werk komen nooit in een privé-Drive of -OneDrive.</div>`;
+  if (kluis.status === "geenMap") return kop + `<div class="leeg">Zet eerst hierboven bij een account de <b>Map Tijdkompas</b> aan: daar komt de kluis in.</div>`;
+  if (kluis.status === "onbekend") return kop + `<div class="hint">Kluis wordt gezocht…</div>`;
+  const ww = (knop, actie, tweede) => `<div class="kluisform"><input type="password" id="kluisWw" autocomplete="${tweede ? "new-password" : "current-password"}" placeholder="Kluiswachtwoord (min. 12 tekens)">
+    ${tweede ? `<input type="password" id="kluisWw2" autocomplete="new-password" placeholder="Nog een keer">` : ""}
+    <label class="hint"><input type="checkbox" id="kluisOnthoud"> Onthoud op dit apparaat</label>
+    <button class="knop" data-actie="${actie}">${knop}</button></div>`;
+  const fout = kluis.fout ? `<div class="hint" style="color:var(--oranje)">⚠️ ${esc(kluis.fout)}</div>` : "";
+  if (kluis.status === "geen") return kop + fout + `<p class="hint">Nog geen kluis. Kies een sterk wachtwoord (een zin van een paar woorden is prima) en bewaar het goed.</p>` + ww("Kluis maken", "kluisMaak", true);
+  if (kluis.status === "dicht") return kop + fout + `<p class="hint">De kluis is dicht op dit apparaat.</p>` + ww("Openen", "kluisOpen", false);
+  const item = (i) => `<div class="kluisitem" data-kluis="${esc(i.id)}"><div class="ititel">${i.soort === "ailink" ? "🔗" : "🔑"} ${esc(i.naam)}
+      <span class="tag">${esc(KLUISSOORTEN[i.soort] || "Anders")}</span>${i.voor ? ` <span class="tag">🤖 ${esc(naam(i.voor))}</span>` : ""}</div>
+    <div class="kluisform"><button type="button" class="knop klein" data-actie="kluisKopieer">Kopieer</button>
+      <button type="button" class="knop klein" data-actie="kluisVervang">Vervang waarde</button>
+      <button type="button" class="knop klein gevaar" data-actie="kluisWeg">Verwijder</button></div>
+    <details class="hint"><summary>Logboek</summary>${(i.log || []).slice().reverse().map(l => `<div>${tijd(l.t)} — ${esc(l.tekst)}</div>`).join("")}</details></div>`;
+  return kop + fout + `<div class="kluisform"><span class="tag">🔓 open</span>
+      <button class="knop klein" data-actie="kluisVernieuw">Opnieuw laden</button>
+      ${ag.length ? `<button class="knop klein" data-actie="kluisOverneem" title="Kopie van de koppellink van elke agent en de API-sleutel van de automatische AI in de kluis zetten (reserve)">Koppellinks en API-sleutels overnemen</button>` : ""}
+      <button class="knop klein" data-actie="kluisDicht">Dichtdoen</button>
+      <button class="knop klein gevaar" data-actie="kluisVergeet" title="Dichtdoen en het onthouden wachtwoord van dit apparaat wissen">Vergeet op dit apparaat</button></div>
+    <div class="lijst kluislijst">${kluis.items.length ? kluis.items.slice().sort((a, b) => a.naam.localeCompare(b.naam)).map(item).join("") : `<div class="leeg">Nog niets in de kluis.</div>`}</div>
+    <div class="kluisform kluisnieuw"><input type="text" id="kluisNaam" placeholder="Naam (bijv. Grok API-sleutel)" maxlength="80">
+      <select id="kluisSoort">${Object.entries(KLUISSOORTEN).map(([k, n]) => `<option value="${k}">${n}</option>`).join("")}</select>
+      <input type="password" id="kluisWaarde" autocomplete="off" placeholder="Waarde (sleutel, token of link)">
+      <select id="kluisVoor"><option value="">Algemeen</option>${ag.map(a => `<option value="${esc(a.aid)}">Hoort bij ${esc(a.naam)}</option>`).join("")}</select>
+      <button class="knop" data-actie="kluisErbij">＋ In de kluis</button></div>`;
+}
+/** Agenten met hun koppellinks en (uit het seintje) de API-sleutel van de automatische AI, voor 'overnemen' in de kluis */
+function kluisAgenten() {
+  return alleAgenten().filter(a => !a.vanUid).map(t => {
+    let apisleutel = ""; try { const u = new URL(t.sein || ""); if (u.pathname.endsWith("/auto")) apisleutel = u.searchParams.get("sleutel") || ""; } catch {}
+    return { aid: t.aid, naam: t.naam, link: aiUrl(t.id), bus: busUrl(t.id), apisleutel };
+  });
 }
 
 // v194 schil-lijst: per account met map: welke lijsten "in je eigen opslag wonen" en er één bij maken
@@ -3515,6 +3580,7 @@ function aiToegangBlok() {
     De AI kan niets afvinken, wissen of andere taken zien. Wie de link heeft kan meelezen en melden: deel hem alleen met je eigen AI. Uitgelekt? <b>🔄 Nieuwe link</b>.
 </p>
   ${!ingelogd() ? `<div class="hint">Log in om een agent te maken: de agent leest je taken uit de Tijdkompas-cloud.</div>`
+    : beleid.koppelenAlleenBeheerder ? `${lijst.map(rij).join("")}<div class="paneel beheerderhint">🏢 ${esc(BEHEERDER_UITLEG)} Zelf AI-agenten koppelen staat hier uit.</div>`
     : `${lijst.map(rij).join("")}<div style="margin-top:8px"><button type="button" class="knop" data-actie="aiBij">＋ Agent maken</button></div>`}`;
 }
 /** Antwoordt deze agent automatisch via het doorgeefluik? → { ai, sleutel } of null */
@@ -3619,6 +3685,7 @@ export function aiKoppelUitleg(vraag = (t) => confirm(t)) {
   return true;
 }
 async function aiToegangActie(a, el) {
+  if (["aiBij", "aiNieuw", "aiAutoGemini"].includes(a) && beleid.koppelenAlleenBeheerder) { toast(BEHEERDER_UITLEG); return; }   // v201: beheerde omgeving
   if (a === "aiBij") {
     if (!aiKoppelUitleg()) return;   // v185: eenmalig, vóór de eerste AI-agent
     const naam = prompt("Naam van de agent (bijv. Claude, ChatGPT, Copilot):", (d().aiToegang || []).length ? "" : "Claude")?.trim();
@@ -4026,7 +4093,7 @@ async function doeKoppel(soort, doel = "agenda+taken", lijstId = null, email = "
     else if (doelen.includes("map")) {
       if (!heeft(v, "map")) throw new Error("Geen toestemming voor de map Tijdkompas gekregen; probeer opnieuw en vink het aan");
       toast(`Map Tijdkompas in ${soort === "ms" ? "OneDrive" : "Google Drive"} van ${v.email} aan — eerste kopie wordt gemaakt…`);
-      startSchil(); startSchilLijst(); render();
+      startSchil(); startSchilLijst(); kluisStart(); render();
       await kopieerAlles({ altijd: true });
       const f = schil.fout[v.id];
       toast(f ? `Kopie naar ${v.email} niet gelukt: ${f}` : `Kopie in je ${soort === "ms" ? "OneDrive" : "Google Drive"} gemaakt en gecontroleerd ✓`);
@@ -6795,6 +6862,7 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
         render();
       }
     }
+    else if (a?.startsWith("kluis")) { await kluisActie(a, el); render(); }
     else if (a === "schilNu") { el.disabled = true; await kopieerAlles({ altijd: true }); await stemAllesAf(); const f = Object.values(schil.fout)[0] || Object.values(schilLijst.fout)[0]; toast(f ? `Kopie niet (helemaal) gelukt: ${f}` : "Kopie gemaakt en gecontroleerd ✓"); render(); }
     else if (a === "schilUit") {
       const v = alleVerbindingen().find(x => x.id === el.closest("[data-verb]").dataset.verb);
@@ -7103,6 +7171,7 @@ if (modus === "cloud" && mag("inlog.sessie")) cloudStart();
 startSchijf();
 startSchil();
 startSchilLijst();
+kluisStart(); opKluis(() => { if (location.hash.startsWith("#instellingen")) render(); });
 startWelkom({ cloud, opCloud, cloudStart, login, foutTekst, uitloggen, toast, render, verbindingen: alleVerbindingen, voorbereiden, koppelingenWeg: vergeetSleutels,
   accountVenster: () => $("#accountKnop").click() });
 verbindingen().filter(isVerlopen).forEach(v => verlopenSessies.set(v.id, v));

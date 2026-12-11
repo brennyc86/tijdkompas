@@ -48,6 +48,9 @@ jobs:
       - name: Test alleen nog versleuteld (grafsteen, brievenbus voor seintje/auto/bestand, nooit op test)
         working-directory: tests
         run: node alleenbus.mjs
+      - name: Test sleutelkluis (versleuteld in de eigen map, toegang per agent, alleen via de brievenbus)
+        working-directory: tests
+        run: node kluis.mjs
       - name: Test nieuwe taken van een agent niet dubbel (meerdere apparaten verwerken dezelfde melding)
         working-directory: tests
         run: node ai-dubbel.mjs
