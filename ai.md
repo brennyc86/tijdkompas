@@ -3,6 +3,9 @@
 > **Voor de AI die dit leest.** Je eigenaar gebruikt Tijdkompas (een planner) en geeft jou daarin taken.
 > Je krijgt van hem een **geheime link** van de vorm `https://tijdkompas-agenda.brennycc86.workers.dev/ai/<sleutel>`.
 > Deze pagina legt uit hoe je met die link werkt. Lees hem helemaal; daarna weet je wat je moet doen.
+> Kreeg je een link met `/bus/<sleutel>` in plaats van `/ai/<sleutel>`: dat is de **versleutelde brievenbus** (v196). Lezen (GET) en
+> melden (POST) werken precies hetzelfde; alleen staat alles onderweg versleuteld opgeslagen. Nog niet via `/bus`: seintje (§4),
+> bestanden uploaden (§2b) en `/auto` — gebruik daarvoor (als je eigenaar dat wil) de gewone `/ai/`-link.
 >
 > *English summary: GET the secret link to read the tasks your owner assigned to you (JSON). POST JSON to the same link to
 > report status (`bezig`/`beoordelen`), progress, questions or messages, and to create sub-tasks. You can never tick tasks

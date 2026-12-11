@@ -27,6 +27,7 @@ import { spraakVak, voorleesKnop, spraakStart, spraakMelding, voorleesInstelling
 import { bestandenKunnen, bestandUpload, bestandLink, bestandWeg, bestandAccept, grootteTekst, bestandIcoon } from "./bestanden.js";
 import { VERVOER, vervoer, bron as routeBron, routeStand, mapsSleutel, routesAan, opRoute, wisRoutes, isFysiek, routeUitleg, reistijdenLijst, reistijdWeg, reistijdZelf, isKamer, reistijd as routeReistijd } from "./route.js";
 import { familieSchrijfAgendas, verzoekenVoorMij, verzoekGedaan, idToken } from "./cloud.js";
+import { busUrl, busFout } from "./cloud.js";   // v196: versleutelde brievenbus voor de AI-link
 import { appStaat, laadFouten, allesEchtGeladen, alleAgenten, aiSein, seinVastleggen, aiLijstMag, aiGedeeldAan, lijstAlleenFamilie, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieBotsKeuzes, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, losVanHoofd, losVanHoofdMogelijk, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink,
          koppel as koppelStaat, vraagKoppelcode, gebruikKoppelcode, beantwoordKoppel, stopKoppelcode, stuurBevestiging, controleerBevestiging } from "./cloud.js";
 familieHaak.agenda = familieAgenda;
@@ -3412,6 +3413,9 @@ function aiToegangBlok() {
       <div class="feedurl"><input type="text" readonly value="${esc(aiUrl(t.id))}" aria-label="AI-link" data-aiurl>
         <button type="button" class="knop klein" data-actie="aiKopieLink">📋 Link</button>
         <button type="button" class="knop klein prim" data-actie="aiKopieOpdracht" title="Link plus uitleg, om in een chat met je AI te plakken">📋 Opdracht voor je AI</button></div>
+      <div class="feedurl" title="Zelfde agent, zelfde taken — maar in de database en bij Cloudflare staat alles versleuteld; alleen jij en de agent kunnen het lezen">
+        <input type="text" readonly value="${esc(busUrl(t.id))}" aria-label="Versleutelde AI-link (brievenbus)">
+        <span class="hint">🔒 versleutelde link <span class="tag">test</span>${busFout.get(t.id) ? ` · <span style="color:var(--oranje)">${esc(busFout.get(t.id))}</span>` : ""}</span></div>
       ${(() => { const au = aiAutoInfo(t);
         const AINAAM = { gemini: "Gemini", openai: "OpenAI (ChatGPT)", openrouter: "OpenRouter", grok: "Grok" }, SLEUTELURL = { gemini: "https://aistudio.google.com/apikey", openai: "https://platform.openai.com/api-keys", grok: "https://console.x.ai" };
         if (au) return `<div class="paneel aiauto"><b>⚡ ${esc(t.naam)} antwoordt automatisch via ${esc(AINAAM[au.ai] || au.ai)}</b>

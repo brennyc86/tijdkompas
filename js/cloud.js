@@ -30,6 +30,7 @@ import { herkenLocatie, maakFeedIcs, telt } from "./plan.js";
 import { vingerafdruk } from "./sync.js";
 import { veiligIcoon, veiligeKleur, veiligId, GRENS } from "./veilig.js";
 import { vergeetSleutels } from "./koppeling.js";
+import { busId, versleutel, ontsleutel } from "./bus.js";   // v196: versleutelde brievenbus voor de AI-link (schil-fase 4)
 
 const B = "https://www.gstatic.com/firebasejs/10.14.1/";
 let A = null, F = null, auth = null, db = null;
@@ -1044,6 +1045,8 @@ export async function aiBijwerken() {
     const sb = await seinBlobVoor(t);
     const { _k, doc } = aiDocVoor(t, sb.blob, undefined, sb.oud ? t.sein : ""), { json, hash: h } = doc;
     try {
+      // v196: dezelfde inhoud ook versleuteld in de brievenbus (naast ai/<sleutel>; fout daar raakt de gewone link niet)
+      await busBijwerken(t, doc).catch(e => busFout.set(t.id, foutTekst(e)));
       if (aiStand.get(t.id)?.hash === h) continue;
       if (json.length > 790000) throw new Error("te veel AI-taken voor één link (kies minder lijsten)");
       const nu0 = await F.getDoc(ref).catch(() => null);
@@ -1155,12 +1158,43 @@ export async function aiSein(sleutel) {
   if (!r.ok) throw new Error(j.fout || `seintje mislukt (${r.status})`);
   return j;
 }
-/** Nog niet verwerkte meldingen van een AI, oudste eerst */
+// ---------- v196 versleutelde brievenbus (aibus/<id>, zie js/bus.js en firestore.rules) ----------
+export const busUrl = (sleutel) => `${CONFIG.icsProxy}/bus/${sleutel}`;
+const busStand = new Map();          // sleutel → hash die versleuteld klaarstaat (of "x:"+hash na een weigering: niet steeds opnieuw)
+export const busFout = new Map();    // sleutel → waarom de brievenbus niet bijgewerkt kon worden
+async function busBijwerken(t, doc) {
+  if (busStand.get(t.id) === doc.hash || busStand.get(t.id) === "x:" + doc.hash) return;
+  const ref = F.doc(db, "aibus", await busId(t.id));
+  const nu = await F.getDoc(ref).catch(() => null);
+  if (nu?.exists() && nu.data().hash === doc.hash) { busStand.set(t.id, doc.hash); busFout.delete(t.id); return; }   // stond er al (ander venster/apparaat)
+  const blob = await versleutel(t.id, doc.json);
+  if (blob.length >= 1000000) { busStand.set(t.id, "x:" + doc.hash); throw new Error("te veel AI-taken voor de versleutelde brievenbus (kies minder lijsten)"); }
+  try { await F.setDoc(ref, { eigenaar: doc.eigenaar, blob, hash: doc.hash, bijgewerkt: new Date().toISOString() }); }
+  catch (e) {
+    if (weigering(e)) { busStand.set(t.id, "x:" + doc.hash); throw new Error("de versleutelde brievenbus staat nog niet aan: publiceer eerst de nieuwe Firebase-regels (firestore.rules)"); }
+    throw e;
+  }
+  busStand.set(t.id, doc.hash); busFout.delete(t.id);
+}
+/** Post uit de brievenbus: ontsleuteld, met id "bus:<id>". Onleesbare post wordt meteen gewist (alleen wie de link heeft kan schrijven). */
+async function busPost(sleutel) {
+  const id = await busId(sleutel), uit = [];
+  let s; try { s = await F.getDocs(F.collection(db, "aibus", id, "post")); } catch { return uit; }   // regels nog niet bij: geen post
+  for (const x of s.docs) {
+    try { uit.push({ ...JSON.parse(await ontsleutel(sleutel, x.data().blob)), tijd: x.data().tijd, id: "bus:" + x.id }); }
+    catch { F.deleteDoc(x.ref).catch(() => {}); }
+  }
+  return uit;
+}
+
+/** Nog niet verwerkte meldingen van een AI (gewone link én versleutelde brievenbus), oudste eerst */
 export async function aiMeldingen(sleutel) {
   const s = await F.getDocs(F.collection(db, "ai", sleutel, "meldingen"));
-  return s.docs.map(x => ({ ...x.data(), id: x.id })).sort((a, b) => String(a.tijd?.toDate?.()?.toISOString?.() || "").localeCompare(String(b.tijd?.toDate?.()?.toISOString?.() || "")));
+  return [...s.docs.map(x => ({ ...x.data(), id: x.id })), ...await busPost(sleutel)].sort((a, b) => String(a.tijd?.toDate?.()?.toISOString?.() || "").localeCompare(String(b.tijd?.toDate?.()?.toISOString?.() || "")));
 }
-export const aiMeldingWeg = (sleutel, id) => F.deleteDoc(F.doc(db, "ai", sleutel, "meldingen", id));
+export const aiMeldingWeg = async (sleutel, id) => String(id).startsWith("bus:")
+  ? F.deleteDoc(F.doc(db, "aibus", await busId(sleutel), "post", String(id).slice(4)))     // v196: brievenbus — na ophalen gewist
+  : F.deleteDoc(F.doc(db, "ai", sleutel, "meldingen", id));
 /** Toegang intrekken: eerst de meldingen weg, dan het document (daarna zegt het doorgeefluik "onbekende link") */
 export async function aiWeg(sleutel) {
   if (!cloud.gebruiker) throw new Error("Log eerst in");
@@ -1170,6 +1204,9 @@ export async function aiWeg(sleutel) {
   try { bestaat = (await F.getDoc(ref)).exists(); }
   catch (e) { if (String(e?.code || "").includes("permission-denied")) bestaat = false; else throw e; }
   if (bestaat) await F.deleteDoc(ref);
+  // v196: ook de versleutelde brievenbus weg (de post is hierboven al gewist via aiMeldingen)
+  try { await F.deleteDoc(F.doc(db, "aibus", await busId(sleutel))); } catch {}
+  busStand.delete(sleutel); busFout.delete(sleutel);
   aiStand.delete(sleutel); aiGelezen.delete(sleutel);
 }
 

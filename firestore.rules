@@ -317,6 +317,33 @@ service cloud.firestore {
       }
     }
 
+    // v196 versleutelde brievenbus (schil-fase 4), naast /ai hierboven. Document-id = SHA-256 van de AI-sleutel (niet de sleutel
+    // zelf); 'blob' is gzip + AES-GCM met een sleutel die alleen uit de AI-link volgt. Wie de database kan lezen, kan er niets mee.
+    match /aibus/{bus} {
+      function busIdOk() { return bus.matches('^[A-Za-z0-9_-]{43}$'); }
+      function magBus(e) { return ingelogd() && e is string && (e == request.auth.uid || familieVan(request.auth.uid, e)); }
+      function busOk(x) {
+        return x.keys().hasOnly(['eigenaar', 'blob', 'hash', 'bijgewerkt'])
+          && x.blob is string && x.blob.size() > 3 && x.blob.size() < 1000000 && x.blob.matches('^b1[.].*')
+          && x.hash is string && x.hash.size() <= 40 && x.bijgewerkt is string && x.bijgewerkt.size() <= 40;
+      }
+      allow get: if busIdOk();
+      allow list: if false;
+      allow create: if busIdOk() && magBus(request.resource.data.eigenaar) && busOk(request.resource.data);
+      allow update: if magBus(resource.data.eigenaar) && request.resource.data.eigenaar == resource.data.eigenaar && busOk(request.resource.data);
+      allow delete: if busIdOk() && ingelogd() && (resource == null || magBus(resource.data.eigenaar));
+
+      // post van de agent (via het doorgeefluik), versleuteld; de app haalt het op en wist het
+      match /post/{m} {
+        allow get, list: if busIdOk();
+        allow create: if busIdOk() && veiligeId(m) && exists(/databases/$(db)/documents/aibus/$(bus))
+          && request.resource.data.keys().hasOnly(['blob', 'tijd']) && request.resource.data.tijd is timestamp
+          && request.resource.data.blob is string && request.resource.data.blob.size() <= 90000 && request.resource.data.blob.matches('^b1[.].*');
+        allow update: if false;
+        allow delete: if ingelogd() && magBus(get(/databases/$(db)/documents/aibus/$(bus)).data.eigenaar);
+      }
+    }
+
     match /apps/knooppunt/spelers/{uid}/spellen/{slot} {
       allow read, delete: if ingelogd() && request.auth.uid == uid;
       allow create, update: if ingelogd() && request.auth.uid == uid && veiligeId(slot)

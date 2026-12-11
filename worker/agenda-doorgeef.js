@@ -35,6 +35,8 @@ async function geefFeed(req, sleutel) {
 // POST → een melding van de AI: { taak, status?: "open"|"bezig"|"beoordelen", tekst?, deeltaken?: [{ titel, klaar }], vraag? | bericht?, door?, gebruik?, aanhaak? }
 //        gebruik = optioneel hoe vol het tegoed/de limiet van de agent is (zie schoonGebruik); telt niet als "weer bezig"
 // Het doorgeefluik bewaart niets zelf: alles staat in Firestore, waar de beveiligingsregels het formaat afdwingen.
+// v196: /bus/<sleutel> — dezelfde AI-link, maar als versleutelde brievenbus (zie "Versleutelde brievenbus" onderaan)
+const BUS = /^\/bus\/([A-Za-z0-9_-]{32,64})\/?$/;
 const AI = /^\/ai\/([A-Za-z0-9_-]{32,64})(?:\.json)?(\/sein|\/auto|\/bestand)?\/?$/;
 const FS = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT}/databases/(default)/documents`;
 const aiKop = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
@@ -83,7 +85,7 @@ async function geefAi(req, sleutel, extra, env, ctx) {
 }
 
 /** Een melding van de AI controleren en opslaan (POST /ai/<sleutel>, en de automatische AI) → { status, json } */
-async function meldingOpslaan(sleutel, b, intern = {}) {
+function meldingVelden(b, intern = {}) {
   if (!b || typeof b.taak !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(b.taak)) return { json: { fout: "Veld 'taak' (id van de taak) ontbreekt of is ongeldig" }, status: 400 };
   const velden = { taak: { stringValue: b.taak }, tijd: { timestampValue: new Date().toISOString() } };
   if (b.status != null) { if (!["open", "bezig", "beoordelen"].includes(b.status)) return { json: { fout: "status moet open, bezig of beoordelen zijn (afvinken doet de eigenaar)" }, status: 400 }; velden.status = { stringValue: b.status }; }
@@ -125,6 +127,12 @@ async function meldingOpslaan(sleutel, b, intern = {}) {
   // bestand: alleen het doorgeefluik zelf zet dit (na een upload via POST /ai/<sleutel>/bestand), nooit uit de body van de agent
   if (intern.bestand) velden.bestand = { stringValue: JSON.stringify(intern.bestand).slice(0, 1000) };
   if (!INHOUD.some(k => k in velden)) return { json: { fout: "Geef minstens status, tekst, deeltaken, vraag, bericht, nieuw, wacht, gebruik of aanhaak mee" }, status: 400 };
+  return { velden };
+}
+/** Een melding van de AI controleren en opslaan (POST /ai/<sleutel>, en de automatische AI) → { status, json } */
+async function meldingOpslaan(sleutel, b, intern = {}) {
+  const mv = meldingVelden(b, intern); if (mv.json) return mv;
+  const velden = mv.velden;
   // Niet onbeperkt: staan er al MAX_WACHTEND onverwerkte meldingen (ook die met alleen 'gebruik'), dan eerst wachten tot de
   // eigenaar Tijdkompas opent en ze verwerkt. Zo kan niemand met de AI-link de database volschrijven.
   const lijst = await fsGet(`ai/${sleutel}/meldingen?pageSize=${MAX_WACHTEND}`).catch(() => null);
@@ -795,8 +803,67 @@ async function aiBestand(req, sleutel, f, env) {
   return aiJson({ ok: true, bestand: r.bestand, uitleg: "Ontvangen. Het bestand komt bij de taak zodra de eigenaar Tijdkompas open heeft; tot die tijd staat het bij 'wachtend'." });
 }
 
+// ---------- Versleutelde brievenbus (v196, schil-fase 4) ----------
+// Naast /ai/<sleutel> (blijft ongewijzigd werken). De app zet de taken voor een agent versleuteld in aibus/<id>: id = SHA-256 van
+// de sleutel (dus niet de sleutel zelf), inhoud = gzip + AES-GCM met een sleutel die alleen uit de AI-link volgt. Firestore en
+// Cloudflare bewaren zo alleen onleesbare gegevens; dit doorgeefluik ontsleutelt alleen tijdens het verzoek van de agent (die de link
+// heeft) en bewaart niets. Meldingen van de agent komen versleuteld in aibus/<id>/post; de app haalt ze op, ontsleutelt en wist ze.
+const busTekst = new TextEncoder(), busLees = new TextDecoder();
+const busB64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
+const busSha = async (t) => new Uint8Array(await crypto.subtle.digest("SHA-256", busTekst.encode(t)));
+const busId = async (sleutel) => busB64(await busSha("tijdkompas-bus-id|" + sleutel)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const busSleutel = async (sleutel) => crypto.subtle.importKey("raw", await busSha("tijdkompas-bus-sleutel|" + sleutel), "AES-GCM", false, ["encrypt", "decrypt"]);
+const busPers = async (u8, uit) => new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(uit ? new DecompressionStream("gzip") : new CompressionStream("gzip"))).arrayBuffer());
+async function busVersleutel(sleutel, tekst) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await busSleutel(sleutel), await busPers(busTekst.encode(tekst))));
+  const u = new Uint8Array(12 + ct.length); u.set(iv); u.set(ct, 12); return "b1." + busB64(u);
+}
+async function busOntsleutel(sleutel, blob) {
+  if (!/^b1\.[A-Za-z0-9+/=]+$/.test(String(blob || ""))) throw new Error("onbekend formaat");
+  const u = Uint8Array.from(atob(blob.slice(3)), c => c.charCodeAt(0));
+  return busLees.decode(await busPers(new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: u.subarray(0, 12) }, await busSleutel(sleutel), u.subarray(12))), true));
+}
+const busGewoon = (velden) => Object.fromEntries(Object.entries(velden).filter(([k]) => k !== "tijd").map(([k, v]) => [k, v.stringValue ?? v.booleanValue ?? v.timestampValue ?? null]));
+async function geefBus(req, sleutel, env) {
+  if (req.method === "OPTIONS") return new Response(null, { headers: aiKop });
+  const id = await busId(sleutel);
+  const doc = await fsGet(`aibus/${id}`);
+  if (!doc.ok) return aiJson({ fout: "Onbekende of ingetrokken AI-link (of de eigenaar heeft de versleutelde brievenbus nog niet aan staan; gebruik dan /ai/<sleutel>)" }, 404);
+  const f = (await doc.json())?.fields || {};
+  if (req.method === "GET" || req.method === "HEAD") {
+    let inhoud;
+    try { inhoud = JSON.parse(await busOntsleutel(sleutel, waarde(f.blob))); } catch { return aiJson({ fout: "De brievenbus kon niet worden geopend" }, 502); }
+    let wachtend = [];
+    const m = await fsGet(`aibus/${id}/post?pageSize=${MAX_WACHTEND}`);
+    if (m.ok) for (const x of (await m.json()).documents || []) {
+      let v; try { v = JSON.parse(await busOntsleutel(sleutel, waarde(x.fields?.blob))); } catch { continue; }
+      if (alleenGebruik(Object.fromEntries(Object.keys(v).map(k => [k, v[k]])))) continue;
+      let deel = null; try { deel = v.deeltaken ? JSON.parse(v.deeltaken) : null; } catch {}
+      let bestand = null; try { bestand = v.bestand ? JSON.parse(v.bestand) : null; } catch {}
+      wachtend.push({ taak: v.taak, status: v.status ?? null, tekst: v.tekst ?? null, deeltaken: deel, ...(v.bericht ? { [v.vraag ? "vraag" : "bericht"]: v.bericht } : {}), ...(bestand ? { bestand } : {}), door: v.door ?? null, tijd: waarde(x.fields?.tijd) });
+    }
+    if (env?.BESTANDEN && env?.TK_SLEUTEL) await bestandLinksErbij(inhoud.taken, env, new URL(req.url).origin);
+    return aiJson({ ...inhoud, bijgewerkt: waarde(f.bijgewerkt), wachtend, versleuteld: true, kan: ["gebruik", "aanhaak"] });
+  }
+  if (req.method !== "POST") return aiJson({ fout: "Alleen GET en POST" }, 405);
+  let b;
+  try { b = JSON.parse((await req.text()).slice(0, 60000)); } catch { return aiJson({ fout: "Body is geen geldige JSON" }, 400); }
+  const mv = meldingVelden(b); if (mv.json) return aiJson(mv.json, mv.status);
+  const lijst = await fsGet(`aibus/${id}/post?pageSize=${MAX_WACHTEND}`).catch(() => null);
+  if (lijst?.ok && ((await lijst.json().catch(() => ({}))).documents || []).length >= MAX_WACHTEND) return aiJson({ fout: "Te veel onverwerkte meldingen; wacht tot de eigenaar Tijdkompas opent" }, 429);
+  const blob = await busVersleutel(sleutel, JSON.stringify(busGewoon(mv.velden)));
+  const mid = "m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const r = await fetch(`${FS}/aibus/${id}/post?documentId=${mid}`, { method: "POST", headers: { "Content-Type": "application/json", "User-Agent": "Tijdkompas-ai" },
+    body: JSON.stringify({ fields: { blob: { stringValue: blob }, tijd: { timestampValue: new Date().toISOString() } } }) });
+  if (!r.ok) return aiJson({ fout: `Melding niet opgeslagen (${r.status})` }, 502);
+  return aiJson({ ok: true, id: mid, versleuteld: true, uitleg: "Ontvangen (versleuteld). Wordt verwerkt zodra de eigenaar Tijdkompas open heeft; daarna gewist." });
+}
+
 export default {
   async fetch(req, env, ctx) {
+    const bus = new URL(req.url).pathname.match(BUS);
+    if (bus) { try { return await geefBus(req, bus[1], env); } catch (e) { return aiJson({ fout: "Doorgeefluik: " + zonderGeheim(e?.message || e).slice(0, 200) }, 502); } }
     const ai = new URL(req.url).pathname.match(AI);
     if (ai) { try { return await geefAi(req, ai[1], ai[2] || "", env, ctx); } catch (e) { return aiJson({ fout: "Doorgeefluik: " + zonderGeheim(e?.message || e).slice(0, 200) }, 502); } }
     // Abonneer-link: agenda-apps sturen geen Origin mee; de lange sleutel is de toegang
