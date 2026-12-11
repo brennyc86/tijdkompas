@@ -24,7 +24,7 @@
 // De app blijft werken met één object in het geheugen (opslag.d). Deze module vertaalt dat heen en weer:
 // wijzigingen worden als verschil naar Firestore geschreven, en wijzigingen van anderen komen live binnen.
 import { CONFIG } from "./config.js";
-import { opslag, sessie, uid as nieuwId, startData, isIk, bewaar, wachtNogOp, HP_DB } from "./data.js";
+import { opslag, sessie, uid as nieuwId, startData, isIk, bewaar, wachtNogOp, HP_DB, afstemmenBezig } from "./data.js";
 import { aanvullen, haak, laadOntbrekende, vergeet } from "./schijf.js";
 import { herkenLocatie, maakFeedIcs, telt } from "./plan.js";
 import { vingerafdruk } from "./sync.js";
@@ -624,6 +624,7 @@ let bouwTimer = null;
 function bouwStraks() { clearTimeout(bouwTimer); bouwTimer = setTimeout(bouw, 30); }
 function bouw() {
   if (!geladen.gebruiker || !geladen.lijsten || !geladen.mappen) return;
+  if (afstemmenBezig()) { clearTimeout(bouwTimer); bouwTimer = setTimeout(bouw, 500); return; }   // v204: eerst het afstemmen met Google/To Do afmaken
   // eigen wijzigingen die nog niet weg zijn eerst versturen; de snapshots daarvan bouwen daarna opnieuw
   if (schrijfTimer) { clearTimeout(schrijfTimer); schrijfTimer = null; if (schrijfVerschil() > 0) return; }
   const u = gebruikerDoc || {}, volgorde = u.lijstVolgorde || [];

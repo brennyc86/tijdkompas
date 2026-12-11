@@ -13,7 +13,7 @@ import { familieHaak, planAutomatisch, werkGeplandBij, doelDatum, harde, priorit
 import { ids, verbindingen as alleVerbindingen, heeft, isVerlopen, voorbereiden, koppelGoogle, koppelMs, vernieuw, ontkoppel, zonderDoel, koppelHaak, neemGedeeldeOver, blijvendHaak, maakBlijvend, blijvendMogelijk, vernieuwStil, vergeetSleutels } from "./koppeling.js";
 import { schijf, opSchijf, startSchijf, schijfVerbindingen, verplaats, synchroniseerAlles, naamVan, lijstWeg } from "./schijf.js";
 import { verversAgendas, zetNaarAgendas, verversLinks, linkBron, doelAgendaVan, standaardAgenda, agendaNaam, AGENDA_STANDAARD, eigenAgenda, viaEigenaar, vingerafdruk, kanVerplaatsen, verplaatsAgendaAfspraak, schrijfAgendas, maakAfspraak, verwijderAgendaAfspraak, kanVerwijderen, wijzigAgendaAfspraak, zetReisNaarAgendas, reisNaarAgendaAan, haalReisUitAgendas, reisStand, reisSleutel, reisDoel } from "./sync.js";
-import { syncTaken, takenVerbindingen, koppelTakenlijst, takenlijstVan, takenVerbindingVan, takenBesluit, dubbelDaar, dubbelDaarUitvoeren } from "./takensync.js";
+import { syncTaken, slotVrij, SLOTDUUR, takenVerbindingen, koppelTakenlijst, takenlijstVan, takenVerbindingVan, takenBesluit, dubbelDaar, dubbelDaarUitvoeren } from "./takensync.js";
 import { kiesEmoji, voorstellen } from "./emoji.js";
 import { boodschappenWeergave, initBoodschappen, focusInvoer, winkelVelden, winkelOpen, boodschappenVandaag } from "./boodschappen.js";
 import { veiligeUrl, veiligeFoto, veiligGebruik, GRENS, veiligeBestanden } from "./veilig.js";
@@ -3972,23 +3972,34 @@ addEventListener("online", () => {
 });
 const MIJN_TAB = uid();
 async function doeTakenSync(stil = true) {
-  if (!takenVerbindingen().length || doeTakenSync.bezig || !magAfstemmen()) return;
-  // Eén venster tegelijk (over al je apparaten en accounts): anders haalden twee vensters dezelfde nieuwe taak allebei binnen
-  const slot = d().takenSyncSlot;
-  if (slot && slot.id !== MIJN_TAB && slot.tot > Date.now()) return;
-  d().takenSyncSlot = { id: MIJN_TAB, tot: Date.now() + 150e3 }; bewaar({ stil: true });
-  doeTakenSync.bezig = true;
-  await new Promise(ok => setTimeout(ok, 4000));                      // even wachten: claimde een ander venster tegelijk?
-  doeTakenSync.bezig = false;
-  if (d().takenSyncSlot?.id !== MIJN_TAB || !magAfstemmen()) return;
-  doeTakenSync.bezig = true;
+  // v204: met de knop (stil = false) nooit meer stil niets doen: zeg waarom het niet kan
+  const waarom = (t) => { if (!stil) toast(t); };
+  if (!takenVerbindingen().length) return waarom("Er is geen takenlijst gekoppeld (Instellingen → Agenda's & accounts)");
+  if (doeTakenSync.bezig && Date.now() - (doeTakenSync.sinds || 0) < 120e3) return waarom("Taken worden al gesynchroniseerd, even geduld…");
+  if (!magAfstemmen()) return waarom("Nog niet al je lijsten zijn geladen; synchroniseren kan zodra dat gelukt is");
+  // Eén venster tegelijk (over al je apparaten en accounts): anders haalden twee vensters dezelfde nieuwe taak allebei binnen.
+  // De knop gaat altijd door; een slot van een apparaat waarvan de klok ver voorloopt telt niet (slotVrij).
+  if (!slotVrij(d().takenSyncSlot, MIJN_TAB, Date.now(), !stil)) return;
+  d().takenSyncSlot = { id: MIJN_TAB, tot: Date.now() + SLOTDUUR }; bewaar({ stil: true });
+  doeTakenSync.bezig = true; doeTakenSync.sinds = Date.now();
+  if (stil) {
+    await new Promise(ok => setTimeout(ok, 4000));                    // even wachten: claimde een ander venster tegelijk?
+    if (d().takenSyncSlot?.id !== MIJN_TAB || !magAfstemmen()) { doeTakenSync.bezig = false; return; }
+  } else toast("Taken synchroniseren…");
   try {
     const r = await syncTaken({ maakLijst: maakTakenLijst });
     r.verlopen.forEach(v => verlopenSessies.set(v.id, v));
     if (r.netwerk?.length) netwerkMis("taken", r.netwerk.map(v => v.email)); else netwerkGelukt("taken");
     if (r.fouten.length) r.fouten.forEach(f => waarschuw(f, { waar: "koppelingen", details: (r.twijfel || []).find(x => x.tekst === f)?.details || null }));
+    else if (!stil && r.verlopen.length) toast(`Synchroniseren lukte niet: de koppeling met ${r.verlopen.map(v => v.email).join(", ")} is verlopen. Verbind opnieuw (balk bovenaan).`);
+    else if (!stil && r.netwerk?.length) toast("Synchroniseren lukte niet: geen verbinding met internet. Het wordt straks vanzelf opnieuw geprobeerd.");
     else if (!stil || r.binnen || r.weg) toast(`Taken bijgewerkt: ${r.binnen} binnengehaald, ${r.naar + r.bij} gewijzigd, ${r.weg} weg`);
-  } finally { doeTakenSync.bezig = false; takenLaatst = takenAfdruk(); }
+  } catch (e) { waarschuw("Taken synchroniseren mislukt: " + (e?.message || e), { waar: "koppelingen" }); }
+  finally {
+    doeTakenSync.bezig = false; takenLaatst = takenAfdruk();
+    // slot meteen vrijgeven: anders wachtte een ander venster (of dit venster na herladen) tot 2,5 minuut
+    if (d().takenSyncSlot?.id === MIJN_TAB) { d().takenSyncSlot = { id: MIJN_TAB, tot: 0 }; bewaar({ stil: true }); }
+  }
   render();
 }
 // ---------- Google Taken / Microsoft To Do automatisch bijhouden ----------
