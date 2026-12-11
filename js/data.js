@@ -269,6 +269,14 @@ export function nieuwProject(v = {}) {
 }
 /** Het actuele object met dit id. Na een synchronisatie (vervang) zijn alle taken nieuwe objecten; een venster dat al open
  *  stond, houdt dan nog de oude kopie vast. Wat je daarin afvinkt of wijzigt, moet op de echte taak terechtkomen. */
+/**
+ * v204 spoedfix: tijdens het afstemmen met Google Taken / To Do mag de cloud de gegevens niet vervangen door een nieuw object
+ * (cloud.js bouw wacht dan even). Anders schreef het afstemmen zijn uitkomst (gekoppeld id, "bekend", afvinken, tijdstip
+ * "Laatst") in een oude kopie die daarna weggegooid werd: taken bleven open, kwamen dubbel binnen of "Laatst" bleef staan.
+ * Hooguit 90 s (vastgelopen netwerk), daarna gaat de cloud gewoon door.
+ */
+export const afstemmen = { tot: 0 };
+export const afstemmenBezig = () => Date.now() < afstemmen.tot;
 export function actueel(item) {
   if (!item?.id) return item;
   return data.taken.find(x => x.id === item.id) || data.projecten.find(x => x.id === item.id) || item;

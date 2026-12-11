@@ -7,7 +7,7 @@
 // Wie het laatst wijzigde wint (bij twijfel Tijdkompas). Weggooien aan de ene kant gooit ook weg aan de andere kant.
 // Per externe lijst onthouden we welke taken we al kenden ("bekend"): staat een taak daar wel en hier niet meer,
 // dan is hij hier weggegooid; kenden we hem nog niet, dan is hij nieuw en halen we hem binnen.
-import { opslag, bewaar, overzicht, project, nieuweTaak, nieuwProject, verwijder, rondAf, mijnId, isMijn } from "./data.js";
+import { opslag, bewaar, overzicht, project, nieuweTaak, nieuwProject, verwijder, rondAf, mijnId, isMijn, afstemmen } from "./data.js";
 import { verbindingen as alleVerbindingen, heeft, VerlopenFout, isNetwerkFout, takenlijsten, haalTaken, zetTaak, verwijderTaak, verplaatsTaak } from "./koppeling.js";
 import { vingerafdruk } from "./sync.js";
 
@@ -64,7 +64,21 @@ export const takenlijstVan = (lijstId) => Object.entries(d().takenlijsten || {})
  * Haalt alle takenlijsten op en stemt de gekoppelde af.
  * maakLijst(naam, soort, email) → id: maakt een Tijdkompas-lijst voor een nieuw gevonden takenlijst (die verschijnt dan vanzelf)
  */
-export async function syncTaken({ maakLijst } = {}) {
+export async function syncTaken(opties = {}) {
+  afstemmen.tot = Date.now() + 90e3;
+  try { return await syncTakenNu(opties); } finally { afstemmen.tot = 0; }
+}
+/**
+ * v204: mag dit venster nu afstemmen? Eén venster tegelijk (slot in je gegevens, over al je apparaten), maar:
+ * de knop "Taken synchroniseren" (dwing) gaat altijd door, en een slot dat onmogelijk ver vooruit ligt (klok van een ander
+ * apparaat loopt voor) telt niet. Het slot duurt hooguit 150 s.
+ */
+export const SLOTDUUR = 150e3;
+export function slotVrij(slot, ik, nu = Date.now(), dwing = false) {
+  if (dwing || !slot || slot.id === ik) return true;
+  return !(slot.tot > nu && slot.tot <= nu + SLOTDUUR + 5e3);
+}
+async function syncTakenNu({ maakLijst } = {}) {
   const D = d(); D.takenlijsten ||= {};
   const r = { binnen: 0, bij: 0, weg: 0, naar: 0, verlopen: [], fouten: [], twijfel: [], netwerk: [] };   // netwerk: nu niet bereikbaar (geen fout, straks opnieuw)
   for (const v of takenVerbindingen()) {
