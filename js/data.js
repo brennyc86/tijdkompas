@@ -394,16 +394,22 @@ export const aiProject = t => t?.type === "taak" && t.project ? data.projecten.f
 export const isAi = t => !!(t?.ai?.aan || aiProject(t));
 /** Aan welke agent (AI-toegang) is dit gegeven? Bij een taak in een AI-project: de agent van het project */
 export const aiAgent = t => (t?.ai?.aan && t.ai.agent) || aiProject(t)?.ai?.agent || "";
+// v197: "Handmatig" = de eigenaar zelf (geen AI-link). Een taak of deeltaak kan een eigen agent hebben die afwijkt van die van het
+// project (aiAgent kijkt eerst naar de taak zelf); zo kan ook één taak in een Grok-project voor Claude of voor jou (handmatig) zijn.
+export const HANDMATIG = "handmatig", HANDNAAM = "Voor jou";
+export const isHandmatig = t => aiAgent(t) === HANDMATIG;
+/** Wijkt de agent van deze taak af van die van zijn project? → de agent van het project (anders "") */
+export const afwijkendVan = t => { const p = aiProject(t); return p && t?.ai?.aan && t.ai.agent && t.ai.agent !== p.ai.agent ? p.ai.agent : ""; };
 /** Alle agenten die je een taak kunt geven: je eigen, plus (ingelogd) die van je gekoppelde accounts — app.js vult dit in */
 export const agentHaak = { alle: () => data.aiToegang || [] };
-export const agentNaam = aid => agentHaak.alle().find(a => a.aid === aid)?.naam || "AI";
+export const agentNaam = aid => aid === HANDMATIG ? HANDNAAM : agentHaak.alle().find(a => a.aid === aid)?.naam || "AI";
 export const aiStatus = t => t?.ai?.status && AISTATUS[t.ai.status] ? t.ai.status : "open";
 
 const wieVan = t => Array.isArray(t.wie) ? t.wie : (t.toegewezen ? [t.toegewezen] : [mijnId()]);
 /** Is dit (ook) mijn taak? Een lijst zonder anderen is altijd van jou. */
 // Samen: alles wat niet uitdrukkelijk van een ander is. Verdelen: alleen wat (ook) aan jou is toegewezen.
 export function isMijn(t) {
-  if (isAi(t)) return false;                       // werk voor de AI: niet in jouw agenda inplannen
+  if (isAi(t) && !isHandmatig(t)) return false;    // werk voor de AI: niet in jouw agenda inplannen (handmatig = voor jou: wel)
   if (t.type === "project") return true;
   const w = wieVan(t);
   if (w.some(isIk)) return true;

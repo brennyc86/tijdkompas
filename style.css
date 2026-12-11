@@ -1344,3 +1344,10 @@ body.welkomopen{overflow:hidden}
 .schillijst .knop{margin-left:auto}
 .schilnieuw{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .schilnieuw select{max-width:100%}
+/* v197: handmatig (voor jou zelf) — opvallend oranje in lijsten, projecten, Vandaag en het AI-overzicht */
+.item.handmatig,.pkaart.handmatig{border-left:4px solid #e67e22;background:linear-gradient(90deg,rgba(230,126,34,.16),rgba(230,126,34,.04) 40%,transparent)}
+.item.handmatig .ititel::before{content:"🖐 ";}
+.handmatigblok{border-color:#e67e22}
+.handlogo{font-size:1em;line-height:1}
+.deelinfo summary{cursor:pointer}
+.deelomschr{white-space:pre-wrap;font-size:13px;color:var(--meta);margin:4px 0 6px 18px}

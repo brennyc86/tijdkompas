@@ -180,6 +180,9 @@ export function ontsmet(n) {
       if (x.ookIn != null) { x.ookIn = Array.isArray(x.ookIn) ? idLijst(x.ookIn).filter(id => id !== x.overzicht).slice(0, 20) : []; if (!x.ookIn.length) delete x.ookIn; }
       for (const k of ["impact", "inspanning"]) if (x[k] != null && typeof x[k] !== "boolean") delete x[k];
       if (x.ai != null) x.ai = veiligeAi(x.ai);
+      // v197: omschrijving per deeltaak van de agent (op titel) en de sleutel van een handmatige taak
+      if (x.deeltaakInfo != null) { const o = obj(x.deeltaakInfo); x.deeltaakInfo = Object.fromEntries(Object.entries(o).slice(0, 50).filter(([k, v]) => typeof v === "string" && v.trim()).map(([k, v]) => [tekst(k, 200), tekst(v, 2000)])); if (!Object.keys(x.deeltaakInfo).length) delete x.deeltaakInfo; }
+      if (x.handSleutel != null && !(typeof x.handSleutel === "string" && /^[a-z0-9][a-z0-9_.-]{0,79}$/.test(x.handSleutel))) delete x.handSleutel;
       // voorAf = waar een AI-taak stond vóór het afronden/goedkeuren (zodat heropenen hem daar terugzet)
       if (x.voorAf != null) { const v = obj(x.voorAf); if (["open", "bezig", "beoordelen"].includes(v.ai)) x.voorAf = { ai: v.ai, ...(v.opmerking ? { opmerking: tekst(v.opmerking, 2000) } : {}) }; else delete x.voorAf; }
       if (x.omschrijving != null) x.omschrijving = tekst(x.omschrijving, GRENS.omschrijving);

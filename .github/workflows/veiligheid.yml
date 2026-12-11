@@ -42,6 +42,9 @@ jobs:
       - name: Test schil fase 4 (AI-link als versleutelde brievenbus, app en doorgeefluik)
         working-directory: tests
         run: node bus.mjs
+      - name: Test handmatig (voor jou) en eigen agent per taak, deeltaken met omschrijving
+        working-directory: tests
+        run: node handmatig.mjs
       - name: Test Ook tonen in (in een lijst van jou nooit licht, ook deelprojecten, blokken in agenda en Vandaag)
         working-directory: tests
         run: node ook-tonen-in.mjs

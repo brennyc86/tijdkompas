@@ -18,6 +18,7 @@ const SOORT = [[/claude|anthropic/i, "claude"], [/gemini|bard|google/i, "gemini"
 export const aiSoort = (naam) => (SOORT.find(([re]) => re.test(String(naam || ""))) || [])[1] || "";
 /** Klein logo (HTML) voor een agent op naam; onbekende dienst: 🤖 */
 export function aiLogo(naam, px = 16) {
+  if (naam === "Voor jou") return `<span class="ailogo handlogo" aria-hidden="true">🖐</span>`;   // v197: handmatig (de eigenaar zelf)
   const s = aiSoort(naam), st = `width:${px}px;height:${px}px`;
   if (s === "grok") return `<img class="ailogo" src="${GROK}" alt="" aria-hidden="true" style="${st};border-radius:${Math.round(px / 5)}px">`;
   const p = PADEN[s];

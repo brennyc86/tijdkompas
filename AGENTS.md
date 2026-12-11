@@ -98,6 +98,7 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
 | `tests/schil.mjs` | schil fase 1 (`js/schil.js`, v193): map Tijdkompas + LEESMIJ + overzicht + kopie in nagebootste Google Drive, niets dubbel, weggegooide map terug, teruglezen gecontroleerd, geen geheimen of andermans lijsten, halve stand overschrijft niet, niet in demo/half geladen, doel "map" alleen op dit apparaat (ook in Actions) |
 | `tests/schillijst.mjs` | schil fase 2 (`js/schillijst.js`, v194): 3-wegs afstemmen (bestand veranderd → overnemen, hier veranderd → bestand, nieuw elders → erbij, ontbreekt in bestand → terugzetten, nooit hier weggooien, eerste keer hier wint), maken/stoppen, beschadigd bestand niet overschrijven, niet in demo/half geladen, uploaden in delen > 4 MB (ook in Actions) |
 | `tests/bus.mjs` | schil fase 4 (v196): versleutelde brievenbus — app (`js/bus.js`) en doorgeefluik versleutelen hetzelfde, geen leesbare inhoud of sleutel in Firestore, GET/POST `/bus/<sleutel>`, onbekend → 404, ongeldig → 400, `/ai/<sleutel>` ongewijzigd (ook in Actions) |
+| `tests/handmatig.mjs` | v197: agent "Handmatig" (voor jou) en eigen agent per taak (afwijkend van het project): wie ziet wat op de AI-link (`bij_anderen`), aiMag, isMijn, markering, `nieuw` met `voor:"handmatig"` + `sleutel` (bijwerken i.p.v. dubbel), deeltaken met omschrijving, doorgeefluik (voor/sleutel/omschrijving, geldige JSON ≤ 20000) (ook in Actions) |
 | `tests/overzetten.mjs` | v186: lokale gegevens overzetten (`voegSamen`): leeg account, samenvoegen zonder dubbele, lijst van een ander blijft apart, id-botsingen, verwijzingen, tweede keer niets dubbel; en via de echte synchronisatie (Firestore nagebootst) — nieuwe lijsten met eigenaar, bestaande taken blijven, niets in de lijst van een ander (ook in Actions) |
 | `tests/mobiel-nav.mjs` | browsertest (Playwright, lokaal; niet in Actions; zonder `TK_URL` serveert hij de repo zelf via `page.route`): op telefoonformaat de schuivende onderbalk (ook Instellingen, teken aan de rand als er meer is), elk menu-item in beeld schuiven en aantikken met rijke data, controleren dat niets over de onderbalk ligt (ook geen weggegane melding), tikvlakken ≥ 48×56 px, de juiste pagina opent, en ⚙️ rechtsboven in de kopbalk |
 
@@ -139,5 +140,10 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
   of een `vraag` als live zetten niet lukt (v174: berichten bij een goedgekeurde taak komen stil binnen).
   Bij Tijdkompas zelf is "live zetten" het mergen van je pull request: dat doet de eigenaar. Zet de link naar de pull request
   in je melding en laat de taak op 'beoordelen' staan.
+- **Wat de eigenaar zelf moet doen** (Worker uitrollen, Firebase-regels publiceren, instellingen in Google Cloud/Firebase/Azure,
+  secrets…) zet je **altijd als handmatige taak** via de AI-link (`nieuw` met `"voor":"handmatig"`, zie `ai.md` §3 punt 10), niet in een
+  bericht: één taak per onderdeel met een vaste `sleutel` (bijv. `worker-tijdkompas-agenda`, `firestore-rules`, `google-cloud`,
+  `firebase-auth-domeinen`, `azure`), zodat een volgende wijziging dezelfde taak bijwerkt en de eigenaar alles in één keer doet.
+  Omschrijving = de volledige nieuwste stand: stappen, exacte menupaden/knopnamen, links (bijv. "Copy raw file" van de juiste tak) en volgorde.
 - Twijfel je of een andere AI iets beter kan: stel voor om er een aparte taak voor die AI van te maken,
   en wacht op toestemming van de eigenaar.
