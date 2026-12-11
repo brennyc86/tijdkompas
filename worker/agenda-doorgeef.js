@@ -94,16 +94,21 @@ async function meldingOpslaan(sleutel, b, intern = {}) {
   if (bericht != null && String(bericht).trim()) { velden.bericht = { stringValue: String(bericht).slice(0, 4000) }; velden.vraag = { booleanValue: vraag != null }; }
   if (b.deeltaken != null) {
     if (!Array.isArray(b.deeltaken)) return { json: { fout: "deeltaken moet een lijst zijn: [{ titel, klaar }]" }, status: 400 };
-    const d = b.deeltaken.slice(0, 50).map(x => typeof x === "string" ? { titel: x, klaar: false } : { titel: String(x?.titel || "").slice(0, 200), klaar: !!x?.klaar }).filter(x => x.titel.trim());
-    velden.deeltaken = { stringValue: JSON.stringify(d) };
+    // v197: ook een omschrijving per deeltaak; het geheel blijft geldige JSON binnen 20000 tekens (de grens in firestore.rules)
+    const d = b.deeltaken.slice(0, 50).map(x => typeof x === "string" ? { titel: x, klaar: false } : { titel: String(x?.titel || "").slice(0, 200), klaar: !!x?.klaar,
+      ...(x?.omschrijving != null && String(x.omschrijving).trim() ? { omschrijving: String(x.omschrijving).slice(0, 2000) } : {}) }).filter(x => x.titel.trim());
+    velden.deeltaken = { stringValue: binnen20k(d, "omschrijving") };
   }
   // nieuw: taken (of, na toestemming, deelprojecten) die de agent zelf aanmaakt in zijn project
   if (b.nieuw != null) {
+    // v197: voor: "handmatig" = een taak voor de eigenaar zelf; sleutel = zelfde open handmatige taak bijwerken in plaats van een nieuwe
     const l = (Array.isArray(b.nieuw) ? b.nieuw : [b.nieuw]).slice(0, 20).map(x => typeof x === "string" ? { soort: "taak", titel: x } : {
       soort: x?.soort === "deelproject" ? "deelproject" : "taak", titel: String(x?.titel || "").slice(0, 200), omschrijving: String(x?.omschrijving || "").slice(0, 4000),
-      ...(Number.isFinite(+x?.geschat_minuten) && +x.geschat_minuten > 0 ? { geschat_minuten: Math.min(10000, Math.round(+x.geschat_minuten)) } : {}) }).filter(x => x.titel.trim());
+      ...(Number.isFinite(+x?.geschat_minuten) && +x.geschat_minuten > 0 ? { geschat_minuten: Math.min(10000, Math.round(+x.geschat_minuten)) } : {}),
+      ...(String(x?.voor || "").toLowerCase() === "handmatig" ? { voor: "handmatig" } : {}),
+      ...(typeof x?.sleutel === "string" && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(x.sleutel) ? { sleutel: x.sleutel.toLowerCase() } : {}) }).filter(x => x.titel.trim());
     if (!l.length) return { json: { fout: "nieuw: geef minstens één { titel } mee" }, status: 400 };
-    velden.nieuw = { stringValue: JSON.stringify(l).slice(0, 20000) };
+    velden.nieuw = { stringValue: binnen20k(l, "omschrijving") };
   }
   // wacht: de agent kan niet verder (toestemming nodig, limiet bereikt) — of weer wel (null)
   if (b.wacht !== undefined) {
@@ -138,6 +143,16 @@ async function meldingOpslaan(sleutel, b, intern = {}) {
   return { json: { ok: true, id, uitleg: "Ontvangen. Wordt verwerkt zodra de eigenaar Tijdkompas open heeft; tot die tijd staat hij bij 'wachtend'.", ...(velden.gebruik ? { gebruik: true } : {}) }, status: 200 };
 }
 const MAX_WACHTEND = 100;
+/** v197: lijst als JSON binnen 20000 tekens (firestore.rules): eerst de omschrijvingen eerlijk inkorten, nooit halve JSON */
+function binnen20k(l, veld) {
+  let t = JSON.stringify(l);
+  for (let max = 4000; t.length > 20000 && max >= 0; max = max > 200 ? Math.floor(max * 0.6) : max - 100) {
+    l = l.map(x => typeof x?.[veld] === "string" && x[veld].length > max ? { ...x, [veld]: x[veld].slice(0, Math.max(0, max - 1)) + "…" } : x);
+    t = JSON.stringify(l);
+  }
+  while (t.length > 20000 && l.length) { l = l.slice(0, -1); t = JSON.stringify(l); }
+  return t;
+}
 // Velden die een melding inhoud geven ('door' alleen is geen melding)
 const INHOUD = ["status", "tekst", "deeltaken", "bericht", "nieuw", "wacht", "gebruik", "bestand", "aanhaak"];
 /** Firestore-velden van een melding met alléén informatie (gebruik en/of aanhaak; geen status, tekst, vraag, wacht …): telt

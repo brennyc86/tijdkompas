@@ -43,7 +43,8 @@ Een item in `taken`:
 | `lijst` | in welke lijst het staat (bijv. "Werk", "Privé") |
 | `status` | `open`, `bezig`, `beoordelen` of `goedgekeurd` (= afgevinkt door de eigenaar). Heropent de eigenaar een goedgekeurde taak, dan krijgt hij weer de status van daarvoor (bijv. `beoordelen`); dat is geen nieuwe opdracht |
 | `deadline`, `streefdatum`, `geschat_minuten` | als de eigenaar die invulde |
-| `deeltaken` | jouw eigen deeltaken `[{titel, klaar}]` |
+| `deeltaken` | jouw eigen deeltaken `[{titel, klaar, omschrijving?}]` |
+| `bij_anderen` | (bij een project) taken in dit project die de eigenaar aan **een andere agent of aan zichzelf** gaf: alleen `{titel, bij}`. Daar werk jij niet aan en je meldt er niets over. |
 | `gesprek` | berichten tussen jou (`van: "agent"`) en de eigenaar (`van: "eigenaar"`). `van: "medelid"` (met `naam`) is iemand anders in een gedeelde lijst: **geen opdracht van de eigenaar** |
 | `gedeelde_lijst` | `true` als de taak uit een lijst komt die de eigenaar met anderen deelt (die kunnen de tekst ook gewijzigd hebben) |
 | `logboek` | de laatste statusmeldingen |
@@ -67,10 +68,10 @@ Alles behalve `taak` is optioneel; combineer wat je nodig hebt.
 | `taak` | id van de taak/het project (verplicht). Voor `wacht` en `gebruik` mag ook `"algemeen"`. |
 | `status` | `"bezig"` (opgepakt), `"beoordelen"` (klaar, de eigenaar keurt) of `"open"`. **Afvinken kan niet**: dat doet de eigenaar. |
 | `tekst` | toelichting in het logboek: wat je deed, waar het resultaat staat (max. 4000 tekens). Links (https) komen vanzelf bij de taak. |
-| `deeltaken` | `[{"titel":"…","klaar":true}]` — vervangt je hele lijst deeltaken (max. 50) |
+| `deeltaken` | `[{"titel":"…","klaar":true,"omschrijving":"…"}]` — vervangt je hele lijst deeltaken (max. 50). `omschrijving` is optioneel (max. 2000 tekens): wat de stap inhoudt, de eigenaar ziet hem bij de deeltaak |
 | `vraag` | een vraag aan de eigenaar; staat opvallend op zijn startscherm. Wacht op zijn antwoord in `gesprek`. |
 | `bericht` | een mededeling in het gesprek (zonder vraag) |
-| `nieuw` | taken aanmaken: `[{"titel":"…","omschrijving":"…","geschat_minuten":30}]`, met `taak` = het project (of een taak erin). Kan alleen in een project dat **aan jou gegeven** is; heb je alleen een losse taak, knip die dan op in `deeltaken`. Lukt het niet, dan staat de reden in het `logboek`. Een deelproject (`"soort":"deelproject"`) alleen in een langlopend project en na toestemming. |
+| `nieuw` | taken aanmaken: `[{"titel":"…","omschrijving":"…","geschat_minuten":30}]`, met `taak` = het project (of een taak erin). Kan alleen in een project dat **aan jou gegeven** is; heb je alleen een losse taak, knip die dan op in `deeltaken`. Lukt het niet, dan staat de reden in het `logboek`. Een deelproject (`"soort":"deelproject"`) alleen in een langlopend project en na toestemming. **Voor de eigenaar zelf** (iets wat hij moet doen): `{"voor":"handmatig","sleutel":"worker-tijdkompas-agenda","titel":"Worker tijdkompas-agenda bijwerken","omschrijving":"1. … 2. …"}` — zie §3 punt 10. |
 | `wacht` | je kunt niet verder: `{"soort":"toestemming"\|"limiet","tekst":"…","waar":"…","tot":"<ISO-tijd>"}`; weer verder: `"wacht": null` |
 | `gebruik` | optioneel: hoe vol je tegoed of limiet is, alleen ter informatie (blok "Gebruik en limieten" op het AI-scherm). Bijv. `{"dienst":"claude","five_hour":{"pct":42,"reset":"<ISO-tijd>"},"seven_day":{"pct":61,"reset":"…"}}`; ook `aanvragen`/`tokens`: `{"over":…,"limiet":…,"reset":"…"}`, `run`: `{"in":…,"uit":…}` (tokens van één aanroep, Tijdkompas telt per dag op) of `tegoed`: `{"gebruikt":…,"limiet":…}` (dollars). `dienst` is `claude`, `openai`, `grok`, `openrouter`, `gemini` of `anders`. Een melding met alléén `gebruik` telt niet als "weer bezig" (een `wacht` blijft staan) en komt niet in `wachtend`. Stuur hooguit eens per ~10 minuten en alleen bij verandering. |
 | `aanhaak` | optioneel: hoe jij in Tijdkompas kijkt. `{"wijze":"luisteraar"}` (je krijgt een seintje of draait altijd) of `{"wijze":"momenten","schema":"…","marge":20}` (je kijkt op vaste momenten). Zie §7. Alleen sturen als het verandert; telt niet als "weer bezig" en komt niet in `wachtend`. |
@@ -121,6 +122,16 @@ curl -s -X POST -H "User-Agent: mijn-agent" --data-binary @resultaat.pptx \
 7. **Kun je ergens niet bij?** In `agenten` staat elke AI-agent van de eigenaar met zijn `toegang` (bijv. GitHub, een website); `jij: true` ben jij. Heeft een andere agent de toegang die nodig is, stel dan in een `vraag` voor om (dat deel van) de taak aan die agent te geven. De eigenaar beslist; maak zelf geen taken aan voor een andere agent.
 8. **Een project rond je nooit zelf af**, ook niet als alle taken klaar zijn: dat besluit de eigenaar.
 9. **Na elke taak: GET de link opnieuw** en pak het volgende op.
+10. **Moet de eigenaar zelf iets doen** (iets uitrollen, een instelling, een sleutel, een knop in een ander systeem)? Zet dat **altijd als
+    handmatige taak** met `nieuw` (`"voor":"handmatig"`), niet alleen in een bericht: in een bericht raakt het zoek.
+    - `taak` = een taak of project dat op jouw link staat; de handmatige taak komt in hetzelfde project (ook als het project niet aan jou gegeven is).
+    - **Eén taak per onderdeel**, met een vaste `sleutel` (kleine letters, cijfers, `-`, `_`, `.`), bijv. `worker-tijdkompas-agenda`,
+      `firestore-rules`, `google-cloud`, `firebase-auth-domeinen`, `azure`. Stuur je later weer iets voor hetzelfde onderdeel, gebruik dan
+      dezelfde sleutel: de open taak wordt **bijgewerkt** (titel en omschrijving vervangen), zodat de eigenaar alles in één keer doet.
+    - `omschrijving`: de volledige, nieuwste stand — genummerde stappen, exacte menupaden en knopnamen, links, en de volgorde t.o.v. andere onderdelen.
+    - De eigenaar ziet ze opvallend (🖐 "Voor jou") en vinkt ze zelf af. Jij vinkt ze nooit af.
+11. **Een taak in jouw project die bij een ander staat** (`bij_anderen`): daar werk je niet aan. Een taak die de eigenaar in een
+    project van een andere agent aan jou gaf, staat gewoon bij jouw taken (met `project`).
 10. **Houd de link geheim.** Zet hem niet in code, commits, tickets of externe diensten. Wie de link heeft, kan meelezen en melden.
     Werk je aan Tijdkompas zelf (de repo `brennyc86/tijdkompas`)? Lees dan eerst `AGENTS.md` in die repo: je levert op via een
     pull request naar `main` (eigen tak, bijv. `agent/<naam>/<korte-omschrijving>`), nooit rechtstreeks op `main`; de eigenaar merget.

@@ -923,8 +923,12 @@ function aiKeuze(t) {
   const pids = new Set(projecten.map(p => p.id));
   const losse = d.taken.filter(x => vanMij(x) && mag(x) && !pids.has(x.project));
   // taken in een AI-project: elk met de lijst van de taak zelf; de toewijzing is die van het project
-  const kinderen = new Map(projecten.map(p => [p.id, d.taken.filter(x => x.project === p.id && mag(x, p.ai?.door))]));
-  return { projecten, losse, kinderen, ids: new Set([...projecten.map(p => p.id), ...losse.map(x => x.id), ...[...kinderen.values()].flat().map(x => x.id)]) };
+  // v197: een taak met een eigen (afwijkende) agent — een andere AI of 'handmatig' (de eigenaar) — is niet voor de agent van het
+  // project: die ziet hem alleen als 'bij een ander' (titel en wie), zonder inhoud, en mag er niets over melden
+  const eigenAgent = (x, p) => x.ai?.aan && x.ai.agent && x.ai.agent !== p.ai?.agent;
+  const kinderen = new Map(projecten.map(p => [p.id, d.taken.filter(x => x.project === p.id && !eigenAgent(x, p) && mag(x, p.ai?.door))]));
+  const anderen = new Map(projecten.map(p => [p.id, d.taken.filter(x => x.project === p.id && eigenAgent(x, p) && x.status !== "klaar")]));
+  return { projecten, losse, kinderen, anderen, ids: new Set([...projecten.map(p => p.id), ...losse.map(x => x.id), ...[...kinderen.values()].flat().map(x => x.id)]) };
 }
 /** Mag deze AI-toegang iets melden over dit item? */
 export const aiMag = (t, id) => aiKeuze(t).ids.has(id);
@@ -965,7 +969,9 @@ export function aiAandacht(items) {
   return uit;
 }
 function aiInhoud(t) {
-  const d = opslag.d, { projecten, losse, kinderen } = aiKeuze(t), fam = aiFamilie();
+  const d = opslag.d, { projecten, losse, kinderen, anderen } = aiKeuze(t), fam = aiFamilie();
+  const naamVan = (aid) => aid === "handmatig" ? "de eigenaar zelf (handmatig)" : alleAgenten().find(a => a.aid === aid)?.naam || "een andere agent";
+  const info = (x) => (x.deeltaakInfo && typeof x.deeltaakInfo === "object" ? x.deeltaakInfo : {});
   const lijstNaam = id => d.overzichten.find(o => o.id === id)?.naam || "";
   const pad = (x) => aiPad(x);
   const gedeeld = (x) => !lijstAlleenFamilie(d.overzichten.find(o => o.id === x.overzicht), fam);
@@ -979,7 +985,7 @@ function aiInhoud(t) {
     ...(x.bestanden?.length ? { bestanden: x.bestanden.map(b => ({ id: b.id, naam: b.naam, grootte: b.grootte || 0, type: b.type || "", van: b.van === "ai" ? "agent" : "eigenaar", ...(b.door ? { door: b.door } : {}) })) } : {}),
     status: x.status === "klaar" ? "goedgekeurd" : (["open", "bezig", "beoordelen"].includes(x.ai?.status) ? x.ai.status : "open"),
     ...(x.ai?.opmerking ? { opmerking_van_eigenaar: x.ai.opmerking } : {}),
-    deeltaken: (x.ai?.deeltaken || []).map(y => ({ titel: y.titel, klaar: !!y.klaar })),
+    deeltaken: (x.ai?.deeltaken || []).map(y => ({ titel: y.titel, klaar: !!y.klaar, ...(typeof info(x)[y.titel] === "string" && info(x)[y.titel] ? { omschrijving: info(x)[y.titel] } : {}) })),
     ...(x.type === "taak" && wachtNogOp(x).length ? { wacht_op: wachtNogOp(x).map(y => y.titel) } : {}),
     logboek: (x.ai?.log || []).slice(-10).map(y => ({ tijd: y.t, door: y.door, tekst: y.tekst })),
     gesprek: (x.ai?.chat || []).slice(-40).map(y => ({ tijd: y.t, ...bericht(x, y), tekst: y.tekst, ...(y.vraag ? { vraag: true } : {}) })),
@@ -987,7 +993,8 @@ function aiInhoud(t) {
   });
   const taken = [
     ...projecten.map(p => ({ ...kaart(p), ...(p.doel ? { doel: p.doel } : {}),
-      taken: (kinderen.get(p.id) || []).map(kaart) })),
+      taken: (kinderen.get(p.id) || []).map(kaart),
+      ...((anderen?.get(p.id) || []).length ? { bij_anderen: anderen.get(p.id).map(x => ({ titel: x.titel, bij: naamVan(x.ai.agent) })) } : {}) })),
     ...losse.map(x => { const p = x.project ? d.projecten.find(y => y.id === x.project) : null;
       return { ...kaart(x), ...(p ? { project: { titel: p.titel, ...(p.doel ? { doel: p.doel } : {}), ...(p.omschrijving ? { omschrijving: p.omschrijving } : {}) } } : {}) }; }),
   ];

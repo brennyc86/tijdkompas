@@ -3,7 +3,7 @@ import "./kader.js";   // eerst: niet starten in een frame van een andere site (
 import "./omgeving.js";   // v192: test/testbv: balk bovenin, titel en manifest met de naam van de omgeving
 import { modus, mag } from "./toestemming.js";   // v182: modus (cloud/lokaal/demo) en wat er bewaard mag worden; bewaakt de opslag vanaf het begin
 import { startWelkom, modusBalk, openWelkom, cookieVenster, toonWelkom } from "./welkom.js";
-import { opslag, bewaar, bewaarStil, KWADRANTEN, kwadrant, IMPACTVAKKEN, impactVak, isAi, aiStatus, AISTATUS, aiProject, aiAgent, agentNaam, overzicht, project, taak, takenVan, projectVoortgang, isLang, deelprojecten, ouderVan, projectIcoon, zelfInTePlannen, allesVan,
+import { opslag, bewaar, bewaarStil, KWADRANTEN, kwadrant, IMPACTVAKKEN, impactVak, isAi, aiStatus, AISTATUS, aiProject, aiAgent, agentNaam, HANDMATIG, HANDNAAM, isHandmatig, afwijkendVan, overzicht, project, taak, takenVan, projectVoortgang, isLang, deelprojecten, ouderVan, projectIcoon, zelfInTePlannen, allesVan,
          nieuweTaak, nieuwProject, werkBij, verwijder, koppel, rondAf, heropen, voorAfVan, linkInfo, kalibratie, uid, locatie, effectieveLocatie, sessie,
          map, submappen, lijstenIn, lijstenOnder, mappenOnder, mapPad, boom, lijstVolgorde, idsVan,
          HP_DB, afspraak, koersVan, binnenDoel, koersScore, koersSuggesties, koppelKoers, mijnId, isIk, personen, naamVanPersoon, isMijn, isTeam, wie, wachtNogOp, wachtenOp, maaktKring, anderen as andereLeden, agentHaak, actueel } from "./data.js";
@@ -1649,7 +1649,47 @@ function aanhaakVan(t) {
 const aiVolgende = (t, nu = Date.now()) => { const a = aanhaakVan(t); return a?.wijze === "momenten" && a.regels.length ? volgendeCheck(a.regels, nu) : null; };
 /** Taken (of na toestemming deelprojecten) die een agent zelf aanmaakt in zijn project. Geeft een regel voor het logboek terug. */
 function aiNieuw(t, m) {
-  let l = []; try { l = JSON.parse(m.nieuw) || []; } catch { return ""; }
+  let alle = []; try { alle = JSON.parse(m.nieuw) || []; } catch { return ""; }
+  if (!Array.isArray(alle)) alle = [alle];
+  // v197: voor: "handmatig" = een taak voor de eigenaar zelf (wat hij moet doen, bijv. een Worker uitrollen)
+  const hand = alle.filter(x => x?.voor === HANDMATIG), l = alle.filter(x => x?.voor !== HANDMATIG);
+  const handTekst = hand.length ? aiHandmatig(t, m, hand) : "";
+  if (!l.length) return handTekst;
+  const rest = aiNieuwInProject(t, m, l);
+  return [handTekst, rest].filter(Boolean).join(" · ");
+}
+/** v197: sleutel van een handmatige taak (bijv. "worker-tijdkompas-agenda"): zelfde sleutel = dezelfde open taak bijwerken */
+const handSleutel = (x) => typeof x === "string" && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(x) ? x.toLowerCase() : "";
+/**
+ * v197: een agent maakt een taak voor de eigenaar (handmatig) in het project waar hij in werkt — ook als dat project niet aan
+ * 'handmatig' gegeven is: het moet aan de agent zelf gegeven zijn, of hij moet er een taak in hebben. Met een sleutel wordt een open
+ * handmatige taak met dezelfde sleutel bijgewerkt (titel + omschrijving vervangen, logregel 'bijgewerkt'), zodat je bijv. één taak
+ * "Worker tijdkompas-agenda bijwerken" hebt die altijd de nieuwste stand beschrijft.
+ */
+function aiHandmatig(t, m, lijst) {
+  const x0 = taak(m.taak) || project(m.taak);
+  if (!x0 || !aiMag(t, m.taak)) return "Taak voor de eigenaar aanmaken lukte niet: die taak staat niet (meer) op jouw link";
+  const p = x0.type === "project" ? x0 : x0.project ? project(x0.project) : null;
+  const gemaakt = [], bij = [], nu = new Date().toISOString();
+  for (const y of lijst.slice(0, 20)) {
+    const titel = String(y?.titel || "").trim().slice(0, 200); if (!titel) continue;
+    const oms = String(y.omschrijving || "").slice(0, 4000), sl = handSleutel(y.sleutel);
+    const log = { id: "n" + uid(), t: nu, door: t.naam };
+    const bestaand = sl && d().taken.find(z => z.status !== "klaar" && z.handSleutel === sl && isHandmatig(z));
+    if (bestaand) {
+      bestaand.titel = titel; bestaand.omschrijving = oms;
+      bestaand.ai = { ...bestaand.ai, log: [...(bestaand.ai?.log || []), { ...log, tekst: `Bijgewerkt door ${t.naam}: de omschrijving is de nieuwste stand` }].slice(-30) };
+      bij.push("„" + titel + "”"); continue;
+    }
+    nieuweTaak({ titel, omschrijving: oms, ...(p ? { project: p.id } : {}), overzicht: (p || x0).overzicht, urgent: false, belangrijk: true,
+      schatting: Math.max(0, Math.min(10000, +y.geschat_minuten || 0)), ...(sl ? { handSleutel: sl } : {}),
+      ai: { aan: true, agent: HANDMATIG, ...ikDoor(), status: "open", deeltaken: [], log: [{ ...log, tekst: `Aangemaakt door ${t.naam}: dit moet jij doen` }], chat: [] } });
+    gemaakt.push("„" + titel + "”");
+  }
+  if (gemaakt.length || bij.length) toast(`🖐 ${t.naam}: ${gemaakt.length ? `${gemaakt.length === 1 ? "een taak" : gemaakt.length + " taken"} voor jou` : ""}${gemaakt.length && bij.length ? ", " : ""}${bij.length ? `${bij.length === 1 ? "een taak" : bij.length + " taken"} voor jou bijgewerkt` : ""}`);
+  return [gemaakt.length ? "Voor de eigenaar aangemaakt: " + gemaakt.join(", ") : "", bij.length ? "Voor de eigenaar bijgewerkt: " + bij.join(", ") : ""].filter(Boolean).join(" · ");
+}
+function aiNieuwInProject(t, m, l) {
   const p = project(m.taak) || project(taak(m.taak)?.project);
   // lukt het niet, zeg dan waarom (komt in het logboek, zodat de agent het ziet in plaats van dat het stil verdwijnt)
   if (!p) return "Taken aanmaken lukte niet: deze taak hoort niet bij een project — knip hem op in deeltaken";
@@ -1786,7 +1826,11 @@ export async function aiVerwerk(bron = null) {
           else if (ai.status === "open" && (typeof m.deeltaken === "string" || (m.tekst && !m.vraag) || (m.bericht && !m.vraag))) ai.status = "bezig";   // meldt voortgang → opgepakt (ook als de AI vergat 'bezig' te zetten)
           if (naAf) ai.status = aiStatus(x);   // afgeronde taak: AI-status blijft zoals hij was
           if (typeof m.deeltaken === "string") { try { const dl = JSON.parse(m.deeltaken);
-            if (Array.isArray(dl)) ai.deeltaken = dl.filter(y => y && typeof y.titel === "string" && y.titel.trim()).slice(0, 50).map((y, i) => ({ id: "d" + i, titel: y.titel.trim().slice(0, 200), klaar: !!y.klaar })); } catch {} }
+            if (Array.isArray(dl)) { const goed = dl.filter(y => y && typeof y.titel === "string" && y.titel.trim()).slice(0, 50);
+              ai.deeltaken = goed.map((y, i) => ({ id: "d" + i, titel: y.titel.trim().slice(0, 200), klaar: !!y.klaar }));
+              // v197: omschrijving per deeltaak (los van ai, op titel: oudere versies laten dit veld staan)
+              const info = Object.fromEntries(goed.filter(y => typeof y.omschrijving === "string" && y.omschrijving.trim()).map(y => [y.titel.trim().slice(0, 200), y.omschrijving.trim().slice(0, 2000)]));
+              if (Object.keys(info).length) x.deeltaakInfo = info; else delete x.deeltaakInfo; } } catch {} }
           if (typeof m.bericht === "string" && m.bericht.trim()) {
             ai.chat = [...(x.ai?.chat || []), { id: m.id, t: m.tijd?.toDate?.()?.toISOString?.() || new Date().toISOString(), van: "ai", naam: t.naam, tekst: m.bericht.trim().slice(0, 4000), vraag: !!m.vraag }].slice(-100);
             if (m.vraag || !naAf) toast(m.vraag ? `❓ ${t.naam} heeft een vraag over „${x.titel}”` : `💬 ${t.naam} over „${x.titel}”`);
@@ -1838,15 +1882,23 @@ function omschrijvingVeld(c, agent = "") {
 }
 function aiEditorBlok(c, item, nieuw) {
   const proj = aiProject(c), aan = !!c.ai?.aan, o = overzicht(c.overzicht), agenten = agentHaak.alle();
+  // v197: in een AI-project kun je één taak toch aan een andere agent of aan jezelf (handmatig) geven
+  const anders = c.type === "taak" && proj ? `<div class="veld" style="font-size:13px;color:var(--meta)">Alleen deze taak voor een ander?</div>
+    <div class="chips">${[["", `🤖 ${agentNaam(proj.ai.agent)} (project)`], [HANDMATIG, "🖐 " + HANDNAAM + " (handmatig)"], ...agenten.filter(a => a.aid !== proj.ai.agent).map(a => [a.aid, "🤖 " + a.naam])].map(([aid, n]) =>
+      `<button type="button" data-aiagent="${esc(aid)}" style="${aid === (aan ? c.ai.agent : "") ? "border-color:var(--accent);color:var(--accent)" : ""}">${esc(n)}</button>`).join("")}</div>` : "";
+  if (proj && aan && c.ai.agent && c.ai.agent !== proj.ai.agent) return `<div class="paneel aiblok${c.ai.agent === HANDMATIG ? " handmatigblok" : ""}"><b>${c.ai.agent === HANDMATIG ? "🖐 Voor jou (handmatig)" : `🤖 Voor ${esc(agentNaam(c.ai.agent))}`}</b>
+    <span class="hint">— wijkt af van het project „${esc(proj.titel)}” (${esc(agentNaam(proj.ai.agent))}). ${c.ai.agent === HANDMATIG ? "Dit doe je zelf; vink af als het klaar is." : `Alleen ${esc(agentNaam(c.ai.agent))} ziet deze taak; ${esc(agentNaam(proj.ai.agent))} ziet hem als ‘bij een ander’.`}</span>
+    ${anders}${c.ai.agent !== HANDMATIG && !nieuw ? omschrijvingVeld(c, agentNaam(c.ai.agent)) + aiGesprek(c) + aiVoortgang(c) : ""}</div>`;
   if (proj) return `<div class="paneel aiblok"><b>🤖 Hoort bij AI-project „${esc(proj.titel)}” (${esc(agentNaam(proj.ai.agent))})</b> <span class="hint">— de agent werkt hieraan; status: ${AISTATUS[aiStatus(c)]}.</span>
-    ${nieuw ? "" : omschrijvingVeld(c, agentNaam(proj.ai.agent)) + aiGesprek(c)}${aiVoortgang(c)}</div>`;
+    ${nieuw ? "" : omschrijvingVeld(c, agentNaam(proj.ai.agent)) + aiGesprek(c)}${aiVoortgang(c)}${anders}</div>`;
   const huidig = aan ? c.ai.agent : "";
   return `<div class="paneel aiblok">
     <div class="veld" style="font-size:13px;color:var(--meta)">🤖 Aan een AI-agent geven</div>
-    ${agenten.length ? `<div class="chips">${[["", "Niet", ""], ...agenten.map(a => [a.aid, "🤖 " + a.naam, a.email || (a.vanUid ? "gekoppeld account" : "")])].map(([aid, n, via]) =>
+    ${`<div class="chips">${[["", "Niet", ""], [HANDMATIG, "🖐 " + HANDNAAM + " (handmatig)", ""], ...agenten.map(a => [a.aid, "🤖 " + a.naam, a.email || (a.vanUid ? "gekoppeld account" : "")])].map(([aid, n, via]) =>
         `<button type="button" data-aiagent="${esc(aid)}" style="${aid === huidig ? "border-color:var(--accent);color:var(--accent)" : ""}" ${via ? `title="Agent van je gekoppelde account ${esc(via)}"` : ""}>${esc(n)}${via ? ` <small class="hint">🔗 ${esc(via.split("@")[0])}</small>` : ""}</button>`).join("")}</div>`
-      : `<span class="hint">Maak eerst een agent aan in <a href="#instellingen" data-tab="koppelingen">Instellingen → Agenda's &amp; accounts → AI-agenten</a> (bijv. Claude, ChatGPT).</span>`}
-    ${aan ? `<span class="hint">${c.type === "project" ? `${esc(agentNaam(huidig))} werkt aan dit project en al zijn taken en mag zelf deeltaken maken. Jij vinkt alleen af wat je gaf.` : `${esc(agentNaam(huidig))} werkt hieraan en mag zelf deeltaken maken. Jij vinkt af na beoordeling.`} Wordt niet in jouw agenda ingepland.${o?.opslag ? " ⚠️ Deze lijst staat in je eigen Drive/OneDrive: die gaat nooit naar buiten, dus de agent ziet hem niet." : ""}</span>` : ""}
+      + (agenten.length ? "" : `<span class="hint">Voor een AI: maak eerst een agent aan in <a href="#instellingen" data-tab="koppelingen">Instellingen → Agenda's &amp; accounts → AI-agenten</a> (bijv. Claude, ChatGPT).</span>`)}
+    ${aan && huidig === HANDMATIG ? `<span class="hint">🖐 Dit doe je zelf (handmatig); vink af als het klaar is. Opvallend gekleurd in je lijsten.</span>`
+      : aan ? `<span class="hint">${c.type === "project" ? `${esc(agentNaam(huidig))} werkt aan dit project en al zijn taken en mag zelf deeltaken maken. Jij vinkt alleen af wat je gaf.` : `${esc(agentNaam(huidig))} werkt hieraan en mag zelf deeltaken maken. Jij vinkt af na beoordeling.`} Wordt niet in jouw agenda ingepland.${o?.opslag ? " ⚠️ Deze lijst staat in je eigen Drive/OneDrive: die gaat nooit naar buiten, dus de agent ziet hem niet." : ""}</span>` : ""}
     ${aan && !nieuw ? omschrijvingVeld(c, agentNaam(huidig)) + aiGesprek(c) + aiVoortgang(c) : ""}
   </div>`;
 }
@@ -1866,7 +1918,7 @@ function aiZetGelezen(x) {
 const aiActie = (x) => !x || x.status === "klaar" || !isAi(x) ? "" : aiVraagOpen(x) ? "vraag" : aiStatus(x) === "beoordelen" ? "beoordelen" : aiBerichtNieuw(x) ? "bericht" : "";
 /** Taken in een project (en zijn deelprojecten) waar een agent op jou wacht */
 const aiActiesIn = (p) => [p, ...deelprojecten(p.id)].flatMap(x => [...(x === p ? [] : [x]), ...takenVan(x.id)]).filter(aiActie);
-const actieKlasse = (x) => aiActie(x) ? " actie" : "";
+const actieKlasse = (x) => (aiActie(x) ? " actie" : "") + (x && x.status !== "klaar" && isHandmatig(x) ? " handmatig" : "");
 /**
  * Live zetten: staat iets klaar in een schaduw-/testomgeving, dan geeft de agent zijn taak een deeltaak "Live zetten…" (nog niet
  * klaar). Dan staat hier een knop 🚀 Live zetten: die stuurt de agent een bericht (= seintje); hij zet het live, vinkt die deeltaak
@@ -1943,7 +1995,7 @@ function aiStatusVoorlees(c) {
 /** Deeltaken en logboek van de agent (ook bij een afgeronde taak: alles blijft na te lezen) */
 function aiVoortgangRest(c) {
   const dl = c.ai?.deeltaken || [], log = (c.ai?.log || []).slice().reverse();   // het hele logboek (max. 30), nieuwste eerst
-  return `${dl.length ? `<div class="hint" style="margin-top:6px">${aiBadge()} Deeltaken van ${esc(agentNaam(aiAgent(c)))} <small>(door de AI bijgehouden; hoef jij niet af te vinken)</small></div><ul class="aideel"${aiTekstAttr(agentNaam(aiAgent(c)))}>${dl.map(y => `<li class="${y.klaar ? "klaar" : ""}">${y.klaar ? "✓" : "○"} ${esc(y.titel)}</li>`).join("")}</ul>` : ""}
+  return `${dl.length ? `<div class="hint" style="margin-top:6px">${aiBadge()} Deeltaken van ${esc(agentNaam(aiAgent(c)))} <small>(door de AI bijgehouden; hoef jij niet af te vinken)</small></div><ul class="aideel"${aiTekstAttr(agentNaam(aiAgent(c)))}>${dl.map(y => { const o = c.deeltaakInfo?.[y.titel]; return `<li class="${y.klaar ? "klaar" : ""}">${o ? `<details class="deelinfo"><summary>${y.klaar ? "✓" : "○"} ${esc(y.titel)}</summary><div class="deelomschr">${esc(o)}</div></details>` : `${y.klaar ? "✓" : "○"} ${esc(y.titel)}`}</li>`; }).join("")}</ul>` : ""}
     ${log.length ? `<details class="ailog"><summary>Logboek (${(c.ai?.log || []).length})</summary>${log.map((l, i) => `<div class="ailogregel"${l.door && l.door !== "jij" ? aiTekstAttr(l.door) : ""}><small class="hint">${esc(l.t ? new Date(l.t).toLocaleString("nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "")} · ${l.door && l.door !== "jij" ? aiBadge() + " " : ""}${esc(l.door || "")}</small>${l.door && l.door !== "jij" ? " " + voorleesKnop(`l:${c.id}:${i}`) : ""}<div class="aitekst"${l.door && l.door !== "jij" ? aiTekstAttr(l.door) : ""}>${esc(l.tekst)}</div></div>`).join("")}</details>` : ""}`;
 }
 
@@ -4281,7 +4333,7 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
       lees(); const aid = b.dataset.aiagent;
       // gedeelde lijst met mensen buiten je eigen Tijdkompas: alleen als je dat voor die lijst hebt toegestaan (T2)
       const lijstId = $("#editForm")?.overzicht?.value || c.overzicht;
-      if (aid && ingelogd() && !aiLijstMag({ overzicht: lijstId, ai: { door: sessie.ik } })) {
+      if (aid && aid !== HANDMATIG && ingelogd() && !aiLijstMag({ overzicht: lijstId, ai: { door: sessie.ik } })) {
         toast(`„${overzicht(lijstId)?.naam || "Deze lijst"}” is gedeeld met mensen buiten je eigen accounts. Zet eerst bij die lijst „AI-agenten mogen taken uit deze lijst krijgen” aan (⚙️ bij de lijst, of Instellingen → Lijsten); anders krijgt de agent deze taak niet.`);
         return;
       }
