@@ -1648,6 +1648,8 @@ function aanhaakVan(t) {
 /** Momenten-agent met een geldig schema → volgende check (ms) of null */
 const aiVolgende = (t, nu = Date.now()) => { const a = aanhaakVan(t); return a?.wijze === "momenten" && a.regels.length ? volgendeCheck(a.regels, nu) : null; };
 /** Taken (of na toestemming deelprojecten) die een agent zelf aanmaakt in zijn project. Geeft een regel voor het logboek terug. */
+/** Vaste id voor de i-de nieuwe taak uit melding m (zelfde melding → zelfde id op elk apparaat); geldig als Firestore-/veilige id */
+const aiNieuwId = (m, i) => ("an" + String(m?.id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 100) + "_" + i);
 function aiNieuw(t, m) {
   let l = []; try { l = JSON.parse(m.nieuw) || []; } catch { return ""; }
   const p = project(m.taak) || project(taak(m.taak)?.project);
@@ -1656,15 +1658,19 @@ function aiNieuw(t, m) {
   if (!aiMag(t, p.id)) return `Taken aanmaken lukte niet: het project „${p.titel}” is niet aan ${t.naam} gegeven (alleen deze taak) — knip hem op in deeltaken, of vraag de eigenaar het project te geven`;
   if (p.status === "klaar") return `Taken aanmaken lukte niet: het project „${p.titel}” is al afgerond`;
   const gemaakt = [];
-  for (const x of l.slice(0, 20)) {
+  for (const [i, x] of l.slice(0, 20).entries()) {
     const titel = String(x?.titel || "").trim().slice(0, 200); if (!titel) continue;
+    // Spoedfix (v192.1): vaste id uit de melding. Verwerken meerdere apparaten/vensters dezelfde melding (die pas na het verwerken
+    // gewist wordt), dan maken ze allemaal dezelfde taak in plaats van elk een eigen kopie; bestaat hij al, dan niet nog eens.
+    const vast = m?.id ? aiNieuwId(m, i) : uid();
+    if (taak(vast) || project(vast)) continue;
     const log = [{ id: "n" + uid(), t: new Date().toISOString(), door: t.naam, tekst: "Aangemaakt door " + t.naam }];
     if (x.soort === "deelproject" && isLang(p)) {
-      nieuwProject({ titel, omschrijving: String(x.omschrijving || "").slice(0, 4000), looptijd: "kort", ouder: p.id, overzicht: p.overzicht, urgent: false, belangrijk: true,
+      nieuwProject({ id: vast, titel, omschrijving: String(x.omschrijving || "").slice(0, 4000), looptijd: "kort", ouder: p.id, overzicht: p.overzicht, urgent: false, belangrijk: true,
         ai: { aan: true, agent: t.aid, ...ikDoor(), status: "open", deeltaken: [], log, chat: [] } });
       gemaakt.push("deelproject „" + titel + "”");
     } else {
-      nieuweTaak({ titel, omschrijving: String(x.omschrijving || "").slice(0, 4000), project: p.id, overzicht: p.overzicht, urgent: !!p.urgent, belangrijk: p.belangrijk ?? true,
+      nieuweTaak({ id: vast, titel, omschrijving: String(x.omschrijving || "").slice(0, 4000), project: p.id, overzicht: p.overzicht, urgent: !!p.urgent, belangrijk: p.belangrijk ?? true,
         schatting: Math.max(0, Math.min(10000, +x.geschat_minuten || 0)), ...(p.ai?.aan ? { ai: { aan: false, status: "open", deeltaken: [], log, chat: [] } } : { ai: { aan: true, agent: t.aid, ...ikDoor(), status: "open", deeltaken: [], log, chat: [] } }) });
       gemaakt.push("„" + titel + "”");
     }
