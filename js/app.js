@@ -760,7 +760,7 @@ function render() {
     if (!render.gemeld?.[v + tekst]) { render.gemeld = { ...(render.gemeld || {}), [v + tekst]: 1 }; setTimeout(() => { toast.vast = true; waarschuw(`Pagina „${v}” kon niet worden opgebouwd: ${tekst} (${plek})`); }, 0); }
   }
   // v185: onder elke pagina: gemaakt met AI, met de AI-verklaring (AI-verordening art. 50)
-  main.innerHTML = banner + inhoud + `<footer class="aiv-voet"><span class="aiv-badge" aria-hidden="true">AI (KI)</span> Gemaakt met AI · <a href="ai-verklaring.html" target="_blank" rel="noopener">AI-verklaring</a></footer>`;
+  main.innerHTML = banner + inhoud + `<footer class="aiv-voet"><span class="aiv-badge" aria-hidden="true">AI (KI)</span> Gemaakt met AI · <a href="ai-verklaring.html" target="_blank" rel="noopener">AI-verklaring</a> · <a href="privacy.html" target="_blank" rel="noopener">Privacy</a></footer>`;
   zetTerug(main);
   vulStemKeuzes(main);
   for (const a of antw) { const t = main.querySelector(`[data-aiantwoord="${CSS.escape(a.id)}"]`); if (t) { t.value = a.w; if (a.f) { t.focus(); try { t.setSelectionRange(a.p, a.p); } catch {} } } }
@@ -3881,7 +3881,7 @@ function instOverig() {
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="knop klein" data-actie="cookies">🍪 Cookies en opslag</button>${modus !== "cloud" ? `<button type="button" class="knop klein" data-modus="welkom">Welkomstpagina</button>` : ""}</div>
     <div class="hint">Wat Tijdkompas in je browser bewaart (en wat Google of Microsoft zetten als je inlogt of koppelt), per groep aan of uit.</div>
     ${modus === "cloud" && ingelogd() && heeftInhoud(leesLokaal()) ? `<div>💻 <b>Lokale gegevens</b> in deze browser: ${esc(Object.entries(telLokaal(leesLokaal())).filter(([, n]) => n).map(([k, n]) => n + " " + (n === 1 ? { lijsten: "lijst", taken: "taak", projecten: "project" }[k] : k)).join(", "))}. <button type="button" class="knop klein" data-actie="lokaalOverzetten">Lokale gegevens overzetten</button></div>` : ""}
-    <div class="aiv-voet"><span class="aiv-badge" aria-hidden="true">AI (KI)</span> Gemaakt met AI · <a href="ai-verklaring.html" target="_blank" rel="noopener">AI-verklaring</a> <small class="hint">— wat er met AI gemaakt is en welke gegevens naar welke AI-dienst gaan</small></div>
+    <div class="aiv-voet"><span class="aiv-badge" aria-hidden="true">AI (KI)</span> Gemaakt met AI · <a href="ai-verklaring.html" target="_blank" rel="noopener">AI-verklaring</a> · <a href="privacy.html" target="_blank" rel="noopener">Privacy</a> <small class="hint">— wat er met AI gemaakt is en welke gegevens naar welke AI-dienst gaan</small></div>
   </div>
   <h3>Mails koppelen</h3>
   <div class="paneel" style="display:flex;flex-direction:column;gap:10px;font-size:14px">
