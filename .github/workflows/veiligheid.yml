@@ -72,6 +72,9 @@ jobs:
       - name: Test schemaversie (een oudere app overschrijft nooit gegevens van een nieuwere)
         working-directory: tests
         run: node schema.mjs
+      - name: Test updatekanaal per omgeving (service worker, versies.json, herstelpunt vóór bijwerken)
+        working-directory: tests
+        run: node update.mjs
       - name: Test doorgeefluik — gebruik en limieten (zonder uitrollen)
         working-directory: tests
         run: node worker-gebruik.mjs

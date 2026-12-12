@@ -63,8 +63,8 @@ export const ITEMS = [
     wat: "Alleen als je Lokaal kiest: al je lijsten, taken en instellingen, uitsluitend in deze browser. Gaat nooit naar de cloud. (Koppelingen en herstelpunten van Lokaal staan apart, met _lokaal achter de naam, en vallen onder hun eigen groep.)", sleutels: ["tijdkompas_lokaal"] },
   { id: "nodig.demo", groep: "nodig", naam: "Demo van dit tabblad", waar: "sessionStorage: tijdkompas_demo",
     wat: "Alleen in de Demo: wat je verandert, zolang dit tabblad open is. Sluit je het tabblad, dan is het weg.", sleutels: ["tijdkompas_demo"] },
-  { id: "nodig.app", groep: "nodig", naam: "De app zelf", waar: "service worker + Cache Storage: tijdkompas-vNNN",
-    wat: "De bestanden van Tijdkompas (geen gegevens van jou), zodat het snel opent, offline werkt en updates krijgt.", caches: [/^tijdkompas-v\d+$/] },
+  { id: "nodig.app", groep: "nodig", naam: "De app zelf", waar: "service worker + Cache Storage: tijdkompas-vNNN, tijdkompas-kanaal",
+    wat: "De bestanden van Tijdkompas (geen gegevens van jou), zodat het snel opent, offline werkt en updates krijgt; in een beheerde omgeving ook welke versie je gekozen hebt (tijdkompas-kanaal).", caches: [/^tijdkompas-v\d+$/, "tijdkompas-kanaal"] },
   // inloggen en beveiliging
   { id: "inlog.google", groep: "inlog", naam: "Inlogvenster van Google", waar: "cookies van accounts.google.com en brennycc86-apps.firebaseapp.com (derde partij)",
     wat: "Bij het inloggen opent Google (via Firebase) een eigen venster. Google zet daar zijn eigen cookies (bijv. SID, HSID, __Secure-3PSID, NID) om te weten met welk Google-account je inlogt en om misbruik tegen te gaan. Die beheert Google, niet Tijdkompas." },

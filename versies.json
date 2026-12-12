@@ -1,0 +1,17 @@
+{
+  "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
+  "versies": [
+    { "v": 210, "datum": "2026-12-12", "wijzigingen": [
+      "Updates per omgeving: in een beheerde omgeving (zoals TEST BV) kies je zelf wanneer je bijwerkt. Een balk meldt 'Update naar vX beschikbaar', met wat er verandert.",
+      "Vóór het bijwerken maakt Tijdkompas een herstelpunt van je gegevens (en een kopie in je eigen opslag als die aan staat).",
+      "Instellingen → Updates: welke versie je gebruikt, bijwerken, en terugdraaien naar het herstelpunt van vóór een update."
+    ] },
+    { "v": 209, "datum": "2026-12-12", "wijzigingen": ["Elke versie krijgt een vast versienummer (tag), zodat een omgeving op een vaste versie kan blijven staan."] },
+    { "v": 208, "datum": "2026-12-12", "wijzigingen": ["Schemaversie: een oudere versie van de app overschrijft nooit gegevens die een nieuwere versie schreef."] },
+    { "v": 206, "datum": "2026-12-12", "wijzigingen": ["Verloren koppelingen met Google Taken worden hersteld (eerst een herstelpunt)."] },
+    { "v": 204, "datum": "2026-12-11", "wijzigingen": ["Taken afvinken met Google Taken bleef soms hangen: opgelost."] },
+    { "v": 203, "datum": "2026-12-11", "wijzigingen": ["Privacyverklaring (Nederlands en Engels)."] },
+    { "v": 202, "datum": "2026-12-11", "wijzigingen": ["Sleutelkluis standaard zonder wachtwoord; in TEST BV geen eigen opslag in een privé-Drive."] },
+    { "v": 201, "datum": "2026-12-11", "wijzigingen": ["Sleutelkluis in je eigen opslag; beleid per omgeving (in TEST BV regelt de beheerder koppelingen)."] }
+  ]
+}

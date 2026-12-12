@@ -12,7 +12,8 @@ import { familieHaak, planAutomatisch, werkGeplandBij, doelDatum, harde, priorit
   AFWIJKING, aftrekken, maakRuimte, magWijkenVoor, wijkbaar, plekGebonden, plaatsMetWijken, telt, isHerinnering, buitenBeschikbaarheid, regelVoor, rolKeuze, afspraakSleutel, standaardTijden, afwijkingOp, afwijkingDatums, zetAfwijking, dagTijden, tijdenZonder, tijdenMet, effLijst, rolBotsingen, planStatus, grootsteGat, voorstellen as planVoorstellen, botsingen, raster, metVoorrang, plaatsVanaf, vrijkomend, vrijeTijd, trekAllesNaarVoren, nogNodig, plaatsBlok, haalBlokWeg, plekVan, doorGelinktIngepland, reisRond, plaatsVan, herkenLocatie } from "./plan.js";
 import { ids, verbindingen as alleVerbindingen, heeft, isVerlopen, voorbereiden, koppelGoogle, koppelMs, vernieuw, ontkoppel, zonderDoel, koppelHaak, neemGedeeldeOver, blijvendHaak, maakBlijvend, blijvendMogelijk, vernieuwStil, vergeetSleutels } from "./koppeling.js";
 import { schijf, opSchijf, startSchijf, schijfVerbindingen, verplaats, synchroniseerAlles, naamVan, lijstWeg } from "./schijf.js";
-import { schil, opSchil, schilHaak, startSchil, kopieerAlles, eigenOpslagMag } from "./schil.js";   // v193: kopie in je eigen Drive/OneDrive (schil fase 1)
+import { schil, opSchil, schilHaak, startSchil, kopieerAlles, eigenOpslagMag, schilVerbindingen, schrijfInMap, maakKopie, dienstNaam } from "./schil.js";   // v193: kopie in je eigen Drive/OneDrive (schil fase 1)
+import { beheerd, kanaal as updateKanaal, kanaalUitleg, updateHaak, updateStaat, controleerUpdate, bijwerken as updateBijwerken, swStand, kortV, leesVersies, wijzigingenTussen, wijzigingenHtml } from "./update.js";   // v210: updatekanaal per omgeving
 import { schilLijst, opSchilLijst, startSchilLijst, stemAllesAf, maakSchilLijst, stopSchilLijst, schilLijsten, kanSchilLijst, bronVan } from "./schillijst.js";   // v194: schil-lijst (fase 2)
 import { verversAgendas, zetNaarAgendas, verversLinks, linkBron, doelAgendaVan, standaardAgenda, agendaNaam, AGENDA_STANDAARD, eigenAgenda, viaEigenaar, vingerafdruk, kanVerplaatsen, verplaatsAgendaAfspraak, schrijfAgendas, maakAfspraak, verwijderAgendaAfspraak, kanVerwijderen, wijzigAgendaAfspraak, zetReisNaarAgendas, reisNaarAgendaAan, haalReisUitAgendas, reisStand, reisSleutel, reisDoel } from "./sync.js";
 import { syncTaken, slotVrij, SLOTDUUR, HERSTELV, takenVerbindingen, koppelTakenlijst, takenlijstVan, takenVerbindingVan, takenBesluit, dubbelDaar, dubbelDaarUitvoeren } from "./takensync.js";
@@ -3908,6 +3909,7 @@ function instOverig() {
     <button class="knop gevaar" data-actie="leeg">Alles wissen en opnieuw beginnen</button>
   </div>
   ${herstelpuntenBlok()}
+  ${updateBlok()}
   <p class="hint">${ingelogd() ? `Je planning staat online in je account (${esc(cloud.gebruiker.email)}) en is op elk apparaat hetzelfde, ook offline bruikbaar.` : "Je planning staat nu alleen in deze browser. Log in om hem op al je apparaten te hebben en lijsten te delen."}</p>`;
 }
 
@@ -6585,20 +6587,22 @@ async function herstelpunten() {
   try { const db = await hpOpen(); return await new Promise(ok => { const q = db.transaction("punten").objectStore("punten").getAll(); q.onsuccess = () => ok((q.result || []).sort((a, b) => b.t - a.t)); q.onerror = () => ok([]); }); }
   catch { return []; }
 }
-async function maakHerstelpunt(reden = "") {
+async function maakHerstelpunt(reden = "", extra = {}) {
   try {
     if (modus === "demo" || d().demo || !(d().taken || []).length || !magAfstemmen()) return false;   // Demo: nooit iets bewaren
     const l = await herstelpunten(); if (!reden && l[0] && Date.now() - l[0].t < 3 * 36e5) return false;   // gewoon: hooguit elke 3 uur
     const db = await hpOpen(), st = db.transaction("punten", "readwrite").objectStore("punten");
-    st.put({ t: Date.now(), reden, p: (d().projecten || []).length, n: (d().taken || []).length, data: structuredClone(d()) });
-    for (const oud of l.slice(11)) st.delete(oud.t);
+    st.put({ ...extra, t: Date.now(), reden, p: (d().projecten || []).length, n: (d().taken || []).length, data: structuredClone(d()) });
+    // v210: herstelpunten van vóór een update apart: de laatste 3 blijven, ook als er daarna veel gewone bij kwamen
+    const upd = l.filter(h => h.update), gewoon = l.filter(h => !h.update);
+    for (const oud of [...gewoon.slice(extra.update ? 12 : 11), ...upd.slice(extra.update ? 2 : 3)]) st.delete(oud.t);
     hpLijst = null; return true;
   } catch { return false; }
 }
 // Na een update: zodra alles (opnieuw) geladen is één herstelpunt "na update" (de vorige versie maakte er al een "vóór update")
 (function naUpdate() {
   const v = () => fetch("sw.js", { cache: "no-store" }).then(r => r.text()).then(t => (t.match(/tijdkompas-v\d+/) || [""])[0]).catch(() => "");
-  v().then(nu => { if (!nu) return; const oud = voorkeur.lees("laatsteVersie", "");
+  (beheerd ? swStand().then(st => st?.gekozen || "") : v()).then(nu => { if (!nu) return; const oud = voorkeur.lees("laatsteVersie", "");
     if (oud === nu) return;
     const probeer = (n) => maakHerstelpunt(`na update naar ${nu}`).then(ok => { if (ok || n > 40) voorkeur.zet("laatsteVersie", nu); else setTimeout(() => probeer(n + 1), 15e3); });
     setTimeout(() => probeer(0), 10e3); });
@@ -6613,6 +6617,27 @@ function herstelpuntenBlok() {
     ${hpLijst.map(h => `<div class="feedrij" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span>${esc(new Date(h.t).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))} · ${h.p} projecten, ${h.n} taken${h.reden ? ` · <i>${esc(h.reden)}</i>` : ""}</span>
       <button class="knop klein prim" data-actie="herstelpunt" data-w="${h.t}" data-soort="alles" title="Alles terugzetten zoals het op dat moment was (wat er daarna bij kwam, verdwijnt)">⏪ Alles terugzetten</button>
       <button class="knop klein" data-actie="herstelpunt" data-w="${h.t}" data-soort="herstel">🛟 Alleen projecten herstellen</button><button class="knop klein" data-actie="herstelpunt" data-w="${h.t}" data-soort="download">⬇ Downloaden</button></div>`).join("")}</details>`;
+}
+// v210: Instellingen → Updates: kanaal, bijwerken, en terugdraaien (herstelpunt van vóór een update terugzetten)
+let updTerugOpen = false;   // blijft open bij een nieuwe weergave (synchroniseren e.d.)
+document.addEventListener("toggle", (e) => { if (e.target?.matches?.("details.updateterug")) updTerugOpen = e.target.open; }, true);
+function updateBlok() {
+  const a = updateStaat.aanbod || {}, mijn = kortV(updateStaat.mijn);
+  const upd = (hpLijst || []).filter(h => h.update || /^vóór update/.test(h.reden || ""));
+  const wanneer = (t) => new Date(t).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const eigen = eigenOpslagMag() && schilVerbindingen().length;
+  return `<h3 id="updates">🔄 Updates</h3>
+  <p>Je gebruikt <b>${esc(mijn || "…")}</b>. ${esc(kanaalUitleg())}</p>
+  ${a.aanbieden ? `<div class="updatebox"><p><b>${esc(kortV(a.naar))} staat klaar.</b> Vóór het bijwerken maakt Tijdkompas een herstelpunt${eigen ? " en een kopie in je eigen opslag" : ""}.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="knop prim" data-actie="updateBij">⬆ Bijwerken naar ${esc(kortV(a.naar))}</button><button class="knop" data-actie="updateWat">Wat verandert er?</button></div><div id="updateWat"></div></div>`
+    : beheerd ? `<button class="knop klein" data-actie="updateZoek">Zoeken naar een update</button>` : ""}
+  <details class="herstelpunten updateterug" ${updTerugOpen ? "open" : ""}><summary>⏪ Terugdraaien na een update${upd.length ? ` (${upd.length})` : ""}</summary>
+    <p class="hint">Ging er na een update iets mis met je gegevens? Zet dan het herstelpunt van <b>vóór die update</b> terug. Dat zet al je gegevens (lijsten, taken, projecten, instellingen) terug naar dat moment; wat je daarna veranderde verdwijnt. Eerst maakt Tijdkompas nog een herstelpunt van nu, dus ook het terugzetten kun je weer ongedaan maken. De laatste 3 herstelpunten van vóór een update blijven altijd bewaard.</p>
+    <p class="hint">Dit zet je <b>gegevens</b> terug, niet de app. De app zelf terug naar een oudere versie zetten doet de beheerder op de server (versie vastzetten). Een oudere versie overschrijft nooit gegevens die een nieuwere versie schreef.${eigen ? " In je eigen opslag staat per update ook een kopie: <i>tijdkompas-herstelpunt-voor-vNNN.json</i>." : ""}</p>
+    ${upd.length ? upd.map(h => `<div class="feedrij" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span>${esc(wanneer(h.t))} · <i>${esc(h.reden || "vóór update")}</i>${h.update?.van ? ` (toen ${esc(h.update.van)})` : ""} · ${h.p} projecten, ${h.n} taken</span>
+      <button class="knop klein prim" data-actie="herstelpunt" data-w="${h.t}" data-soort="alles">⏪ Terugzetten</button><button class="knop klein" data-actie="herstelpunt" data-w="${h.t}" data-soort="download">⬇ Downloaden</button></div>`).join("")
+      : `<p class="hint">Nog geen herstelpunt van vóór een update op dit apparaat.</p>`}
+  </details>`;
 }
 function kiesBestand(accept) {
   return new Promise(res => { const i = document.createElement("input"); i.type = "file"; i.accept = accept; i.multiple = true;
@@ -6795,6 +6820,9 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
       bewaar(); toast(`${n} afspraken geïmporteerd${herh ? ` (${herh} herhalende: alleen eerste keer)` : ""}`);
     }
     else if (a === "wisBezet") { e.preventDefault(); d().bezet = d().bezet.filter(b => verbindingVanBron(b.bron)); bewaar(); }
+    else if (a === "updateBij") updateBijwerken();
+    else if (a === "updateZoek") { el.disabled = true; await controleerUpdate({ zoek: true }); toonVersie(); toast(updateStaat.aanbod?.aanbieden ? `${kortV(updateStaat.aanbod.naar)} staat klaar` : "Geen update beschikbaar"); render(); }
+    else if (a === "updateWat") { const x = await leesVersies(); const w = $("#updateWat"); if (w) w.innerHTML = wijzigingenHtml(wijzigingenTussen(x, updateStaat.stand?.gekozen, updateStaat.aanbod?.naar)); }
     else if (a === "exportJson") download(`tijdkompas-backup-${vandaagStr()}.json`, JSON.stringify(d(), null, 1), "application/json");
     else if (a === "dubbelOpruimen") await dubbelOpruimen();
     else if (a === "herstelProjecten") {
@@ -7292,20 +7320,57 @@ let mijnVersie = "", nieuwsteVersie = "";
 const kort = (v) => String(v).replace("tijdkompas-", "");
 function toonVersie() {
   const b = $("#versieLabel"); if (!b || !mijnVersie) return;
+  updateStaat.mijn = mijnVersie;
+  if (beheerd) {   // v210: beheerd updatekanaal — de klaarstaande versie, nooit herladen zonder Bijwerken
+    const a = updateStaat.aanbod || {};
+    b.hidden = false; b.classList.toggle("nieuwer", !!a.aanbieden);
+    b.textContent = a.aanbieden ? `${kort(mijnVersie)} → ${kortV(a.naar)} ⬆` : kort(mijnVersie);
+    b.title = a.aanbieden ? `Je gebruikt ${kort(mijnVersie)}; ${kortV(a.naar)} staat klaar — klik om bij te werken (eerst een herstelpunt)` : `Je gebruikt ${kort(mijnVersie)} (${kanaalUitleg().split(":")[0].toLowerCase()} bijwerken)`;
+    return;
+  }
   const nieuwer = nieuwsteVersie && nieuwsteVersie !== mijnVersie;
   b.hidden = false; b.classList.toggle("nieuwer", !!nieuwer);
   b.textContent = nieuwer ? `${kort(mijnVersie)} → ${kort(nieuwsteVersie)} ⟳` : kort(mijnVersie);
   b.title = nieuwer ? `Je gebruikt ${kort(mijnVersie)}; ${kort(nieuwsteVersie)} staat klaar — klik om te herladen` : `Je gebruikt de nieuwste versie (${kort(mijnVersie)})`;
 }
-$("#versieLabel")?.addEventListener("click", () => { if (nieuwsteVersie && nieuwsteVersie !== mijnVersie) location.reload(); else { leesVersie().then(v => { nieuwsteVersie = v; toonVersie(); toast(v && v !== mijnVersie ? "Er staat een nieuwere versie klaar" : `Je gebruikt de nieuwste versie (${kort(mijnVersie)})`); }); } });
-leesVersie().then(v => { mijnVersie = v; toonVersie(); });
-function herlaadAlsHetKan() {
-  if (document.activeElement?.matches?.("input,textarea,select") || document.querySelector("dialog[open]")) return false;
-  location.reload(); return true;
-}
+$("#versieLabel")?.addEventListener("click", () => {
+  if (beheerd) {
+    if (updateStaat.aanbod?.aanbieden) { updateStaat.later = ""; controleerUpdate(); toast(`${kortV(updateStaat.aanbod.naar)} staat klaar: kies Bijwerken in de balk bovenin`); }
+    else controleerUpdate({ zoek: true }).then(() => { toonVersie(); toast(updateStaat.aanbod?.aanbieden ? `${kortV(updateStaat.aanbod.naar)} staat klaar` : `Geen update beschikbaar (je gebruikt ${kort(mijnVersie)})`); });
+    return;
+  }
+  if (nieuwsteVersie && nieuwsteVersie !== mijnVersie) location.reload(); else { leesVersie().then(v => { nieuwsteVersie = v; toonVersie(); toast(v && v !== mijnVersie ? "Er staat een nieuwere versie klaar" : `Je gebruikt de nieuwste versie (${kort(mijnVersie)})`); }); }
+});
+// v210 beheerd: de versie die dit apparaat draait staat in de service worker (de server kan al verder zijn)
+(beheerd ? swStand().then(st => st?.gekozen || leesVersie()) : leesVersie()).then(v => { mijnVersie = v; toonVersie(); if (beheerd) controleerUpdate().then(toonVersie); });
+updateHaak.toast = (t) => toast(t);
+// Vóór het bijwerken: herstelpunt op dit apparaat + kopie in je eigen opslag (als die aan staat). Lukt iets niet, dan vragen.
+updateHaak.voorBijwerken = async (naar, van) => {
+  const heeftData = modus !== "demo" && !d().demo && (d().taken || []).length > 0;
+  if (heeftData && !magAfstemmen()) return { ok: false, uitleg: "Even wachten: eerst moeten al je lijsten geladen zijn, zodat het herstelpunt compleet is. Probeer het zo opnieuw." };
+  if (!heeftData) return { ok: true };
+  const reden = `vóór update naar ${kortV(naar)}`;
+  const hp = await maakHerstelpunt(reden, { update: { van: kortV(van), naar: kortV(naar) } });
+  if (!hp && !confirm("Het herstelpunt op dit apparaat lukte niet (staan herstelpunten uit, of is de opslag vol?).\n\nToch bijwerken?")) return { ok: false, uitleg: "Bijwerken gestopt" };
+  const fouten = [];
+  if (eigenOpslagMag()) for (const v of schilVerbindingen()) {
+    try {
+      const kopie = { ...maakKopie(), soort: "herstelpunt", reden, vanVersie: kortV(van), naarVersie: kortV(naar) };
+      await Promise.race([schrijfInMap(v, `tijdkompas-herstelpunt-voor-${kortV(naar)}.json`, JSON.stringify(kopie)), new Promise((_, nee) => setTimeout(() => nee(new Error("duurde te lang")), 30e3))]);
+    } catch (e) { fouten.push(`${dienstNaam(v)}: ${e?.message || e}`); }
+  }
+  if (fouten.length && !confirm(`De kopie in je eigen opslag lukte niet:\n${fouten.join("\n")}\n\n${hp ? "Het herstelpunt op dit apparaat is wel gemaakt. " : ""}Toch bijwerken?`)) return { ok: false, uitleg: "Bijwerken gestopt" };
+  return { ok: true };
+};
 setInterval(async () => {
   if (!mijnVersie) return;
   const v = await leesVersie();
+  if (beheerd) {   // v210: niet herladen, niet 'verouderd' (dit is de gekozen versie); de nieuwe versie klaarzetten en aanbieden
+    const was = updateStaat.aanbod?.naar || "";
+    await controleerUpdate({ zoek: !!v && v !== updateStaat.stand?.nieuwste });
+    if (updateStaat.aanbod?.aanbieden && updateStaat.aanbod.naar !== was && updateKanaal.soort === "uitgesteld") maakHerstelpunt("vóór update naar " + kortV(updateStaat.aanbod.naar), { update: { van: kort(mijnVersie), naar: kortV(updateStaat.aanbod.naar) } });
+    toonVersie(); return;
+  }
   if (!v || v === mijnVersie) return;
   const opnieuw = v !== nieuwsteVersie; nieuwsteVersie = v; toonVersie();
   if (opnieuw) {   // één keer per nieuwe versie: herstelpunt + melding

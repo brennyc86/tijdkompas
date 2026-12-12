@@ -1358,3 +1358,9 @@ body.welkomopen{overflow:hidden}
 .kluisitem{padding:8px 10px;border:1px solid var(--rand,#334);border-radius:10px;margin:6px 0}
 .kluisitem .tag .knop{padding:0 6px;margin-left:4px}
 .beheerderhint{border-color:#6c3fa0}
+/* v210: balk "Update naar vX beschikbaar" bij een beheerd updatekanaal (js/update.js) */
+.updatebalk{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 12px;padding:6px 14px;background:var(--kaart,#fff);color:var(--tekst,#222);border-bottom:2px solid var(--accent,#2d6cdf);font-size:14px}
+.updatebalk .updateknoppen{display:flex;gap:8px;flex-wrap:wrap}
+.updatebalk .updatewat{flex-basis:100%;max-height:40vh;overflow:auto;text-align:left}
+.updatewat ul,#updateWat ul{margin:4px 0 8px 18px;padding:0}
+.updatebox{border:1px solid var(--rand,#ccc);border-radius:10px;padding:8px 12px;margin:6px 0}
