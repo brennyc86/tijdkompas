@@ -22,7 +22,7 @@ import { heeftInhoud, accountLeeg, telLokaal, voegSamen } from "./overzetten.js"
 import { leesSchema, volgendeCheck, volgendeMomenten, achterStand, veiligAanhaak, kortMoment, MARGE } from "./aanhaak.js";
 import { testlinkVan, insluitbaar } from "./testlink.js";
 import { spraakVak, voorleesKnop, spraakStart, spraakMelding, voorleesInstelling, vulStemKeuzes, voorleesBron } from "./spraak.js";
-import { bestandenKunnen, bestandUpload, bestandLink, bestandWeg, bestandAccept, grootteTekst, bestandIcoon } from "./bestanden.js";
+import { bestandenKunnen, bestandenToevoegen as bestandenNaarTaak, bestandLink, bestandWeg, bestandAccept, grootteTekst, bestandIcoon } from "./bestanden.js";
 import { VERVOER, vervoer, bron as routeBron, routeStand, mapsSleutel, routesAan, opRoute, wisRoutes, isFysiek, routeUitleg, reistijdenLijst, reistijdWeg, reistijdZelf, isKamer, reistijd as routeReistijd } from "./route.js";
 import { familieSchrijfAgendas, verzoekenVoorMij, verzoekGedaan, idToken } from "./cloud.js";
 import { appStaat, laadFouten, allesEchtGeladen, alleAgenten, aiSein, seinVastleggen, aiLijstMag, aiGedeeldAan, lijstAlleenFamilie, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieBotsKeuzes, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, losVanHoofd, losVanHoofdMogelijk, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink,
@@ -4115,12 +4115,18 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
   if (c.project && !standaard.overzicht && nieuw) c.overzicht = project(c.project)?.overzicht || c.overzicht;
   const isProj = type === "project";
   if (isProj) { c.looptijd = c.looptijd === "lang" ? "lang" : "kort"; c.doel ||= ""; c.ouder ||= ""; }
+  // v213: na een upload alleen hertekenen als dít venster nog openstaat (niet een ander venster overschrijven)
+  const vensterId = uid();
+  const naBestand = () => {
+    if (!dlg.open || !dlg.querySelector(`#editForm[data-venster="${vensterId}"]`)) return;
+    lees(); c.bestanden = structuredClone(actueel(item)?.bestanden || []); teken();
+  };
 
   const teken = () => {
     const q = kwadrant(c);
     const v = isProj && !nieuw ? projectVoortgang(item) : null;
     const losse = isProj && !nieuw ? d().taken.filter(t => !t.project && t.status !== "klaar" && t.overzicht === c.overzicht) : [];
-    dlg.innerHTML = `<form method="dialog" id="editForm">
+    dlg.innerHTML = `<form method="dialog" id="editForm" data-venster="${vensterId}">
     <div class="dkop"><span class="soort" style="color:${ovKleur(c.overzicht)}">${isProj ? pIcoon(c) + " Project" : "○ Taak"}</span>
       ${!nieuw && c.status === "klaar" ? `<span class="tag" style="color:var(--groen);border-color:var(--groen)">✓ afgerond</span>` : ""}
       <button type="button" class="sluit" data-sluit aria-label="Sluiten">×</button></div>
@@ -4336,7 +4342,7 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
     const iq = b.dataset.iq;
     if (iq) { lees(); Object.assign(c, iq === "nog" ? { impact: null, inspanning: null } : { impact: IMPACTVAKKEN[iq].impact, inspanning: IMPACTVAKKEN[iq].inspanning }); teken(); return; }
     if (b.dataset.projlive || b.dataset.projgoed) { lees(); if (projectAlles(b.dataset.projlive ? "live" : "goed", item)) teken(); return; }
-    if (b.dataset.bestandweg) { lees(); bestandVerwijderen(item, b.dataset.bestandweg, () => { c.bestanden = structuredClone(item.bestanden || []); teken(); }); return; }
+    if (b.dataset.bestandweg) { lees(); bestandVerwijderen(item, b.dataset.bestandweg, naBestand); return; }
     const a = b.dataset.actie;
     if (a === "linkBij") {
       const url = $("#nieuweLink").value.trim(); if (!url) return;
@@ -4381,7 +4387,7 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
     else if (e.target.id === "depKies" && e.target.value) { lees(); c.wachtOp = [...c.wachtOp, e.target.value]; teken(); }
     else if (e.target.dataset.bestandkies !== undefined && item) {
       const files = [...(e.target.files || [])]; e.target.value = ""; if (!files.length) return;
-      lees(); bestandenToevoegen(item, files, () => { c.bestanden = structuredClone(item.bestanden || []); teken(); });
+      lees(); bestandenToevoegen(item, files, naBestand);
     }
   };
   dlg.onkeydown = (e) => {
@@ -4409,12 +4415,14 @@ const leesUren = (s) => /^\s*\d+([.,]\d+)?\s*$/.test(String(s || "")) ? Math.rou
 // ---------- Bestanden bij een taak (js/bestanden.js; het bestand staat in Workers KV achter het doorgeefluik) ----------
 // Alleen bij een taak die al bestaat (dan staat hij in Firebase en kan het doorgeefluik controleren dat jij hem mag zien).
 // De gegevens (naam, grootte, wie) komen meteen in de taak zelf, ook als je het venster daarna annuleert.
+// v213: altijd via actueel(): het venster houdt een kopie vast die na een synchronisatie niet meer in de gegevens staat.
+const bestandBezig = new Map();          // taak-id → "⏳ 1 van 2: „IMG_0001.jpg” uploaden…" (in het taakvenster)
 function bestandenBlok(c, item, nieuw) {
   const lijst = overzicht(c.overzicht), lijstAnders = item && c.overzicht !== item.overzicht;
   const reden = nieuw ? "Sla de taak eerst op; daarna kun je hier bestanden toevoegen (schets, sjabloon, foto…)."
     : lijstAnders ? "Sla eerst op (andere lijst gekozen); daarna kun je hier bestanden toevoegen."
-    : bestandenKunnen(item, { ingelogd: ingelogd(), lijst: overzicht(item.overzicht) });
-  const l = item?.bestanden || [];
+    : bestandenKunnen(actueel(item), { ingelogd: ingelogd(), lijst: overzicht(item.overzicht) });
+  const l = actueel(item)?.bestanden || [];
   if (!l.length && reden && nieuw) return `<div><div class="veld" style="font-size:13px;color:var(--meta);margin-bottom:6px">📎 Bestanden</div><div class="hint">${esc(reden)}</div></div>`;
   return `<div class="bestanden"><div class="veld" style="font-size:13px;color:var(--meta);margin-bottom:6px">📎 Bestanden${l.length ? ` <small class="hint">(${l.length})</small>` : ""}</div>
     <div class="lijst">${l.map(b => `<div class="linkrij bestandrij"><span>${bestandIcoon(b.type)}</span>
@@ -4422,22 +4430,27 @@ function bestandenBlok(c, item, nieuw) {
       ${bestandNieuw(item, b) ? `<span class="bestandnieuw" title="Nieuwer dan jouw laatste bericht aan ${esc(b.door || "de agent")}">● nieuw</span>` : ""}
       <span class="hint">${esc(grootteTekst(b.grootte))}${b.van === "ai" ? ` · van ${esc(b.door || "de agent")}` : ""}${b.tijd ? ` · ${esc(fmtWanneer(b.tijd))}` : ""}</span>
       <button type="button" class="x" data-bestandweg="${esc(b.id)}" aria-label="Bestand verwijderen" title="Verwijderen">✕</button></div>`).join("")}</div>
+    ${item && bestandBezig.has(item.id) ? `<div class="hint bestandbezig" role="status">${esc(bestandBezig.get(item.id))}</div>` : ""}
     ${reden ? `<div class="hint">${esc(reden)}</div>` : `<div class="linkrij bestandkies">
       <label class="knop klein">📎 Bestand toevoegen<input type="file" multiple data-bestandkies accept="${esc(bestandAccept)}" hidden></label>
       <label class="knop klein">📷 Foto<input type="file" accept="image/*" capture="environment" data-bestandkies hidden></label>
-      <span class="hint">hooguit 20 MB per bestand${lijst?.leden?.length > 1 ? "; iedereen in deze lijst (en een agent die de taak heeft) kan ze openen" : "; een agent die de taak heeft kan ze ook openen"}</span></div>`}</div>`;
+      <span class="hint">hooguit 20 MB per bestand (grote foto's worden verkleind)${lijst?.leden?.length > 1 ? "; iedereen in deze lijst (en een agent die de taak heeft) kan ze openen" : "; een agent die de taak heeft kan ze ook openen"}</span></div>`}</div>`;
 }
+/** v213: uploaden via js/bestanden.js (komt bij de échte taak, foto's verkleind); elke mislukte upload blijft als ⚠️ staan (ook bij 🔔) */
 async function bestandenToevoegen(x, files, klaar) {
-  const reden = bestandenKunnen(x, { ingelogd: ingelogd(), lijst: overzicht(x.overzicht) });
-  if (reden) { toast(reden); return; }
-  let n = 0;
-  for (const f of files) {
-    if ((x.bestanden || []).length >= GRENS.bestanden) { toast(`Hooguit ${GRENS.bestanden} bestanden per taak`); break; }
-    toast(`⏳ „${f.name || "foto"}” uploaden…`);
-    try { const b = await bestandUpload(x, f); x.bestanden = [...(x.bestanden || []), b]; n++; bewaar(); klaar?.(); }
-    catch (e) { toast(e.message || String(e)); }
-  }
-  if (n) toast(n === 1 ? "📎 Bestand toegevoegd" : `📎 ${n} bestanden toegevoegd`);
+  const echt = actueel(x), reden = bestandenKunnen(echt, { ingelogd: ingelogd(), lijst: overzicht(echt.overzicht) });
+  if (reden) { toast(`⚠️ ${files.length === 1 ? "Bestand" : "Bestanden"} niet toegevoegd: ${reden}`); return; }
+  let r;
+  try {
+    r = await bestandenNaarTaak(x, files, {
+      voortgang: ({ naam, i, n }) => { const t = `⏳ ${n > 1 ? `${i + 1} van ${n}: ` : ""}„${naam}” uploaden…`; bestandBezig.set(x.id, t); toast(t); klaar?.(); },
+      klaar: () => klaar?.(),
+    });
+  } catch (e) { r = { gelukt: [], mislukt: files.map(f => ({ naam: f?.name || "bestand", reden: e?.message || String(e) })) }; }
+  finally { bestandBezig.delete(x.id); klaar?.(); }
+  const n = r.gelukt.length, m = r.mislukt.length;
+  if (m) toast(`⚠️ ${m === 1 ? "Bestand" : `${m} bestanden`} niet toegevoegd${n ? ` (${n} wel)` : ""}: ${r.mislukt.map(f => `„${f.naam}”: ${f.reden}`).join("; ")}`);
+  else if (n) toast(n === 1 ? "📎 Bestand toegevoegd" : `📎 ${n} bestanden toegevoegd`);
 }
 /** v190: PDF, afbeeldingen en tekst laat de browser meteen zien (Worker tijdkompas-agenda geeft ze 'inline'); de rest is een download */
 function bestandBekijkbaar(b) { return /^(application\/pdf|image\/(png|jpeg|gif|webp)|text\/)/.test(String(b?.type || "")); }
@@ -4461,11 +4474,11 @@ async function bestandOpenen(x, id, { download = false } = {}) {
   } catch (e) { w?.close(); toast(e.message || String(e)); }
 }
 async function bestandVerwijderen(x, id, klaar) {
-  const b = (x.bestanden || []).find(y => y.id === id); if (!b) return;
+  const b = (actueel(x).bestanden || []).find(y => y.id === id); if (!b) return;
   if (!confirm(`„${b.naam}” verwijderen? Het bestand is daarna ook voor anderen (en de agent) weg.`)) return;
-  try { await bestandWeg(x.overzicht, x.id, id); }
-  catch (e) { if (!/niet \(meer\) bij|niet verwijderen/.test(e.message || "")) { toast(e.message || String(e)); return; } }
-  x.bestanden = (x.bestanden || []).filter(y => y.id !== id); if (!x.bestanden.length) delete x.bestanden;
+  try { await bestandWeg(actueel(x).overzicht, x.id, id); }
+  catch (e) { if (!/niet \(meer\) bij|niet verwijderen/.test(e.message || "")) { toast(`⚠️ „${b.naam}” niet verwijderd: ${e.message || e}`); return; } }
+  for (const y of new Set([actueel(x), x])) { y.bestanden = (y.bestanden || []).filter(z => z.id !== id); if (!y.bestanden.length) delete y.bestanden; }   // v213: de échte taak
   bewaar(); klaar?.(); toast("Bestand verwijderd");
 }
 
