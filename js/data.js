@@ -276,6 +276,12 @@ export function nieuwProject(v = {}) {
  * Hooguit 90 s (vastgelopen netwerk), daarna gaat de cloud gewoon door.
  */
 export const afstemmen = { tot: 0 };
+/**
+ * v208: schemaversie van de gegevens. Gaat alleen omhoog als een nieuwe versie gegevens zo verandert dat een oudere versie
+ * ze verkeerd zou kunnen opslaan. Ziet een app in de cloud een hoger schema dan hij kent, dan schrijft hij niets meer
+ * (cloud.js) en vraagt hij om te verversen: een oudere app overschrijft nooit gegevens van een nieuwere.
+ */
+export const SCHEMA = 1;
 export const afstemmenBezig = () => Date.now() < afstemmen.tot;
 export function actueel(item) {
   if (!item?.id) return item;

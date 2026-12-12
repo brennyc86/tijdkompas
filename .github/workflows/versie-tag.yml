@@ -1,0 +1,24 @@
+# Elke versie krijgt een git-tag vNNN (uit sw.js: const CACHE = "tijdkompas-vNNN"), zodat een omgeving (bijv. testbv of
+# kantoor) op een vaste versie kan staan en een beheerder terug kan naar een eerdere versie. Bestaat de tag al, dan niets.
+name: versie-tag
+on:
+  push:
+    branches: [main, test]
+permissions:
+  contents: write
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Tag vNNN zetten
+        run: |
+          v=$(grep -o 'tijdkompas-v[0-9]*' sw.js | head -1 | sed 's/tijdkompas-//')
+          [ -n "$v" ] || { echo "geen versie in sw.js"; exit 1; }
+          if git ls-remote --exit-code --tags origin "refs/tags/$v" >/dev/null; then echo "$v bestaat al"; exit 0; fi
+          git config user.name "tijdkompas-versie"
+          git config user.email "tijdkompas-versie@users.noreply.github.com"
+          git tag -a "$v" -m "Tijdkompas $v (${GITHUB_REF_NAME})"
+          git push origin "$v"

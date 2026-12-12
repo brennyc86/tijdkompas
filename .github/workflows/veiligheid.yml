@@ -69,6 +69,9 @@ jobs:
       - name: Test herstel van verloren koppelingen met Google Taken (opnieuw koppelen, dubbele samenvoegen, niets weggooien)
         working-directory: tests
         run: node taken-herstel.mjs
+      - name: Test schemaversie (een oudere app overschrijft nooit gegevens van een nieuwere)
+        working-directory: tests
+        run: node schema.mjs
       - name: Test doorgeefluik — gebruik en limieten (zonder uitrollen)
         working-directory: tests
         run: node worker-gebruik.mjs
