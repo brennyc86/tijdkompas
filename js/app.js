@@ -15,7 +15,7 @@ import { schijf, opSchijf, startSchijf, schijfVerbindingen, verplaats, synchroni
 import { schil, opSchil, schilHaak, startSchil, kopieerAlles, eigenOpslagMag } from "./schil.js";   // v193: kopie in je eigen Drive/OneDrive (schil fase 1)
 import { schilLijst, opSchilLijst, startSchilLijst, stemAllesAf, maakSchilLijst, stopSchilLijst, schilLijsten, kanSchilLijst, bronVan } from "./schillijst.js";   // v194: schil-lijst (fase 2)
 import { verversAgendas, zetNaarAgendas, verversLinks, linkBron, doelAgendaVan, standaardAgenda, agendaNaam, AGENDA_STANDAARD, eigenAgenda, viaEigenaar, vingerafdruk, kanVerplaatsen, verplaatsAgendaAfspraak, schrijfAgendas, maakAfspraak, verwijderAgendaAfspraak, kanVerwijderen, wijzigAgendaAfspraak, zetReisNaarAgendas, reisNaarAgendaAan, haalReisUitAgendas, reisStand, reisSleutel, reisDoel } from "./sync.js";
-import { syncTaken, slotVrij, SLOTDUUR, takenVerbindingen, koppelTakenlijst, takenlijstVan, takenVerbindingVan, takenBesluit, dubbelDaar, dubbelDaarUitvoeren } from "./takensync.js";
+import { syncTaken, slotVrij, SLOTDUUR, HERSTELV, takenVerbindingen, koppelTakenlijst, takenlijstVan, takenVerbindingVan, takenBesluit, dubbelDaar, dubbelDaarUitvoeren } from "./takensync.js";
 import { kiesEmoji, voorstellen } from "./emoji.js";
 import { boodschappenWeergave, initBoodschappen, focusInvoer, winkelVelden, winkelOpen, boodschappenVandaag } from "./boodschappen.js";
 import { veiligeUrl, veiligeFoto, veiligGebruik, GRENS, veiligeBestanden } from "./veilig.js";
@@ -3870,6 +3870,7 @@ function takenBlok(id) {
   ${lijst.length ? "" : `<p class="hint">Koppel hierboven een Google- of Microsoft-account; de takenlijsten verschijnen dan hier.</p>`}
   ${tl.length ? `<div class="paneel agendagroep" style="margin-top:10px"><div class="hint" style="margin-bottom:6px">Welke takenlijst hoort bij welke lijst?</div>${tl.map(rij).join("")}</div>
   <div style="margin-top:8px"><button class="knop" data-actie="takenOphalen">🔄 Taken synchroniseren</button>
+    <button class="knop klein" data-actie="takenHerstel" title="Taken die hun koppeling kwijt zijn opnieuw koppelen en dubbele samenvoegen">🔗 Koppelingen herstellen</button>
     <span class="hint">${d().takenSync ? "Laatst: " + new Date(d().takenSync).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}</span></div>` : ""}`;
 }
 
@@ -4221,7 +4222,7 @@ addEventListener("online", () => {
   if (!blijvendKan) blijvendMogelijk().then(k => { if (k && !blijvendKan) { blijvendKan = k; if (location.hash === "#instellingen") render(); } });
 });
 const MIJN_TAB = uid();
-async function doeTakenSync(stil = true) {
+async function doeTakenSync(stil = true, { herstel = false } = {}) {
   // v204: met de knop (stil = false) nooit meer stil niets doen: zeg waarom het niet kan
   const waarom = (t) => { if (!stil) toast(t); };
   if (!takenVerbindingen().length) return waarom("Er is geen takenlijst gekoppeld (Instellingen → Agenda's & accounts)");
@@ -4237,7 +4238,11 @@ async function doeTakenSync(stil = true) {
     if (d().takenSyncSlot?.id !== MIJN_TAB || !magAfstemmen()) { doeTakenSync.bezig = false; return; }
   } else toast("Taken synchroniseren…");
   try {
-    const r = await syncTaken({ maakLijst: maakTakenLijst });
+    // v206: eerste keer (per lijst) of met de knop: verloren koppelingen herstellen; eerst een herstelpunt
+    if (herstel || Object.values(d().takenlijsten || {}).some(x => x.lijst && x.herstelV !== HERSTELV)) await maakHerstelpunt("vóór koppelingen met je takenlijst herstellen").catch(() => {});
+    const r = await syncTaken({ maakLijst: maakTakenLijst, herstel });
+    if (r.gekoppeld || r.samengevoegd) toast(`🔗 ${r.gekoppeld} ${r.gekoppeld === 1 ? "taak" : "taken"} opnieuw gekoppeld, ${r.samengevoegd} dubbele samengevoegd`);
+    else if (herstel) toast("Alle koppelingen met je takenlijst waren in orde");
     r.verlopen.forEach(v => verlopenSessies.set(v.id, v));
     if (r.netwerk?.length) netwerkMis("taken", r.netwerk.map(v => v.email)); else netwerkGelukt("taken");
     if (r.fouten.length) r.fouten.forEach(f => waarschuw(f, { waar: "koppelingen", details: (r.twijfel || []).find(x => x.tekst === f)?.details || null }));
@@ -6946,6 +6951,7 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
       }
     }
     else if (a === "takenOphalen") { el.disabled = true; await doeTakenSync(false); }
+    else if (a === "takenHerstel") { if (confirm("Koppelingen met je takenlijst herstellen?\n\nTaken die hun koppeling met Google Taken / To Do kwijt zijn, worden op titel opnieuw gekoppeld; dubbel binnengekomen taken worden samengevoegd (niets gaat verloren; er wordt eerst een herstelpunt gemaakt).")) { el.disabled = true; await doeTakenSync(false, { herstel: true }); } }
     else if (a === "takenWeg") {
       const v = takenVerbindingen().find(x => x.id === el.closest("[data-verb]").dataset.verb);
       if (confirm(`Takenlijsten van ${v.email} ontkoppelen?\nDe taken blijven aan beide kanten staan, ze worden alleen niet meer bijgewerkt.`)) {

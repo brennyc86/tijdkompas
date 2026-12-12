@@ -66,6 +66,9 @@ jobs:
       - name: Test taken afvinken met Google Taken (ook als de cloud tijdens het afstemmen bijwerkt; knop nooit stil)
         working-directory: tests
         run: node taken-afvinken.mjs
+      - name: Test herstel van verloren koppelingen met Google Taken (opnieuw koppelen, dubbele samenvoegen, niets weggooien)
+        working-directory: tests
+        run: node taken-herstel.mjs
       - name: Test doorgeefluik — gebruik en limieten (zonder uitrollen)
         working-directory: tests
         run: node worker-gebruik.mjs

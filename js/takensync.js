@@ -74,13 +74,77 @@ export async function syncTaken(opties = {}) {
  * apparaat loopt voor) telt niet. Het slot duurt hooguit 150 s.
  */
 export const SLOTDUUR = 150e3;
+/**
+ * v206: herstel na de fout van vóór v204 (de uitkomst van het afstemmen belandde soms in een oude kopie):
+ *  A. een open item hier zónder koppeling, met in dezelfde gekoppelde lijst een taak met dezelfde titel:
+ *     - die taak hangt nergens aan → opnieuw koppelen;
+ *     - die taak hangt aan een nieuwere kopie hier (dubbel binnengekomen) → samenvoegen in het oorspronkelijke item.
+ *  B. een open item hier dat aan een kopie in Google hangt, terwijl de oorspronkelijke (eerder gekoppelde) taak in Google is afgevinkt
+ *     → hier ook afvinken (de afgevinkte status uit Google wint; de kopie in Google wordt daarna ook afgevinkt).
+ *  Afgevinkte taken in Google tellen alleen als ze ná het maken van het item hier zijn afgevinkt (anders zou een nieuwe "Boodschappen"
+ *  aan die van vorige week gekoppeld en meteen afgevinkt worden). Er gaat niets verloren: notitie en datum van hier blijven, de
+ *  notitie van een kopie komt erbij, de kopie zelf gaat pas weg als zijn koppeling is overgezet.
+ */
+export const HERSTELV = 1;
+function herstelKoppelingen(k, ov, ext, info, soort) {
+  const uit = { gekoppeld: 0, samengevoegd: 0 };
+  const norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const tijd = (x) => Date.parse(x.gemaakt || "") || 0;
+  const bekend = new Set(info.bekend || []), overslaan = new Set(info.overslaan || []);
+  const items = alles().filter(x => x.overzicht === ov);
+  const perId = new Map(items.filter(x => x.ext?.bron === k).map(x => [x.ext.id, x]));
+  const elders = new Set(alles().filter(x => x.ext?.id && x.overzicht !== ov).map(x => x.ext.id));
+  const klaarNa = (e, x) => !e.klaar || (tijd(x) ? (Date.parse(e.klaarOp || "") || 0) > tijd(x) : bekend.has(e.id));
+  const gebruikt = new Set();
+  const neemErbij = (x, bron) => {
+    const a = (x.notitie || "").trim(), b = (bron.notitie || "").trim();
+    if (b && !a) x.notitie = bron.notitie; else if (b && a !== b && !a.includes(b)) x.notitie = a + "\n\n" + b;
+    if (!x.deadline && bron.deadline) x.deadline = bron.deadline;
+  };
+  // A
+  for (const x of items.filter(x => !x.ext && x.status !== "klaar").sort((a, b) => tijd(a) - tijd(b))) {
+    const kand = ext.filter(e => norm(e.titel) === norm(x.titel) && !overslaan.has(e.id) && !elders.has(e.id) && !gebruikt.has(e.id) && klaarNa(e, x));
+    if (!kand.length) continue;
+    const score = (e) => (norm(e.notitie) === norm(x.notitie) ? 4 : 0) + ((e.deadline || "") === (x.deadline || "") ? 2 : 0) + (bekend.has(e.id) ? 1 : 0);
+    const e = kand.sort((a, b) => score(b) - score(a))[0];
+    const y = perId.get(e.id);
+    if (y === x) continue;
+    if (y) {
+      if (y.type !== x.type || tijd(y) < tijd(x)) continue;          // alleen een nieuwere kopie van dezelfde soort samenvoegen
+      gebruikt.add(e.id);
+      neemErbij(x, y);
+      if ((y.status === "klaar" || e.klaar) && x.status !== "klaar") rondAf(x, null, y.klaarOp || e.klaarOp || new Date());
+      if (x.type === "project") for (const t of d().taken) if (t.project === y.id) t.project = x.id;
+      // eerst de koppeling over (afdruk = zoals het in Google staat, zodat Google niet teruggezet wordt), dan pas de kopie weg
+      x.ext = { ...y.ext, h: staat(e) }; delete y.ext;
+      verwijder(y); perId.set(e.id, x); uit.samengevoegd++;
+    } else {
+      gebruikt.add(e.id);
+      neemErbij(x, e);
+      if (e.klaar) rondAf(x, null, e.klaarOp || new Date());
+      // afdruk = zoals het in Google staat: wat hier anders is (notitie, datum) gaat bij deze ronde naar Google
+      x.ext = { bron: k, id: e.id, h: staat(e) }; perId.set(e.id, x); uit.gekoppeld++;
+    }
+  }
+  // B
+  for (const x of items.filter(x => x.ext?.bron === k && x.status !== "klaar")) {
+    const e1 = ext.find(e => e.klaar && e.id !== x.ext.id && !perId.has(e.id) && !elders.has(e.id) && !gebruikt.has(e.id) && bekend.has(e.id)
+      && norm(e.titel) === norm(x.titel) && klaarNa(e, x));
+    if (!e1) continue;
+    gebruikt.add(e1.id); rondAf(x, null, e1.klaarOp || new Date()); uit.samengevoegd++;
+    // de oorspronkelijke (afgevinkte) taak niet meer als 'bekend' tellen, anders gooit de volgende stap hem in Google weg
+    info.bekend = (info.bekend || []).filter(id => id !== e1.id);
+  }
+  if (uit.gekoppeld || uit.samengevoegd) bewaar();
+  return uit;
+}
 export function slotVrij(slot, ik, nu = Date.now(), dwing = false) {
   if (dwing || !slot || slot.id === ik) return true;
   return !(slot.tot > nu && slot.tot <= nu + SLOTDUUR + 5e3);
 }
-async function syncTakenNu({ maakLijst } = {}) {
+async function syncTakenNu({ maakLijst, herstel = false } = {}) {
   const D = d(); D.takenlijsten ||= {};
-  const r = { binnen: 0, bij: 0, weg: 0, naar: 0, verlopen: [], fouten: [], twijfel: [], netwerk: [] };   // netwerk: nu niet bereikbaar (geen fout, straks opnieuw)
+  const r = { binnen: 0, bij: 0, weg: 0, naar: 0, gekoppeld: 0, samengevoegd: 0, verlopen: [], fouten: [], twijfel: [], netwerk: [] };   // netwerk: nu niet bereikbaar (geen fout, straks opnieuw)
   for (const v of takenVerbindingen()) {
     try {
       const lijsten = await takenlijsten(v);
@@ -98,11 +162,19 @@ async function syncTakenNu({ maakLijst } = {}) {
         const lijstId = idVan(k), ov = info.lijst, bekend = new Set(info.bekend || []);
         const gekoppeld = () => alles().filter(x => x.ext?.bron === k);
         // extra slot: kenden we veel taken, maar staat er hier (nog) niets gekoppeld, dan is de lijst waarschijnlijk niet geladen — overslaan
-        if (bekend.size > 5 && gekoppeld().length === 0) { r.fouten.push(`„${info.naam}”: de taken van deze lijst zijn hier nog niet geladen; voor de zekerheid niets afgestemd.`); continue; }
+        if (bekend.size > 5 && gekoppeld().length === 0 && !alles().some(x => x.overzicht === ov && !x.ext && x.status !== "klaar")) { r.fouten.push(`„${info.naam}”: de taken van deze lijst zijn hier nog niet geladen; voor de zekerheid niets afgestemd.`); continue; }
         // hier naar een andere lijst verplaatst: daar weghalen (in de nieuwe lijst gaat hij eventueel naar diens koppeling)
         for (const x of gekoppeld().filter(x => x.overzicht !== ov)) { await verwijderTaak(v, lijstId, x.ext.id); delete x.ext; r.weg++; }
 
         const ext = (await haalTaken(v, lijstId)).map(e => extVan(e, v.soort)), daar = new Map(ext.map(e => [e.id, e]));
+        // v206: koppelingen die door de oude fout (vóór v204) verloren gingen eerst herstellen — vóór "hier weggegooid → daar ook",
+        // anders zou een taak waarvan alleen de koppeling kwijt is in Google weggegooid worden. Eén keer per lijst, of met de knop.
+        if (info.herstelV !== HERSTELV || herstel) {
+          const uit = herstelKoppelingen(k, ov, ext, info, v.soort);
+          r.gekoppeld += uit.gekoppeld; r.samengevoegd += uit.samengevoegd;
+          info.herstelV = HERSTELV;
+          const nog = new Set(info.bekend || []); for (const id of [...bekend]) if (!nog.has(id)) bekend.delete(id);
+        }
         const hierIds = new Set(gekoppeld().map(x => x.ext.id));
         // Veiligheidsstop: verdwijnt in één keer meer dan de helft van de bekende taken (aan één kant), dan is er
         // waarschijnlijk iets niet goed geladen. Dan niets weggooien en het melden.
