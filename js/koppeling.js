@@ -75,9 +75,9 @@ export function zetIds(v) { try { localStorage.setItem("tk_clientids", JSON.stri
 // (koppelHaak), zodat elke inlog en elk apparaat ze ziet. De toegangssleutels (tokens) blijven op het apparaat.
 // v182: per modus apart (Lokaal: tk_verbindingen_lokaal …), zodat Lokaal nooit de koppelingen van je account gebruikt
 const VSLEUTEL = "tk_verbindingen" + sfx, VAN = "tk_verbindingenVan" + sfx;
-export const koppelHaak = { wijzig: null };
+export const koppelHaak = { wijzig: null, geheimenInKluis: () => false };   // v211: geheimenInKluis zet cloud.js (geheimen.js)
 export function verbindingen() { if (modus === "demo") return []; try { return JSON.parse(localStorage.getItem(VSLEUTEL) || "[]"); } catch { return []; } }   // Demo: nooit je echte agenda's
-const zonderSleutel = ({ token, verloopt, ...r }) => r;
+const zonderSleutel = ({ token, verloopt, blijvendHier, ...r }) => blijvendHier ? (({ blijvend, ...x }) => x)(r) : r;
 export const gedeeldeKoppelingen = () => verbindingen().map(zonderSleutel);
 // Sleutels per koppeling apart bewaard, zodat ze bij wisselen van account of Tijdkompas op dit apparaat niet verloren gaan
 const SLEUTELS = "tk_sleutels" + sfx;
@@ -101,7 +101,10 @@ export function neemGedeeldeOver(metas, eigenaar) {
   if (!Array.isArray(metas)) uit = van && van !== eigenaar ? [] : lokaal;                    // cloud kent nog niets: eigen koppelingen meenemen
   else {
     const s = sleutels();
-    uit = metas.map(m => { const l = lokaal.find(x => x.id === m.id) || (s[m.id] && { ...s[m.id] }); return l?.token ? { ...m, token: l.token, verloopt: l.verloopt } : { ...m }; });
+    uit = metas.map(m => { const l = lokaal.find(x => x.id === m.id) || (s[m.id] && { ...s[m.id] });
+      // v211: staat de vernieuwsleutel niet (meer) in de cloud (geheimen in de kluis), dan houdt dit apparaat de zijne, zonder hem terug te sturen
+      const houd = koppelHaak.geheimenInKluis?.() && !m.blijvend && l?.blijvend ? { blijvend: l.blijvend, blijvendHier: true } : {};
+      return l?.token ? { ...m, ...houd, token: l.token, verloopt: l.verloopt } : { ...m, ...houd }; });
     if (!van) for (const l of lokaal) if (!uit.some(x => x.id === l.id)) uit.push(l);       // gemaakt zonder in te loggen: erbij
   }
   try { localStorage.setItem(VAN, eigenaar); } catch {}
@@ -237,7 +240,7 @@ export function maakBlijvend(v) {
     if (!idToken) throw new Error("Log eerst in op Tijdkompas");
     const r = await doorgeefluik("ruil", { code: c, idToken });
     if (r.email && r.email.toLowerCase() !== String(v.email).toLowerCase()) throw new Error(`Je koos ${r.email}; kies ${v.email}`);
-    const nv = { ...(verbindingen().find(x => x.id === v.id) || v), blijvend: r.blob };
+    const nv = { ...(verbindingen().find(x => x.id === v.id) || v), blijvend: r.blob, blijvendHier: false };   // nieuw: wel naar de cloud (of de kluis)
     bewaarToken(nv, r); return werkV(nv);
   });
 }

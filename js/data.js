@@ -281,7 +281,8 @@ export const afstemmen = { tot: 0 };
  * ze verkeerd zou kunnen opslaan. Ziet een app in de cloud een hoger schema dan hij kent, dan schrijft hij niets meer
  * (cloud.js) en vraagt hij om te verversen: een oudere app overschrijft nooit gegevens van een nieuwere.
  */
-export const SCHEMA = 1;
+export const SCHEMA = 2;   // v211: het hoogste schema dat deze app begrijpt (2 = geheimen in de kluis, zie js/geheimen.js)
+export const SCHEMA_GEWOON = 1;   // wat de app gewoonlijk schrijft (2 alleen als je de geheimen uit de cloud liet wissen)
 export const afstemmenBezig = () => Date.now() < afstemmen.tot;
 export function actueel(item) {
   if (!item?.id) return item;

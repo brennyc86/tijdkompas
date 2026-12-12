@@ -1,5 +1,5 @@
 // Tijdkompas — test v208: schemaversie. Een oudere app overschrijft nooit gegevens van een nieuwere versie.
-//  S1 gewone werking: het gebruikersdocument krijgt schema = SCHEMA, wijzigingen worden opgeslagen
+//  S1 gewone werking: het gebruikersdocument krijgt schema = SCHEMA_GEWOON (1), wijzigingen worden opgeslagen
 //  S2 een nieuwere versie (schema hoger) schreef de gegevens: deze app toont een melding en schrijft niets meer
 //     (geen taak, geen gebruikersdocument), ook niet na een wijziging hier
 // Draai met:  cd tests && node schema.mjs
@@ -77,7 +77,7 @@ const D = await import(ROOT + "/js/data.js");
 // S1
 T("t1").titel = "Gewijzigd"; await schrijfEnWacht();
 if (store.get("lijsten/L1/items/t1")?.titel !== "Gewijzigd") fout("S1: gewone wijziging niet opgeslagen");
-if (store.get("gebruikers/" + U)?.schema !== D.SCHEMA) fout("S1: gebruikersdocument zonder schema " + D.SCHEMA + ": " + store.get("gebruikers/" + U)?.schema);
+if (store.get("gebruikers/" + U)?.schema !== D.SCHEMA_GEWOON) fout("S1: gebruikersdocument zonder schema " + D.SCHEMA_GEWOON + ": " + store.get("gebruikers/" + U)?.schema);
 if (C.schemaStand.teNieuw) fout("S1: ten onrechte 'te nieuw'");
 // S2
 store.set("gebruikers/" + U, { ...store.get("gebruikers/" + U), schema: D.SCHEMA + 1, nieuwVeld: { x: 1 } }); lever(); await wacht(200);

@@ -159,8 +159,14 @@ if (!geweigerd) fout("K5: kluis in een privé-Drive te openen in een beheerde om
 const O = await import(ROOT + "/js/omgeving.js");
 if (O.OMGEVINGEN.testbv.beleid.kluisEigenOpslag !== false || O.OMGEVINGEN.testbv.beleid.koppelenAlleenBeheerder !== true || O.OMGEVINGEN.testbv.beleid.eigenOpslag !== false || O.OMGEVINGEN.live.beleid.kluisEigenOpslag !== true) fout("K5: beleid per omgeving klopt niet");
 // ---------- K4 er gaat niets uit de kluis naar een AI ----------
-const cloudBron = (await import("fs")).readFileSync(ROOT + "/js/cloud.js", "utf8");
-if (/kluis/i.test(cloudBron)) fout("K4: cloud.js (AI-link/brievenbus) gebruikt de kluis");
+// v211: cloud.js kent de kluis zelf niet; alleen geheimen.js leest er de geheimen van Tijdkompas zelf uit (soort "geheim": wat
+// eerder in de cloud stond, zoals de eigen koppellink van een agent), nooit de items die jij erin zet (API-sleutels e.d.).
+const fsm = await import("fs");
+const cloudBron = fsm.readFileSync(ROOT + "/js/cloud.js", "utf8"), gehBron = fsm.readFileSync(ROOT + "/js/geheimen.js", "utf8");
+if (/from\s+["']\.\/kluis\.js["']|kluis\.items|itemWaarde|neemOver/.test(cloudBron)) fout("K4: cloud.js (AI-link/brievenbus) gebruikt de kluis");
+if (/kluis\.items|itemWaarde|neemOver|itemErbij/.test(gehBron) || !/import \{ kluis, geheimenErin, geheimenInMap, opKluis, kluisHaak \} from "\.\/kluis\.js"/.test(gehBron)) fout("K4: geheimen.js leest meer uit de kluis dan de eigen geheimen van Tijdkompas");
+const kluisBron = fsm.readFileSync(ROOT + "/js/kluis.js", "utf8");
+if (!/i\.soort === GEHEIM && typeof i\.ref === "string"/.test(kluisBron)) fout("K4: geheimenInMap filtert niet op soort 'geheim'");
 
 if (fouten.length) { console.log("✗ kluis-test MISLUKT:\n- " + fouten.join("\n- ")); process.exit(1); }
 console.log("✓ kluis-test geslaagd");

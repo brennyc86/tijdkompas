@@ -24,14 +24,15 @@
 // De app blijft werken met één object in het geheugen (opslag.d). Deze module vertaalt dat heen en weer:
 // wijzigingen worden als verschil naar Firestore geschreven, en wijzigingen van anderen komen live binnen.
 import { CONFIG } from "./config.js";
-import { opslag, sessie, uid as nieuwId, startData, isIk, bewaar, wachtNogOp, HP_DB, afstemmenBezig, SCHEMA } from "./data.js";
+import { opslag, sessie, uid as nieuwId, startData, isIk, bewaar, wachtNogOp, HP_DB, afstemmenBezig, SCHEMA, SCHEMA_GEWOON } from "./data.js";
 import { aanvullen, haak, laadOntbrekende, vergeet } from "./schijf.js";
 import { herkenLocatie, maakFeedIcs, telt } from "./plan.js";
 import { vingerafdruk } from "./sync.js";
 import { veiligIcoon, veiligeKleur, veiligId, GRENS } from "./veilig.js";
-import { vergeetSleutels } from "./koppeling.js";
+import { vergeetSleutels, koppelHaak } from "./koppeling.js";
 import { busId, versleutel, ontsleutel } from "./bus.js";
 import { isTest } from "./omgeving.js";   // v196: versleutelde brievenbus voor de AI-link (schil-fase 4)
+import { metGeheimen, zonderGeheimen, geheimHaak, geheimStaat, geheimOntbreekt, SCHEMA_GEHEIM } from "./geheimen.js";   // v211: geheimen naar de kluis
 
 const B = "https://www.gstatic.com/firebasejs/10.14.1/";
 let A = null, F = null, auth = null, db = null;
@@ -209,6 +210,7 @@ const bekend = new Map();       // pad → stabiele JSON zoals laatst gezien/ges
 // veranderde terug naar zijn oude stand zodra er toevallig iets op opslaan wacht (5 dec: AI-statussen en -logboeken weg).
 const basis = new Map();
 let gebouwd = false;
+let basisModus = false;   // v211: naarDocs voor de basis (geheimen zoals ze nu in de cloud staan, zie geheimen.js)
 // Paden die ook in het geheugen (opslag.d) zitten. Alleen die mogen bij opruimen weg: iets wat net binnenkwam
 // en nog niet in het geheugen staat, is niet "door jou verwijderd" maar gewoon nieuw.
 let inGeheugen = new Set();
@@ -631,7 +633,8 @@ function bouw() {
   if (afstemmenBezig()) { clearTimeout(bouwTimer); bouwTimer = setTimeout(bouw, 500); return; }   // v204: eerst het afstemmen met Google/To Do afmaken
   // eigen wijzigingen die nog niet weg zijn eerst versturen; de snapshots daarvan bouwen daarna opnieuw
   if (schrijfTimer) { clearTimeout(schrijfTimer); schrijfTimer = null; if (schrijfVerschil() > 0) return; }
-  const u = gebruikerDoc || {}, volgorde = u.lijstVolgorde || [];
+  // v211: staan de geheimen in de kluis (geheimen: "kluis"), dan hier uit de kluis weer invullen (alleen in het geheugen)
+  const u = metGeheimen(gebruikerDoc || {}) || {}, volgorde = u.lijstVolgorde || [];
   const opSchijf = Object.entries(u.lijstInst || {}).filter(([, x]) => x?.opslag).map(([id]) => id);
   const kop = (id) => lijstDocs.get(id) || u.lijstInst[id];
   const ids = [...lijstDocs.keys(), ...opSchijf.filter(id => !lijstDocs.has(id))].sort((a, b) => {
@@ -662,9 +665,10 @@ function bouw() {
   d.planning = d.planning.map(b => b.titel ? b : { ...b, titel: itemTitel.get(b.item) || titels.blok?.[b.id] || "🔒 Niet geladen" });
   opslag.vervang(d, { stil: true });
   // basis = hoe dít geheugen er als documenten uitziet (na aanvullen), alleen voor taken/projecten en je gebruikersdocument
-  basis.clear(); for (const [k, v] of naarDocs(opslag.d)) if (ITEMPAD.test(k) || k.startsWith("gebruikers/")) {
+  basisModus = true; let basisDocs; try { basisDocs = naarDocs(opslag.d); } finally { basisModus = false; }   // v211: geheimen zoals ze nu in de cloud staan
+  basis.clear(); for (const [k, v] of basisDocs) if (ITEMPAD.test(k) || k.startsWith("gebruikers/")) {
     // v208: staat het schema nog niet (of lager) in de cloud, dan telt het als 'hier gewijzigd' en gaat het mee bij de volgende keer opslaan
-    if (k === "gebruikers/" + sessie.ik && (+gebruikerDoc?.schema || 0) < SCHEMA) { const { schema, ...rest } = v; basis.set(k, stabiel(rest)); }
+    if (k === "gebruikers/" + sessie.ik && (+gebruikerDoc?.schema || 0) < schrijfSchema()) { const { schema, ...rest } = v; basis.set(k, stabiel(rest)); }
     else basis.set(k, stabiel(v));
   }
   gebouwd = true;
@@ -703,14 +707,15 @@ function naarDocs(d) {
   const ik = sessie.ik, docs = new Map();
   const schijfLijst = new Set(d.overzichten.filter(o => o.opslag).map(o => o.id));
   onthoudTitels(d);
-  docs.set("gebruikers/" + ik, schoon({
+  // v211: zonderGeheimen haalt (alleen als je dat koos, en alleen wat in je kluis bevestigd is) de geheimen eruit
+  docs.set("gebruikers/" + ik, schoon(zonderGeheimen({
     locaties: d.locaties, beschikbaar: d.beschikbaar, afwezig: d.afwezig || {}, afspraakRegels: d.afspraakRegels || [], verborgen: d.verborgen || {}, rolKeuzes: d.rolKeuzes || {}, herinneringen: d.herinneringen || {}, buitenOk: d.buitenOk || {}, feeds: d.feeds || [], aiToegang: d.aiToegang || [], aiWacht: d.aiWacht || {}, aiGebruik: d.aiGebruik || {}, aiAanhaak: d.aiAanhaak || {}, aiConcept: d.aiConcept || {}, aiGedeeldOk: d.aiGedeeldOk || {}, aiStilGezien: d.aiStilGezien || {}, aiGelezen: d.aiGelezen || {}, meldingen: d.meldingen || [], meldingNegeer: d.meldingNegeer || [], takenSyncSlot: d.takenSyncSlot || null, boodschappen: d.boodschappen || null, afspraakVerzoeken: d.afspraakVerzoeken || [], afspraakGedaan: d.afspraakGedaan || {}, afspraakPlaats: d.afspraakPlaats || {}, tochTonen: d.tochTonen || {}, medisch: d.medisch || {}, instellingen: d.instellingen, agendas: d.agendas || {},
     extern: Object.fromEntries(Object.entries(d.extern || {}).map(([k, x]) => { const { titel, ...r } = x; return [k, titel !== undefined && !r.th ? { ...r, th: vingerafdruk(titel) } : r]; })),
     reisExtern: d.reisExtern || {}, reistijden: d.reistijden || {},
     planning: (d.planning || []).map(b => schijfLijst.has(b.overzicht) && b.soort !== "reis" ? { ...b, titel: "" } : b),
     // afspraken mét titel: zo ziet elke inlog en elk apparaat van dit Tijdkompas dezelfde agenda
     bezet: (d.bezet || []).map(e => ({ ...e, loc: e.loc ?? (herkenLocatie(e.plaats) || "") })),
-    agendaSync: d.agendaSync || "", gewijzigd: d.gewijzigd || "", schema: SCHEMA,
+    agendaSync: d.agendaSync || "", gewijzigd: d.gewijzigd || "", schema: SCHEMA_GEWOON,
     takenlijsten: d.takenlijsten || {}, takenSync: d.takenSync || "", agendaLinks: d.agendaLinks || [],
     ...(Array.isArray(d.koppelingen) ? { koppelingen: d.koppelingen } : {}),
     // beheerd buiten naarDocs (meerdere inlogs): ongewijzigd laten staan
@@ -723,7 +728,7 @@ function naarDocs(d) {
     lijstInst: Object.fromEntries(d.overzichten.map(o => [o.id, o.opslag
       ? { opslag: o.opslag, naam: o.naam || "", icoon: o.icoon || "", kleur: o.kleur || "", map: o.map || "" }
       : Object.fromEntries(PERSOONLIJK.map(k => [k, o[k] ?? null]))])),
-  }));
+  }, geheimStaat, basisModus ? gebruikerDoc || {} : null)));
   // Andermans lijst of map (niet van jou of je gelinkte accounts): de instellingen zijn van de eigenaar en gaan
   // ongewijzigd terug; jij past alleen leden (jezelf en je gelinkte accounts), je eigen ledenregel en 'mensen' aan.
   for (const o of d.overzichten) {
@@ -821,6 +826,7 @@ export async function feedsBijwerken() {
   if (!cloudGeladen()) return;
   const opHash = await feedHashMag();
   for (const f of opslag.d.feeds || []) {
+    if (geheimOntbreekt(f.id)) continue;   // v211: link staat in je kluis, niet op dit apparaat: niets schrijven
     const ref = F.doc(db, "feeds", opHash ? await feedId(f.id) : f.id);
     const { ics, kern } = maakFeedIcs(feedBlokken(f), { naam: f.naam, titels: f.titels !== false });
     const h = hash(kern);
@@ -1059,6 +1065,7 @@ export async function aiBijwerken() {
   if (!familieBinnen()) return;
   // ook de agenten van je gekoppelde accounts: wat jij hun hier geeft, moet op hún link komen, ook als dat account nu niet open is
   for (const t of alleAgenten()) {
+    if (geheimOntbreekt(t.id)) continue;   // v211: koppellink staat in je kluis, niet op dit apparaat: niets schrijven
     const ref = F.doc(db, "ai", t.id);
     // 'intern' = welke dingen op dit moment op de agent wachten; staat mee op de link, zodat élk venster/account/apparaat
     // kan zien of er iets níeuws bij kwam (en dan het seintje stuurt) — niet afhankelijk van wat dít venster onthield
@@ -1259,7 +1266,7 @@ export async function feedId(sleutel) {
   return btoa(String.fromCharCode(...h)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 const feedHashMag = async () => !alleenBusHaak.isTest() && !appStaat.verouderd && await workerKan("feed-hash");
-export const alleenBusHaak = { isTest: () => isTest };   // voor tests
+export const alleenBusHaak = { isTest: () => isTest, vergeet: () => { alleenBusStand = { tot: 0, ja: false }; } };   // voor tests
 async function alleenBusMag() {
   if (alleenBusHaak.isTest() || appStaat.verouderd || !cloud.gebruiker) return false;
   if (Date.now() < alleenBusStand.tot) return alleenBusStand.ja;
@@ -1281,6 +1288,7 @@ async function busPost(sleutel) {
 
 /** Nog niet verwerkte meldingen van een AI (gewone link én versleutelde brievenbus), oudste eerst */
 export async function aiMeldingen(sleutel) {
+  if (geheimOntbreekt(sleutel)) return [];   // v211: zie geheimen.js
   const s = await F.getDocs(F.collection(db, "ai", sleutel, "meldingen"));
   return [...s.docs.map(x => ({ ...x.data(), id: x.id })), ...await busPost(sleutel)].sort((a, b) => String(a.tijd?.toDate?.()?.toISOString?.() || "").localeCompare(String(b.tijd?.toDate?.()?.toISOString?.() || "")));
 }
@@ -1308,6 +1316,28 @@ export function planSchrijven() {
   clearTimeout(schrijfTimer);
   schrijfTimer = setTimeout(() => { schrijfTimer = null; schrijfVerschil(); }, 400);
 }
+/** v211: het schema dat deze app nu schrijft: 1 gewoon, 2 als de geheimen in de kluis staan (dan schrijft een oudere app niets meer) */
+const schrijfSchema = () => geheimStaat.actief ? SCHEMA_GEHEIM : SCHEMA_GEWOON;
+// v211: wat geheimen.js van de cloud nodig heeft
+koppelHaak.geheimenInKluis = () => geheimStaat.actief;
+Object.assign(geheimHaak, {
+  isTest: () => alleenBusHaak.isTest(),
+  workerKan198: () => alleenBusMag(),
+  familieAantal: () => echteFamilie().length,
+  klaar: () => !!cloud.gebruiker && gebouwd && allesEchtGeladen() && !schemaStand.teNieuw,
+  d: () => opslag.d,
+  opnieuwBouwen: () => { if (gebouwd) bouwStraks(); },
+  // nu wegschrijven en wachten tot de cloud het document laat zien zoals bedoeld (hooguit ~15 s)
+  schrijf: async () => { clearTimeout(schrijfTimer); schrijfTimer = null; schrijfVerschil(); },
+  serverDoc: async () => {
+    for (let i = 0; i < 15; i++) {
+      await new Promise(r => setTimeout(r, i ? 1000 : 300));
+      const x = await F.getDocFromServer(F.doc(db, "gebruikers", sessie.ik)).then(s => s.data(), () => null);
+      if (x && (x.geheimen === "kluis") === !!geheimStaat.actief) return x;
+    }
+    return await F.getDocFromServer(F.doc(db, "gebruikers", sessie.ik)).then(s => s.data(), () => null);
+  },
+});
 /** v208: staat er in de cloud een hoger schema dan deze app kent, dan niets meer schrijven (zie data.js SCHEMA) */
 export const schemaStand = { teNieuw: false, schema: 0 };
 function schemaControle(doc) {

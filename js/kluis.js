@@ -23,6 +23,10 @@ export const KLUISBESTAND = "tijdkompas-kluis.json";
 export const SLEUTELBESTAND = "tijdkompas-kluissleutel.json";
 export const ITER = 600000;
 export const SOORTEN = { ailink: "Koppellink AI-agent", api: "API-sleutel (automatische AI)", token: "Token", anders: "Anders" };
+// v211: geheimen die Tijdkompas zelf gebruikt (uit je gebruikersdocument: AI-links, seintjes, abonneerlinks, agendalinks,
+// blijvende Google-koppeling), met een vaste verwijzing 'ref'. Niet in de gewone lijst en niet met de hand weg te halen
+// (zie js/geheimen.js): de app heeft ze nodig zodra de kopie in de Tijdkompas-cloud gewist is.
+export const GEHEIM = "geheim";
 const MIN_WACHTWOORD = 12;
 const enc = new TextEncoder(), dec = new TextDecoder();
 const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
@@ -283,7 +287,8 @@ export async function itemWaarde(id, waarde) {
   i.waarde = waarde; log(i, "Waarde vervangen"); await bewaarKluis();
 }
 export async function itemWeg(id) {
-  const i = vind(id); kluis.weg[id] = new Date(kluisHaak.nu()).toISOString(); kluis.items = kluis.items.filter(x => x !== i); await bewaarKluis();
+  const i = vind(id);
+  if (i.soort === GEHEIM) throw new Error("dit geheim gebruikt Tijdkompas zelf; het gaat weg als je het in Tijdkompas weghaalt (agent, link of koppeling)"); kluis.weg[id] = new Date(kluisHaak.nu()).toISOString(); kluis.items = kluis.items.filter(x => x !== i); await bewaarKluis();
 }
 /**
  * Geheimen die Tijdkompas nu al bewaart in de kluis zetten (kopie, als reserve): per agent de koppellink (gewoon + versleuteld) en
@@ -303,3 +308,33 @@ export async function neemOver(agenten) {
   if (n) await bewaarKluis();
   return n;
 }
+
+// ---------- v211: geheimen van Tijdkompas zelf (js/geheimen.js) ----------
+/** Wat er nu in de MAP staat (opnieuw gelezen en ontsleuteld, niet uit het geheugen): Map(ref → waarde) */
+export async function geheimenInMap() {
+  if (kluis.status !== "open" || !sleutel) throw new Error("de kluis is niet open");
+  const b = await leesBestand(kluis.v);
+  if (!b) return new Map();
+  if (kenmerk(b.kdf) !== kenmerk(kdf)) throw new Error("de kluis is op een ander apparaat opnieuw beveiligd; open hem opnieuw");
+  const x = await open(sleutel, b);
+  return new Map((x.items || []).filter(i => i && i.soort === GEHEIM && typeof i.ref === "string" && typeof i.waarde === "string" && !(x.weg || {})[i.id]).map(i => [i.ref, i.waarde]));
+}
+/**
+ * Geheimen [{ ref, naam, waarde }] in de kluis zetten of bijwerken (per ref), wegschrijven en teruglezen uit de map.
+ * Haalt nooit iets weg. Geeft Map(ref → waarde) zoals het daarna in de map staat (alleen dát telt als 'bevestigd').
+ */
+export async function geheimenErin(lijst) {
+  if (kluis.status === "geen") await kluisMaak();
+  if (kluis.status !== "open" || !sleutel) throw new Error("de kluis is niet open");
+  let n = 0;
+  for (const g of lijst) {
+    if (!g?.ref || typeof g.waarde !== "string" || !g.waarde || g.waarde.length > 8000) continue;
+    const er = kluis.items.find(i => i.soort === GEHEIM && i.ref === g.ref);
+    if (er) { if (er.waarde !== g.waarde) { er.waarde = g.waarde; er.naam = String(g.naam || er.naam).slice(0, 80); log(er, "Bijgewerkt vanuit Tijdkompas"); n++; } continue; }
+    const i = { id: nieuwId(), naam: String(g.naam || g.ref).slice(0, 80), soort: GEHEIM, ref: g.ref, waarde: g.waarde, voor: String(g.voor || ""), notitie: "", log: [] };
+    log(i, "Overgenomen uit de Tijdkompas-cloud"); kluis.items.push(i); n++;
+  }
+  if (n) await bewaarKluis();
+  return geheimenInMap();
+}
+

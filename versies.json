@@ -1,6 +1,10 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 211, "datum": "2026-12-12", "wijzigingen": [
+      "Geheimen van Tijdkompas zelf (koppellinks en seintjes van AI-agenten, abonneerlinks, agendalinks, blijvende Google-koppeling) gaan als kopie in je sleutelkluis, in je eigen map.",
+      "Daarna kun je de oude kopie in de Tijdkompas-cloud laten wissen (Instellingen → Agenda's & accounts → Sleutelkluis). Alleen op tijdkompas.nl, alleen na je akkoord, en terugzetten kan altijd."
+    ] },
     { "v": 210, "datum": "2026-12-12", "wijzigingen": [
       "Updates per omgeving: in een beheerde omgeving (zoals TEST BV) kies je zelf wanneer je bijwerkt. Een balk meldt 'Update naar vX beschikbaar', met wat er verandert.",
       "Vóór het bijwerken maakt Tijdkompas een herstelpunt van je gegevens (en een kopie in je eigen opslag als die aan staat).",

@@ -13,6 +13,7 @@ export const linkBron = (l) => "link:" + l.id;
 export async function verversLinks(netwerk = []) {
   const fouten = [];
   for (const l of d().agendaLinks || []) {
+    if (!l.url) continue;   // v211: adres staat in je kluis, niet op dit apparaat (zie geheimen.js); de afspraken blijven staan
     try {
       const url = CONFIG.icsProxy ? `${CONFIG.icsProxy.replace(/\/$/, "")}/?url=${encodeURIComponent(l.url)}` : l.url.replace(/^webcals?:\/\//i, "https://");
       const r = await fetch(url, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" });

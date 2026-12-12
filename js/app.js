@@ -29,6 +29,7 @@ import { bestandenKunnen, bestandUpload, bestandLink, bestandWeg, bestandAccept,
 import { VERVOER, vervoer, bron as routeBron, routeStand, mapsSleutel, routesAan, opRoute, wisRoutes, isFysiek, routeUitleg, reistijdenLijst, reistijdWeg, reistijdZelf, isKamer, reistijd as routeReistijd } from "./route.js";
 import { familieSchrijfAgendas, verzoekenVoorMij, verzoekGedaan, idToken } from "./cloud.js";
 import { busUrl, busFout } from "./cloud.js";   // v196: versleutelde brievenbus voor de AI-link
+import { geheimStaat, opGeheimen, startGeheimen, kopieerNaarKluis, wissenMag, wisCloudKopie, zetTerugInCloud, nietBevestigd, ontbrekend } from "./geheimen.js";   // v211: geheimen uit de cloud naar de kluis
 import { kluis, kluisStart, kluisMaak, kluisOpen, kluisDicht, kluisVernieuw, kluisWachtwoordZet, kluisZonderWachtwoord, kluisOpnieuw, itemErbij, itemWeg, itemWaarde, neemOver, opKluis, SOORTEN as KLUISSOORTEN } from "./kluis.js";   // v201: sleutelkluis
 import { appStaat, laadFouten, allesEchtGeladen, alleAgenten, aiSein, seinVastleggen, aiLijstMag, aiGedeeldAan, lijstAlleenFamilie, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieBotsKeuzes, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, losVanHoofd, losVanHoofdMogelijk, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink,
          koppel as koppelStaat, vraagKoppelcode, gebruikKoppelcode, beantwoordKoppel, stopKoppelcode, stuurBevestiging, controleerBevestiging } from "./cloud.js";
@@ -3361,6 +3362,12 @@ async function kluisActie(a, el) {
     else if (a === "kluisWeg") { if (confirm("Dit item uit de kluis verwijderen?")) await itemWeg(id); }
     else if (a === "kluisVervang") { const v = prompt("Nieuwe waarde (wordt versleuteld opgeslagen)"); if (v) await itemWaarde(id, v); }
     else if (a === "kluisKopieer") { const i = kluis.items.find(x => x.id === id); await navigator.clipboard?.writeText(i?.waarde || ""); toast("Gekopieerd"); }
+    else if (a === "geheimKopieer") { const ok = await kopieerNaarKluis(); geheimTel = null; toast(ok ? "Geheimen staan (bevestigd) in je kluis" : "Kopiëren lukte niet" + (geheimStaat.fout ? ": " + geheimStaat.fout : " (is de kluis open en alles geladen?)")); render(); }
+    else if (a === "geheimWis") {
+      if (!confirm("Oude kopie in de Tijdkompas-cloud wissen?\n\nJe koppellinks, seintjes, abonneerlinks, agendalinks en blijvende koppelingen staan dan alleen nog in je kluis (in je eigen map). Tijdkompas leest ze daar op elk apparaat uit.\n\nLet op:\n• Op een apparaat zonder kluis (geen 'Je eigen opslag') werken AI-links en agendalinks dan niet.\n• Een oudere versie van Tijdkompas slaat daarna niets meer op voor dit account; ververs dan die pagina.\n• Vooraf wordt alles in je kluis gecontroleerd; wat er niet bevestigd in staat, blijft in de cloud.\n• Terugzetten kan altijd met 'Terugzetten in de Tijdkompas-cloud'.")) return;
+      el.disabled = true; const r = await wisCloudKopie(); geheimTel = null; geheimMag = null; toast(r.tekst); render();
+    }
+    else if (a === "geheimTerug") { if (!confirm("Je geheimen weer (ook) in de Tijdkompas-cloud zetten, zoals vóór versie 211?")) return; const r = await zetTerugInCloud(); geheimTel = null; geheimMag = null; toast(r.tekst); render(); }
     else if (a === "kluisOverneem") { const n = await neemOver(kluisAgenten()); toast(n ? `${n} ${n === 1 ? "item" : "items"} in de kluis gezet of bijgewerkt` : "Alles stond er al"); }
   } catch (e) { toast("Kluis: " + (e.message || e)); }
 }
@@ -3406,8 +3413,9 @@ function kluisBlok() {
       ${ag.length ? `<button class="knop klein" data-actie="kluisOverneem" title="Kopie van de koppellink van elke agent en de API-sleutel van de automatische AI in de kluis zetten (reserve)">Koppellinks en API-sleutels overnemen</button>` : ""}
       ${metWw ? `<button class="knop klein" data-actie="kluisDicht">Dichtdoen</button>` : ""}
       <button class="knop klein gevaar" data-actie="kluisVergeet" title="Dichtdoen en de onthouden sleutel van dit apparaat wissen">Vergeet op dit apparaat</button></div>
-    <div class="lijst kluislijst">${kluis.items.length ? kluis.items.slice().sort((a, b) => a.naam.localeCompare(b.naam)).map(item).join("") : `<div class="leeg">Nog niets in de kluis.</div>`}</div>
+    <div class="lijst kluislijst">${kluis.items.some(i => i.soort !== "geheim") ? kluis.items.filter(i => i.soort !== "geheim").sort((a, b) => a.naam.localeCompare(b.naam)).map(item).join("") : `<div class="leeg">Nog niets in de kluis.</div>`}</div>
     ${nieuwForm}
+    ${geheimenBlok()}
     <details class="kluisextra"><summary>Extra beveiliging${metWw ? " (aan)" : ""}</summary>
       <p class="hint">${metWw ? "Je kluis opent alleen met je kluiswachtwoord. Wachtwoord wijzigen kan hieronder; weghalen zet de kluis terug op 'inloggen is genoeg'."
         : `Standaard is inloggen met ${g ? "je Google-account" : "je Microsoft-account"} genoeg. Wie dat account overneemt, kan dus ook de kluis openen.
@@ -3415,6 +3423,28 @@ function kluisBlok() {
       ${ww(metWw ? "Wachtwoord wijzigen" : "Kluiswachtwoord instellen", "kluisWwZet", true)}
       ${metWw ? `<button class="knop klein" data-actie="kluisWwWeg">Wachtwoord weghalen</button>` : ""}</details>`;
 }
+// v211: geheimen van Tijdkompas zelf (uit je gebruikersdocument) naar de kluis, en de oude kopie in de cloud wissen (na akkoord)
+let geheimTel = null, geheimMag = null;
+function geheimenBlok() {
+  if (!ingelogd()) return "";
+  if (geheimTel === null) { geheimTel = -1; nietBevestigd(d()).then(l => { geheimTel = l.length; render(); }); wissenMag().then(m => { geheimMag = m; render(); }); }
+  const n = geheimStaat.bevestigd.size, open = geheimTel > 0 ? geheimTel : 0, mist = ontbrekend(d());
+  const tekst = geheimStaat.actief
+    ? `<p>✅ <b>De oude kopie in de Tijdkompas-cloud is gewist.</b> Je koppellinks, seintjes, abonneerlinks, agendalinks en blijvende koppelingen staan alleen nog in je kluis (${n}).</p>`
+    : `<p>${n} ${n === 1 ? "geheim staat" : "geheimen staan"} als kopie in je kluis${open ? `, ${open} nog niet` : ""}. Ze staan daarnaast ook nog in de Tijdkompas-cloud (zoals altijd).</p>`;
+  return `<details class="kluisextra geheimen" ${geheimStaat.open ? "open" : ""}><summary>🗝️ Geheimen van Tijdkompas zelf${geheimStaat.actief ? " (alleen in je kluis)" : ""}</summary>
+    <p class="hint">Tijdkompas bewaart een paar geheimen voor je: de koppellinks van je AI-agenten en hun seintje, je abonneerlinks, de adressen van geabonneerde agenda's en de vernieuwsleutel van een blijvende Google-koppeling. Tot nu toe staan die (beveiligd) in de Tijdkompas-cloud. Ze gaan vanzelf ook als kopie in je kluis; daarna kun je de kopie in de cloud laten wissen.</p>
+    ${tekst}
+    ${geheimStaat.fout ? `<div class="hint" style="color:var(--oranje)">⚠️ ${esc(geheimStaat.fout)}</div>` : ""}
+    ${mist.length ? `<div class="hint" style="color:var(--oranje)">⚠️ Op dit apparaat ontbreken: ${esc(mist.join(", "))}. Open de kluis om ze te gebruiken.</div>` : ""}
+    <div class="kluisform"><button class="knop klein" data-actie="geheimKopieer" ${geheimStaat.bezig ? "disabled" : ""}>${geheimStaat.bezig ? "Bezig…" : "Naar je kluis kopiëren"}</button>
+    ${geheimStaat.actief ? `<button class="knop klein" data-actie="geheimTerug">Terugzetten in de Tijdkompas-cloud</button>`
+      : `<button class="knop klein gevaar" data-actie="geheimWis" ${geheimMag?.mag ? "" : "disabled"}>Oude kopie in de Tijdkompas-cloud wissen</button>`}</div>
+    ${!geheimStaat.actief && geheimMag && !geheimMag.mag ? `<p class="hint">Wissen kan nog niet: ${esc(geheimMag.waarom)}</p>` : ""}
+  </details>`;
+}
+opGeheimen(() => { geheimTel = null; if (location.hash.startsWith("#instellingen") && !document.activeElement?.matches?.("input,select,textarea")) render(); });
+document.addEventListener("toggle", (e) => { if (e.target?.matches?.("details.geheimen")) geheimStaat.open = e.target.open; }, true);
 /** Agenten met hun koppellinks en (uit het seintje) de API-sleutel van de automatische AI, voor 'overnemen' in de kluis */
 function kluisAgenten() {
   return alleAgenten().filter(a => !a.vanUid).map(t => {
@@ -7269,6 +7299,9 @@ startSchijf();
 startSchil();
 startSchilLijst();
 kluisStart(); opKluis(() => { if (location.hash.startsWith("#instellingen")) render(); });
+// v211: geheimen naar de kluis (kopie; wissen uit de cloud alleen na akkoord). Na een wijziging (bijv. nieuwe agent) binnen een minuut.
+startGeheimen();
+{ let t = null; opslag.luister(() => { clearTimeout(t); t = setTimeout(() => kopieerNaarKluis(), 60e3); }); }
 startWelkom({ cloud, opCloud, cloudStart, login, foutTekst, uitloggen, toast, render, verbindingen: alleVerbindingen, voorbereiden, koppelingenWeg: vergeetSleutels,
   accountVenster: () => $("#accountKnop").click() });
 verbindingen().filter(isVerlopen).forEach(v => verlopenSessies.set(v.id, v));
