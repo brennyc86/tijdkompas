@@ -1,5 +1,5 @@
 // Tijdkompas service worker: netwerk eerst, cache als terugval (offline bruikbaar)
-const CACHE = "tijdkompas-v212";
+const CACHE = "tijdkompas-v214";
 const SCHIL = ["./", "index.html", "style.css", "js/app.js", "js/data.js", "js/plan.js", "js/koppeling.js", "js/sync.js", "js/takensync.js", "js/cloud.js", "js/schijf.js", "js/emoji.js", "js/ailogo.js", "js/config.js", "js/veilig.js", "js/boodschappen.js", "js/prijzen.js", "js/route.js", "js/adres.js", "js/kader.js", "js/bestanden.js", "js/testlink.js", "js/bekijk.js", "js/spraak.js", "js/aanhaak.js", "js/toestemming.js", "js/welkom.js", "js/overzetten.js", "js/omgeving.js", "js/schil.js", "js/schillijst.js", "js/bus.js", "js/kluis.js", "js/update.js", "js/geheimen.js", "js/profiel.js", "bekijk.html", "ai-verklaring.html", "js/vendor/msal-browser-3.28.1.min.js", "auth.html", "icon.svg", "manifest.webmanifest", "manifest-test.webmanifest", "manifest-testbv.webmanifest"];
 // v210 updatekanaal per omgeving: moet gelijk zijn aan beleid.update in js/omgeving.js (tests/update.mjs controleert dat).
 // auto = zoals altijd (netwerk eerst, nieuwe versie meteen); handmatig / pin:vNNN / uitgesteld:Nd = de app blijft op de gekozen

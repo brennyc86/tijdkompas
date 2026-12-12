@@ -60,8 +60,9 @@ store.set("lijsten/L3", { naam: "Weg", eigenaar: U, leden: [U], ledenInfo: {} })
 store.set("lijsten/L1/items/t1", { titel: "Presentatie", type: "taak", status: "open", bestanden: [bm(B1, { van: "ai", door: "Claude" })], ai: { aan: true, agent: "a1", status: "open", deeltaken: [], log: [], chat: [] } });
 store.set("lijsten/L1/items/t2", { titel: "Verhuist", type: "taak", status: "open", bestanden: [bm(B2)] });
 store.set("lijsten/L3/items/t3", { titel: "In weg-lijst", type: "taak", status: "open", bestanden: [bm(B3)] });
+store.set("lijsten/L2/items/t4", { titel: "Foto's delen", type: "taak", status: "open", ai: { aan: true, agent: "a1", status: "open", deeltaken: [], log: [], chat: [] } });
 
-const { opslag } = await import(ROOT + "/js/data.js");
+const { opslag, bewaar } = await import(ROOT + "/js/data.js");
 const C = await import(ROOT + "/js/cloud.js");
 const Bst = await import(ROOT + "/js/bestanden.js");
 const { CONFIG } = await import(ROOT + "/js/config.js");
@@ -113,6 +114,56 @@ if (T("t1")?.bestanden?.[0]?.id !== B1) fout("laden: bestanden van de taak niet 
   if (!b || b.id !== B1 || b.naam !== B1 + ".pdf" || b.van !== "agent" || b.door !== "Claude") fout("AI-link: bestand niet (goed) bij de taak: " + JSON.stringify(kaart?.bestanden));
   if (b && "url" in b) fout("AI-link: de app zet zelf een link (dat doet het doorgeefluik, vers)");
   if (!json.uitleg.some(r => /\/bestand\?taak=/.test(r))) fout("AI-link: uitleg over bestanden terugzetten ontbreekt");
+}
+
+// ---------- 2b. v213 spoedfix: foto's bij een taak die het taakvenster nog als oude kopie vasthoudt ----------
+// Het venster houdt de taak vast van toen het openging. Elke synchronisatie (een seintje van een ander apparaat, het bewaren van
+// een concept-antwoord als de telefoon de foto-kiezer opent, het uploaden van de eerste foto zelf) bouwt alle taken opnieuw op als
+// nieuwe objecten. De oude code (app.js t/m v208) zette het bestand in die oude kopie: upload gelukt, in het venster te zien, maar
+// nooit bij de taak in de cloud en dus ook niet op de AI-link. Met TK_ZONDER_FIX=1 draait deze test de oude code (en faalt hij).
+{
+  const oudeManier = async (x, files) => {   // letterlijk de lus uit app.js v208 (bestandenToevoegen)
+    for (const f of files) { try { const b = await Bst.bestandUpload(x, f); x.bestanden = [...(x.bestanden || []), b]; bewaar(); } catch {} }
+    return { gelukt: [], mislukt: [] };
+  };
+  const toevoegen = process.env.TK_ZONDER_FIX ? oudeManier : Bst.bestandenToevoegen;
+  opslag.luister(({ stil } = {}) => { if (!stil) C.planSchrijven(); });   // zoals app.js: bewaren = straks naar de cloud
+  if (typeof toevoegen !== "function") fout("bestandenToevoegen ontbreekt in js/bestanden.js");
+  const venster = T("t4");                                     // zoals het taakvenster hem vasthoudt
+  store.set("lijsten/L2/items/t9", { titel: "Van een ander apparaat", type: "taak", status: "open" }); lever(); await wacht(150);
+  if (T("t4") === venster) fout("opzet: de cloud bouwde de taken niet opnieuw op (dan test dit niets)");
+  let n = 0;
+  antwoord = async (u) => {
+    if (u.pathname !== "/bestand") return new Response("{}", { status: 404 });
+    n++; lever(); await wacht(100);                            // tijdens het uploaden bouwt de cloud alles opnieuw op
+    return new Response(JSON.stringify({ bestand: { id: "bfoto000000" + n, naam: `IMG_000${n}.jpg`, grootte: 2500000, type: "image/jpeg", tijd: "2026-12-12T15:57:0" + n + ".000Z" } }));
+  };
+  const foto = (naam) => ({ name: naam, size: 2500000, type: "image/jpeg" });
+  const r = typeof toevoegen === "function" ? await toevoegen(venster, [foto("IMG_0001.jpg"), foto("IMG_0002.jpg")]).catch(e => (fout("toevoegen: " + e.message), {})) : {};
+  await wacht(800);
+  const inCloud = (store.get("lijsten/L2/items/t4")?.bestanden || []).map(b => b.id);
+  const inGeheugen = (T("t4")?.bestanden || []).map(b => b.id);
+  for (const id of ["bfoto0000001", "bfoto0000002"]) {
+    if (!inGeheugen.includes(id)) fout(`oude kopie: ${id} niet bij de echte taak (wel geüpload, dus kwijt): ${JSON.stringify(inGeheugen)}`);
+    if (!inCloud.includes(id)) fout(`oude kopie: ${id} niet in de cloud: ${JSON.stringify(inCloud)}`);
+  }
+  if (!process.env.TK_ZONDER_FIX && (r.gelukt?.length !== 2 || r.mislukt?.length)) fout("toevoegen: uitkomst klopt niet " + JSON.stringify(r));
+  const ag = opslag.d.aiToegang[0]; const toegangVoor = ag.toegang; ag.toegang = ["L1", "L2"];
+  const kaart = JSON.parse(C.aiDocVoor(ag, "", U).doc.json).taken.find(t => t.id === "t4");
+  ag.toegang = toegangVoor;
+  const opLink = (kaart?.bestanden || []).filter(b => b.van === "eigenaar").map(b => b.id);
+  if (!["bfoto0000001", "bfoto0000002"].every(id => opLink.includes(id))) fout("AI-link: de foto's van de eigenaar staan er niet bij: " + JSON.stringify(kaart?.bestanden));
+  // een mislukte upload: uitkomst met de reden (de app laat die als waarschuwing staan), de rest gaat door
+  if (!process.env.TK_ZONDER_FIX) {
+    antwoord = (u) => u.pathname === "/bestand" ? new Response(JSON.stringify({ fout: "Bestand is te groot (hooguit 20 MB)" }), { status: 413 }) : new Response("{}", { status: 404 });
+    const r2 = await Bst.bestandenToevoegen(T("t4"), [foto("IMG_0003.jpg"), { name: "virus.exe", size: 10, type: "" }]).catch(e => (fout("toevoegen (fout): " + e.message), {}));
+    if (r2.mislukt?.length !== 2 || r2.gelukt?.length || !/te groot/.test(r2.mislukt?.[0]?.reden) || r2.mislukt?.[0]?.naam !== "IMG_0003.jpg" || !/kan niet/.test(r2.mislukt?.[1]?.reden || ""))
+      fout("mislukte upload: geen duidelijke uitkomst " + JSON.stringify(r2));
+    if ((T("t4")?.bestanden || []).length !== 2) fout("mislukte upload: toch iets bij de taak gezet");
+    // node kent geen <img>/canvas: verkleinen laat het bestand dan ongemoeid (in de browser: tests/foto-verkleinen.mjs)
+    const f = foto("IMG_0004.HEIC");
+    if (await Bst.verkleinFoto(f) !== f) fout("verkleinFoto zonder browser: bestand niet ongemoeid gelaten");
+  }
 }
 
 // ---------- 3. weggooien, verplaatsen, lijst weg ----------

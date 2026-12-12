@@ -1,6 +1,10 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 214, "datum": "2026-12-12", "wijzigingen": [
+      "Foto's en andere bestanden die je bij een taak zette, kwamen soms niet bij de taak terecht (wel geüpload en even te zien, maar niet bewaard en niet zichtbaar voor de AI-agent). Opgelost (zelfde als v213 op tijdkompas.nl).",
+      "Grote foto's worden vóór het uploaden verkleind (hooguit 2560 pixels, JPEG); iPhone-foto's (HEIC) worden JPEG als je browser dat kan. Lukt een upload niet, dan blijft de melding staan, met de reden."
+    ] },
     { "v": 212, "datum": "2026-12-12", "wijzigingen": [
       "Werk je met twee eigen accounts (bijv. privé en werk)? Dan kan je werkaccount nu ook schrijven in de map Tijdkompas van je privé-account, de hoofdopslag. Je geeft daarvoor op dat apparaat één keer toestemming; vaak gaat dat vanzelf.",
       "Je ziet een wachtrij met wat er naar de hoofdopslag gaat: wat klaarstaat, wat gelukt is, en wat mislukte en waarom. Tijdkompas probeert het later vanzelf opnieuw.",
