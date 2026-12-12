@@ -32,7 +32,7 @@ import { veiligIcoon, veiligeKleur, veiligId, GRENS } from "./veilig.js";
 import { vergeetSleutels, koppelHaak } from "./koppeling.js";
 import { busId, versleutel, ontsleutel } from "./bus.js";
 import { isTest } from "./omgeving.js";   // v196: versleutelde brievenbus voor de AI-link (schil-fase 4)
-import { metGeheimen, zonderGeheimen, geheimHaak, geheimStaat, geheimOntbreekt, SCHEMA_GEHEIM } from "./geheimen.js";   // v211: geheimen naar de kluis
+import { metGeheimen, zonderGeheimen, geheimHaak, geheimStaat, geheimOntbreekt, SCHEMA_GEHEIM, metFamilieGeheimen } from "./geheimen.js";   // v211: geheimen naar de kluis
 
 const B = "https://www.gstatic.com/firebasejs/10.14.1/";
 let A = null, F = null, auth = null, db = null;
@@ -392,6 +392,17 @@ function opnieuw() { stop(); if (auth.currentUser) aangemeld(auth.currentUser).c
 const familieDocs = new Map(), familieSubs = new Map();
 /** Alleen voor tests (tests/vandaag-agenda.mjs): het meegelezen document van een gelinkt account nabootsen; alleen in het geheugen,
  *  schrijft niets naar Firestore. null = weghalen. */
+/** v212: gebruikersdocument van jezelf of van een account van je profiel (zoals jij het mag lezen), of null */
+export const docVan = (u) => (u && u === sessie.ik ? gebruikerDoc : familieDocs.get(u)) || null;
+/** v212: profiel = jij + je gelinkte accounts (wederzijds), en wie het hoofd is */
+export const profiel = () => ({ ik: sessie.ik, hoofd: cloud.hoofdUid || sessie.ik, leden: cloud.gebruiker ? echteFamilie() : [] });
+/** v212: velden in je EIGEN gebruikersdocument zetten (merge, diep). Alleen velden die naarDocs niet kent (hoofdopslag, kluisPlek,
+ *  kluisLeest): oudere versies laten ze staan (zij schrijven alleen hun eigen velden, als verschil). */
+export async function zetEigenVelden(velden) {
+  if (!cloud.gebruiker || !sessie.ik) throw new Error("Log eerst in");
+  if (schemaStand.teNieuw) throw new Error("een nieuwere versie van Tijdkompas gebruikte deze gegevens; ververs de pagina");
+  await F.setDoc(F.doc(db, "gebruikers", sessie.ik), velden, { merge: true });
+}
 export function testFamilieDoc(u, x) { if (x) familieDocs.set(u, x); else familieDocs.delete(u); }
 function abonneerFamilie() {
   const andere = cloud.familie.filter(u => u !== sessie.ik);
@@ -1035,8 +1046,13 @@ export function aiLater(ms = 3000) {
 /** AI-agenten van je gekoppelde accounts: die kun je ook een taak geven (vanUid = het account dat hem maakte) */
 export function familieAgenten() {
   const uit = [], eigen = new Set((opslag.d.aiToegang || []).map(t => t.aid));
-  for (const [u, x] of familieDocs) for (const t of Array.isArray(x.aiToegang) ? x.aiToegang : [])
-    if (t?.id && t.aid && !eigen.has(t.aid) && !uit.some(y => y.aid === t.aid)) uit.push({ ...t, vanUid: u, email: emailVan(u), ...(x.aiAanhaak?.[t.aid] ? { aanhaakFam: x.aiAanhaak[t.aid] } : {}) });
+  for (const [u, x0] of familieDocs) {
+    // v212: staan de geheimen van dat account in zijn kluis, dan hier ingevuld uit die kluis (als dit apparaat hem mag lezen);
+    // anders is de koppellink alleen een hash: dan 'geheimWeg' (wel kiezen bij een taak, maar niets naar ai/<hash> schrijven)
+    const { doc: x, ontbreekt } = metFamilieGeheimen(u, x0);
+    for (const t of Array.isArray(x.aiToegang) ? x.aiToegang : [])
+      if (t?.id && t.aid && !eigen.has(t.aid) && !uit.some(y => y.aid === t.aid)) uit.push({ ...t, vanUid: u, email: emailVan(u), ...(x.aiAanhaak?.[t.aid] ? { aanhaakFam: x.aiAanhaak[t.aid] } : {}), ...(ontbreekt.has(t.id) || t.geheim ? { geheimWeg: true } : {}) });
+  }
   return uit;
 }
 /** Eigen agenten + die van je gekoppelde accounts */
@@ -1065,7 +1081,7 @@ export async function aiBijwerken() {
   if (!familieBinnen()) return;
   // ook de agenten van je gekoppelde accounts: wat jij hun hier geeft, moet op hún link komen, ook als dat account nu niet open is
   for (const t of alleAgenten()) {
-    if (geheimOntbreekt(t.id)) continue;   // v211: koppellink staat in je kluis, niet op dit apparaat: niets schrijven
+    if (geheimOntbreekt(t.id) || t.geheimWeg) continue;   // v211: koppellink staat in je kluis (v212: of die van je gelinkte account), niet op dit apparaat: niets schrijven
     const ref = F.doc(db, "ai", t.id);
     // 'intern' = welke dingen op dit moment op de agent wachten; staat mee op de link, zodat élk venster/account/apparaat
     // kan zien of er iets níeuws bij kwam (en dan het seintje stuurt) — niet afhankelijk van wat dít venster onthield
@@ -1324,6 +1340,8 @@ Object.assign(geheimHaak, {
   isTest: () => alleenBusHaak.isTest(),
   workerKan198: () => alleenBusMag(),
   familieAantal: () => echteFamilie().length,
+  familieLeden: () => echteFamilie().filter(u => u !== sessie.ik).map(u => ({ uid: u, email: emailVan(u), doc: familieDocs.get(u) || null })),
+  ik: () => sessie.ik,
   klaar: () => !!cloud.gebruiker && gebouwd && allesEchtGeladen() && !schemaStand.teNieuw,
   d: () => opslag.d,
   opnieuwBouwen: () => { if (gebouwd) bouwStraks(); },

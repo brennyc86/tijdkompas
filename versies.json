@@ -1,6 +1,12 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 212, "datum": "2026-12-12", "wijzigingen": [
+      "Werk je met twee eigen accounts (bijv. privé en werk)? Dan kan je werkaccount nu ook schrijven in de map Tijdkompas van je privé-account, de hoofdopslag. Je geeft daarvoor op dat apparaat één keer toestemming; vaak gaat dat vanzelf.",
+      "Je ziet een wachtrij met wat er naar de hoofdopslag gaat: wat klaarstaat, wat gelukt is, en wat mislukte en waarom. Tijdkompas probeert het later vanzelf opnieuw.",
+      "Je werkaccount kan je AI-agenten blijven gebruiken, ook als de geheimen van je hoofdaccount alleen nog in de kluis staan. Die kopie in de cloud wissen kan daarom nu ook met gelinkte accounts, maar alleen als elk gelinkt account aantoonbaar je kluis kan lezen.",
+      "Nieuw scherm Hoofdopslag (Instellingen → Agenda's & accounts): kies welke Drive of OneDrive de hoofdopslag is. Bij wisselen zet Tijdkompas eerst alles op de nieuwe plek en controleert het; op de oude plek wordt niets gewist."
+    ] },
     { "v": 211, "datum": "2026-12-12", "wijzigingen": [
       "Geheimen van Tijdkompas zelf (koppellinks en seintjes van AI-agenten, abonneerlinks, agendalinks, blijvende Google-koppeling) gaan als kopie in je sleutelkluis, in je eigen map.",
       "Daarna kun je de oude kopie in de Tijdkompas-cloud laten wissen (Instellingen → Agenda's & accounts → Sleutelkluis). Alleen op tijdkompas.nl, alleen na je akkoord, en terugzetten kan altijd."

@@ -338,3 +338,85 @@ export async function geheimenErin(lijst) {
   return geheimenInMap();
 }
 
+
+// ---------- v212 koppelen fase 2/3: kluis van een ander (gelinkt) account lezen, en de kluis verhuizen ----------
+/** Kenmerk van de open kluis (welke sleutel/beveiliging), als korte hash: zo kan een gelinkt account laten zien dat het
+ *  precies deze kluis las, zonder dat er iets bruikbaars in de cloud komt. "" als de kluis niet open is. */
+export async function kluisKenmerk() {
+  if (kluis.status !== "open" || !kdf) return "";
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode("tijdkompas-kluiskenmerk|" + (kluis.v?.id || "") + "|" + kenmerk(kdf))));
+  return b64(h.subarray(0, 12)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+/** Zelfde kenmerk voor een kluis van een ander account (plek = verbinding-id, k = kdf uit het bestand) */
+async function kenmerkVan(plekId, k) {
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode("tijdkompas-kluiskenmerk|" + plekId + "|" + kenmerk(k))));
+  return b64(h.subarray(0, 12)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+/**
+ * Alleen lezen: de kluis van een ander account (v = verbinding met toegang tot zijn map, zie koppeling.js vraagToegang).
+ * Raakt de eigen kluis van dit tabblad niet. → { status: "open"|"geen"|"dicht"|"sleutelWeg"|"toestemming", geheimen: Map(ref → waarde), kenmerk, fout }
+ * Met een kluiswachtwoord (extra beveiliging) is dat wachtwoord nodig; de afgeleide sleutel wordt (niet-exporteerbaar) onthouden.
+ */
+export async function leesKluisVan(v, wachtwoord = "") {
+  const r = await openVan(v, wachtwoord);
+  const geheimen = r.x ? new Map((r.x.items || []).filter(i => i && i.soort === GEHEIM && typeof i.ref === "string" && typeof i.waarde === "string" && !(r.x.weg || {})[i.id]).map(i => [i.ref, i.waarde])) : new Map();
+  return { status: r.status, geheimen, kenmerk: r.kenmerk || "", fout: r.fout || "" };
+}
+async function openVan(v, wachtwoord = "") {
+  const leeg = (status, fout = "") => ({ status, fout });
+  if (!kluisHaak.mag()) return leeg("beheerder");
+  let b;
+  try { b = await leesBestand(v); } catch (e) { return leeg(e instanceof GeenToestemming ? "toestemming" : "fout", String(e?.message || e)); }
+  if (!b) return leeg("geen");
+  const plek = "fam:" + v.id, km = await kenmerkVan(v.id, b.kdf);
+  let key = null;
+  const k = await idbPak(plek);
+  if (k?.key && k.zout === kenmerk(b.kdf)) key = k.key;
+  try {
+    if (!key && b.kdf.alg === "accountsleutel") key = await accountSleutel(v, b.kdf.id);
+    if (!key && wachtwoord) key = await afleiden(wachtwoord, unb64(b.kdf.zout), +b.kdf.iter);
+  } catch (e) { return leeg(e instanceof GeenToestemming ? "toestemming" : e.weg ? "sleutelWeg" : "fout", String(e?.message || e)); }
+  if (!key) return leeg("dicht", "deze kluis heeft een kluiswachtwoord");
+  let x;
+  try { x = await open(key, b); } catch { await idbWeg(plek); return leeg("dicht", wachtwoord ? "verkeerd kluiswachtwoord" : "de kluis kon niet worden geopend"); }
+  await idbZet(plek, { key, zout: kenmerk(b.kdf) });
+  return { status: "open", x, key, k: { ...b.kdf }, kenmerk: km };
+}
+/**
+ * Fase 3: de (open) kluis naar een andere plek (naar = verbinding) verhuizen, zonder iets kwijt te raken:
+ *  1. staat er daar al een kluis: die openen en samenvoegen (niets valt weg); anders een nieuwe met een eigen accountsleutel
+ *     in de app-opslag van dát account (met kluiswachtwoord: dezelfde beveiliging),
+ *  2. wegschrijven en teruglezen: elk item (en elk geheim met zijn waarde) moet er daarna staan,
+ *  3. pas dan wisselt deze kluis van plek. De oude kluis blijft ongewijzigd staan (reserve).
+ * Lukt iets niet, dan gooit het een fout en blijft alles zoals het was.
+ */
+export async function kluisVerhuis(naar) {
+  if (kluis.status !== "open" || !sleutel) throw new Error("open eerst de kluis");
+  if (!naar || naar.id === kluis.v?.id) return { verhuisd: false };
+  await bewaarKluis();   // eerst de nieuwste stand van de oude plek
+  const items = kluis.items.map(i => ({ ...i })), weg = { ...kluis.weg };
+  let key, k, items2 = items;
+  const daar = await leesBestand(naar);
+  if (daar) {
+    const r = await openVan(naar);
+    if (r.status !== "open") throw new Error("op de nieuwe plek staat al een kluis die Tijdkompas niet kan openen (" + (r.fout || r.status) + "); er is niets veranderd");
+    key = r.key; k = r.k;
+    const per = new Map((r.x.items || []).map(i => [i.id, i]));
+    for (const i of items) per.set(i.id, i);                       // wat hier staat wint, de rest van daar blijft
+    Object.assign(weg, r.x.weg || {}, kluis.weg);
+    const eigen = new Set(items.map(i => i.id));
+    items2 = [...per.values()].filter(i => eigen.has(i.id) || !weg[i.id]);
+  } else if (kdf.alg === "accountsleutel") ({ key, k } = await nieuweAccountSleutel(naar));
+  else { key = sleutel; k = { ...kdf }; }
+  await kluisHaak.schrijf(naar, KLUISBESTAND, JSON.stringify(await sluitMet(key, k, { items: items2, weg })));
+  // teruglezen: alles moet er staan
+  const terug = await leesBestand(naar), x = terug && await open(key, terug).catch(() => null);
+  const daarIds = new Map((x?.items || []).map(i => [i.id, i]));
+  const mist = kluis.items.filter(i => daarIds.get(i.id)?.waarde !== i.waarde);
+  if (!x || mist.length) throw new Error(`de kluis op de nieuwe plek is niet compleet (${mist.length} ${mist.length === 1 ? "item ontbreekt" : "items ontbreken"}); er is niets veranderd`);
+  const van = kluis.v;
+  sleutel = key; kdf = k; kluis.v = naar; zetInhoud(x);
+  await idbZet(idbSleutel(naar), { key, zout: kenmerk(k) });
+  meld();
+  return { verhuisd: true, van, naar, items: daarIds.size };
+}

@@ -208,25 +208,29 @@ export async function leesUitMap(v, naam) {
 
 // ---------- kopiëren met controle ----------
 /** Schrijft LEESMIJ, overzicht en kopie naar één account en leest de kopie terug ter controle. */
-export async function kopieer(v, d = opslag.d, { altijd = false } = {}) {
+// v212: achter = "-<account>" als een gelinkt account zijn kopie in de hoofdopslag van een ander account zet (eigen bestandsnamen,
+// de LEESMIJ en de kopie van dat account blijven ongemoeid)
+export const kopieNaam = (achter = "") => achter ? KOPIE.replace(".json", achter + ".json") : KOPIE;
+export const overzichtNaam = (achter = "") => achter ? OVERZICHT.replace(".txt", achter + ".txt") : OVERZICHT;
+export async function kopieer(v, d = opslag.d, { altijd = false, achter = "" } = {}) {
   const k = maakKopie(d), tekst = JSON.stringify(k);
-  const st = (schil.stand[v.id] ||= {});
+  const st = (schil.stand[v.id + achter] ||= {});
   // Veel minder taken dan de vorige kopie (bijv. half geladen of iets misgegaan)? Dan de goede kopie niet automatisch overschrijven.
   const voor = (st.tellers?.taken || 0) + (st.tellers?.projecten || 0), na = k.tellers.taken + k.tellers.projecten;
   if (!altijd && voor >= 10 && na < voor / 2) throw new Error(`kopie overgeslagen: ${na} taken/projecten i.p.v. ${voor} bij de vorige kopie. Klopt dat, kies dan 'Nu kopiëren'`);
   let terug;
   if (v.soort === "google") {
-    const map = await googleMap(v); st.map = map;
-    await googleZet(v, map, LEESMIJ, leesmij(v), "text/plain; charset=UTF-8");
-    await googleZet(v, map, OVERZICHT, maakOverzicht(k), "text/plain; charset=UTF-8");
-    const id = await googleZet(v, map, KOPIE, tekst, "application/json");
+    const map = await googleMap(v); st.map = map; (schil.stand[v.id] ||= {}).map = map;
+    if (!achter) await googleZet(v, map, LEESMIJ, leesmij(v), "text/plain; charset=UTF-8");
+    await googleZet(v, map, overzichtNaam(achter), maakOverzicht(k), "text/plain; charset=UTF-8");
+    const id = await googleZet(v, map, kopieNaam(achter), tekst, "application/json");
     terug = await googleLees(v, id);
   } else {
     st.map = "approot";
-    await msZet(v, LEESMIJ, leesmij(v), "text/plain");
-    await msZet(v, OVERZICHT, maakOverzicht(k), "text/plain");
-    await msZet(v, KOPIE, tekst, "application/json");
-    terug = await msLees(v, KOPIE);
+    if (!achter) await msZet(v, LEESMIJ, leesmij(v), "text/plain");
+    await msZet(v, overzichtNaam(achter), maakOverzicht(k), "text/plain");
+    await msZet(v, kopieNaam(achter), tekst, "application/json");
+    terug = await msLees(v, kopieNaam(achter));
   }
   let goed = false;
   try { goed = stabiel(JSON.parse(terug)) === stabiel(k); } catch {}

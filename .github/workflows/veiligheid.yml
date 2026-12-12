@@ -78,6 +78,15 @@ jobs:
       - name: Test geheimen uit de cloud naar de kluis (live-gate, wissen na akkoord, apparaat zonder kluis, terugzetten)
         working-directory: tests
         run: node geheimen.mjs
+      - name: Test koppelen fase 2 - toegang tot de opslag van het hoofd, wachtrij, kluis van het hoofd lezen (v212)
+        working-directory: tests
+        run: node koppelen-toegang.mjs
+      - name: Test koppelen fase 2 - wissen alleen als elk gelinkt account de kluis aantoonbaar kan lezen (v212)
+        working-directory: tests
+        run: node koppelen-wissen.mjs
+      - name: Test koppelen fase 3 - hoofdopslag kiezen zonder dat er iets verloren gaat (v212)
+        working-directory: tests
+        run: node hoofdopslag.mjs
       - name: Test doorgeefluik — gebruik en limieten (zonder uitrollen)
         working-directory: tests
         run: node worker-gebruik.mjs

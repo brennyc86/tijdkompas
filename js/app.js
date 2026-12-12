@@ -30,6 +30,8 @@ import { VERVOER, vervoer, bron as routeBron, routeStand, mapsSleutel, routesAan
 import { familieSchrijfAgendas, verzoekenVoorMij, verzoekGedaan, idToken } from "./cloud.js";
 import { busUrl, busFout } from "./cloud.js";   // v196: versleutelde brievenbus voor de AI-link
 import { geheimStaat, opGeheimen, startGeheimen, kopieerNaarKluis, wissenMag, wisCloudKopie, zetTerugInCloud, nietBevestigd, ontbrekend } from "./geheimen.js";   // v211: geheimen uit de cloud naar de kluis
+import { profielMag, isHoofdHier, opslagOpties, hoofdopslag, toegangStand, toegangNodig, toegangStaat, geefToegang, trekToegangIn, wachtrij, verwerkRij, rijOpruimen, famKluis, famKluisWachtwoord, kiesHoofdopslag, startProfiel, opProfiel } from "./profiel.js";   // v212: koppelen fase 2/3 (hoofdopslag, toegang, wachtrij)
+import { familieControle } from "./geheimen.js";
 import { kluis, kluisStart, kluisMaak, kluisOpen, kluisDicht, kluisVernieuw, kluisWachtwoordZet, kluisZonderWachtwoord, kluisOpnieuw, itemErbij, itemWeg, itemWaarde, neemOver, opKluis, SOORTEN as KLUISSOORTEN } from "./kluis.js";   // v201: sleutelkluis
 import { appStaat, laadFouten, allesEchtGeladen, alleAgenten, aiSein, seinVastleggen, aiLijstMag, aiGedeeldAan, lijstAlleenFamilie, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieBotsKeuzes, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, losVanHoofd, losVanHoofdMogelijk, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink,
          koppel as koppelStaat, vraagKoppelcode, gebruikKoppelcode, beantwoordKoppel, stopKoppelcode, stuurBevestiging, controleerBevestiging } from "./cloud.js";
@@ -1822,6 +1824,7 @@ export async function aiVerwerk(bron = null) {
   let iets = false;
   try {
     for (const t of alleAgenten()) {                 // ook agenten van je gekoppelde accounts: hun meldingen over taken die jij gaf
+      if (t.geheimWeg) continue;                     // v212: koppellink van je gelinkte account staat in zijn kluis en is hier niet te lezen
       let lijst = [];
       try { lijst = await lees(t.id); } catch { continue; }
       for (const m of lijst.slice(0, 200)) {
@@ -3283,6 +3286,7 @@ function instKoppelingen() {
   ${aiToegangBlok()}
 
   ${kanAgenda ? (eigenOpslagMag() ? schilBlok() : `<h3>Je eigen opslag</h3><div class="paneel beheerderhint">🏢 ${esc(BEHEERDER_UITLEG)} Werkgegevens gaan niet naar een privé-Drive of -OneDrive.</div>`) : ""}
+  ${kanAgenda && ingelogd() ? profielBlok() : ""}
   ${kanAgenda ? kluisBlok() : ""}
 
   ${kanAgenda ? `<h3>Opslag in je eigen Drive of OneDrive</h3>
@@ -3423,6 +3427,64 @@ function kluisBlok() {
       ${ww(metWw ? "Wachtwoord wijzigen" : "Kluiswachtwoord instellen", "kluisWwZet", true)}
       ${metWw ? `<button class="knop klein" data-actie="kluisWwWeg">Wachtwoord weghalen</button>` : ""}</details>`;
 }
+// ---------- v212 koppelen fase 2/3: hoofdopslag van je profiel, toegang tot de opslag van je andere account, wachtrij ----------
+let profielControle = null;
+function profielBlok() {
+  if (!profielMag()) return `<h3>🗄️ Hoofdopslag van je profiel</h3><div class="paneel beheerderhint">🏢 ${esc(BEHEERDER_UITLEG)} Werkgegevens gaan niet naar een privé-Drive of -OneDrive.</div>`;
+  const h = hoofdopslag(), hoofdHier = isHoofdHier(), opties = opslagOpties(), wie = (uid) => uid === sessie.ik ? "dit account" : emailVan(uid) || "gelinkt account";
+  const dienst = (m) => m.soort === "ms" ? "OneDrive" : "Google Drive";
+  const tijd = (t) => t ? new Date(t).toLocaleString("nl-NL", { dateStyle: "short", timeStyle: "short" }) : "";
+  const knopToegang = (m) => `<button type="button" class="knop klein prim" data-actie="profielToegang" data-w="${esc(m.id)}">Toestemming geven voor ${esc(m.email)}</button>`;
+  const stand = (m) => { const t = toegangStand(m); return t === "eigen" ? `<span class="tag">✓ gekoppeld op dit apparaat</span>` : t === "ok" ? `<span class="tag">✓ toegang op dit apparaat</span>` : `<span class="tag" style="color:var(--oranje)">nog geen toegang hier</span>`; };
+  const rij = (m) => { const is = h?.id === m.id;
+    return `<div class="accrij"><div class="ibody"><div class="ititel">${is ? "⭐ " : ""}${esc(m.email)} <span class="tag">${dienst(m)}</span>${is ? ` <span class="tag">hoofdopslag</span>` : ""}</div>
+      <div class="imeta">van ${esc(wie(m.uid))} · ${stand(m)}</div></div>
+      ${is || !hoofdHier ? "" : toegangStand(m) === "nodig" ? knopToegang(m) : `<button type="button" class="knop klein" data-actie="profielKies" data-w="${esc(m.id)}">Maak hoofdopslag</button>`}</div>`; };
+  const nodig = toegangNodig();
+  const famRij = ([uid, f]) => `<div class="hint">${f.status === "open" ? "✅" : "⚠️"} Kluis van ${esc(emailVan(uid) || "gelinkt account")}: ${f.status === "open" ? `leesbaar (${f.n} ${f.n === 1 ? "geheim" : "geheimen"} van Tijdkompas)` : f.status === "geen" ? "nog geen kluis" : f.status === "geenPlek" ? "nog geen kluis bekend" : f.status === "toegang" ? "geef hieronder toestemming" : f.status === "dicht" ? "heeft een kluiswachtwoord" : esc(f.fout || f.status)}</div>
+    ${f.status === "dicht" ? `<div class="kluisform" data-fam="${esc(uid)}"><input type="password" id="famWw" autocomplete="off" placeholder="Kluiswachtwoord van ${esc(emailVan(uid))}"><button class="knop klein" data-actie="profielFamWw" data-w="${esc(uid)}">Openen</button></div>` : ""}`;
+  const st = { klaar: "⏳ staat klaar", bezig: "🔄 bezig", gelukt: "✅ gelukt", mislukt: "⚠️ mislukt" };
+  const items = wachtrij.items.slice(0, 15);
+  if (profielControle === null && geheimStaat.bevestigd.size && cloud.familie.length > 1) { profielControle = { per: [] }; familieControle().then(c => { profielControle = c; render(); }); }
+  return `<h3>🗄️ Hoofdopslag van je profiel <span class="tag">nieuw · test</span></h3>
+  <p class="hint">Je profiel is je hoofdaccount plus je gelinkte accounts (bijv. privé en werk). De <b>hoofdopslag</b> is de map Tijdkompas in één Drive of OneDrive
+    waar Tijdkompas de kopie van je hele profiel en de sleutelkluis van je hoofdaccount bewaart. Je gelinkte accounts schrijven daar hun eigen kopie bij
+    (eigen bestandsnaam) en lezen er de kluis, zodat ze je AI-agenten kunnen blijven gebruiken. <b>Wisselen</b> kan alleen met je hoofdaccount:
+    Tijdkompas zet eerst alles op de nieuwe plek en controleert het; pas dan wisselt het. Op de oude plek wordt niets gewist (er komt alleen een briefje bij).</p>
+  <div class="paneel">${h ? `Hoofdopslag nu: <b>${esc(h.email)}</b> (${dienst(h)})${h.gekozen ? ` · gekozen ${esc(tijd(h.sinds))}` : " · standaard: waar de kluis van je hoofdaccount staat"}` : "Nog geen hoofdopslag: zet bij je hoofdaccount eerst 'Je eigen opslag' aan."}</div>
+  ${opties.length ? `<div class="lijst">${opties.map(rij).join("")}</div>` : ""}
+  ${!hoofdHier ? `<p class="hint">De hoofdopslag kies je met je hoofdaccount (${esc(emailVan(cloud.hoofdUid) || "")}).</p>` : ""}
+  ${nodig.length ? `<div class="paneel"><b>Eén keer toestemming nodig</b> op dit apparaat, voor ${nodig.map(m => esc(m.email)).join(" en ")}:
+      Tijdkompas krijgt dan alleen de map Tijdkompas en de verborgen app-opslag van dat account (niet je andere bestanden). Kies in het venster dat account.
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">${nodig.map(knopToegang).join("")}</div>
+      ${nodig.map(m => toegangStaat.fout[m.id] ? `<div class="hint" style="color:var(--oranje)">⚠️ ${esc(toegangStaat.fout[m.id])}</div>` : "").join("")}</div>` : ""}
+  ${[...famKluis].map(famRij).join("")}
+  ${profielControle?.per?.length ? `<div class="hint">Kunnen je gelinkte accounts jouw kluis lezen? ${profielControle.per.map(p => `${p.ok ? "✅" : "⚠️"} ${esc(p.email)}${p.ok ? "" : ` (${esc(p.reden)})`}`).join(" · ")}</div>` : ""}
+  ${items.length ? `<details class="kluisextra" open><summary>Wachtrij: schrijven naar ${esc(h?.email || "de hoofdopslag")} (${wachtrij.items.filter(i => i.status !== "gelukt").length} open)</summary>
+    <div class="lijst">${items.map(i => `<div class="accrij"><div class="ibody"><div class="ititel">${st[i.status] || esc(i.status)} · ${esc(i.wat)}</div>
+      <div class="imeta">${esc(i.naam)} → ${esc(i.doel?.email || "")} · ${esc(tijd(i.gelukt || i.t))}${i.reden ? ` · <span style="color:var(--oranje)">${esc(i.reden)}</span>` : ""}</div></div></div>`).join("")}</div>
+    <div class="kluisform"><button class="knop klein" data-actie="profielRijNu" ${wachtrij.bezig ? "disabled" : ""}>${wachtrij.bezig ? "Bezig…" : "Nu opnieuw proberen"}</button>
+      <button class="knop klein" data-actie="profielRijLeeg">Gelukte weghalen</button></div></details>` : ""}
+  ${opties.some(m => toegangStand(m) === "ok") ? `<details class="kluisextra"><summary>Toegang op dit apparaat intrekken</summary>${opties.filter(m => toegangStand(m) === "ok").map(m => `<button class="knop klein gevaar" data-actie="profielIntrekken" data-w="${esc(m.id)}">${esc(m.email)}</button>`).join(" ")}
+    <p class="hint">Haalt alleen de toegang op dit apparaat weg. Helemaal intrekken: in je Google-account (myaccount.google.com/permissions) of bij Microsoft.</p></details>` : ""}`;
+}
+async function profielActie(a, el) {
+  const id = el.dataset.w, m = [...opslagOpties(), ...toegangNodig()].find(x => x.id === id);
+  try {
+    if (a === "profielToegang" && m) { await geefToegang(m, { blijvend: blijvendKan && m.soort === "google" }); toast(`Toegang tot ${m.email} ✓`); }
+    else if (a === "profielKies" && m) {
+      if (!confirm(`${m.email} (${m.soort === "ms" ? "OneDrive" : "Google Drive"}) de hoofdopslag van je profiel maken?\n\nTijdkompas zet eerst een kopie van je profiel en je kluis op die plek en controleert dat. Pas dan wisselt het. Op de oude plek wordt niets gewist.`)) return;
+      el.disabled = true; const r = await kiesHoofdopslag(m); toast("Hoofdopslag gewisseld ✓"); alert(r.map(x => "• " + x).join("\n"));
+    }
+    else if (a === "profielRijNu") await verwerkRij({ nu: true });
+    else if (a === "profielRijLeeg") rijOpruimen();
+    else if (a === "profielIntrekken" && m) { if (confirm(`Toegang tot ${m.email} op dit apparaat weghalen?`)) trekToegangIn(m.id); }
+    else if (a === "profielFamWw") { await famKluisWachtwoord(id, document.querySelector("#famWw")?.value || ""); toast("Kluis open ✓"); }
+  } catch (e) { toast("Hoofdopslag: " + (e.message || e)); }
+  profielControle = null;
+}
+opProfiel(() => { profielControle = null; if (location.hash.startsWith("#instellingen") && !document.activeElement?.matches?.("input,select,textarea")) render(); });
+
 // v211: geheimen van Tijdkompas zelf (uit je gebruikersdocument) naar de kluis, en de oude kopie in de cloud wissen (na akkoord)
 let geheimTel = null, geheimMag = null;
 function geheimenBlok() {
@@ -6989,6 +7051,7 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
       }
     }
     else if (a?.startsWith("kluis")) { await kluisActie(a, el); render(); }
+    else if (a?.startsWith("profiel")) { await profielActie(a, el); render(); }
     else if (a === "schilNu") { el.disabled = true; await kopieerAlles({ altijd: true }); await stemAllesAf(); const f = Object.values(schil.fout)[0] || Object.values(schilLijst.fout)[0]; toast(f ? `Kopie niet (helemaal) gelukt: ${f}` : "Kopie gemaakt en gecontroleerd ✓"); render(); }
     else if (a === "schilUit") {
       const v = alleVerbindingen().find(x => x.id === el.closest("[data-verb]").dataset.verb);
@@ -7301,6 +7364,7 @@ startSchilLijst();
 kluisStart(); opKluis(() => { if (location.hash.startsWith("#instellingen")) render(); });
 // v211: geheimen naar de kluis (kopie; wissen uit de cloud alleen na akkoord). Na een wijziging (bijv. nieuwe agent) binnen een minuut.
 startGeheimen();
+if (modus === "cloud") startProfiel();   // v212: hoofdopslag, toegang tot de opslag van je andere account, wachtrij (koppelen fase 2/3)
 { let t = null; opslag.luister(() => { clearTimeout(t); t = setTimeout(() => kopieerNaarKluis(), 60e3); }); }
 startWelkom({ cloud, opCloud, cloudStart, login, foutTekst, uitloggen, toast, render, verbindingen: alleVerbindingen, voorbereiden, koppelingenWeg: vergeetSleutels,
   accountVenster: () => $("#accountKnop").click() });

@@ -43,7 +43,7 @@ const MSAL_SRI = "sha384-B5PXeUfgiegchZiX5iMRssMrHd9NfPhFnITob1HyW1CY76udptWpBsn
 export function vergeetSleutels() {
   try {
     for (const k of Object.keys(localStorage)) {
-      if (k === SLEUTELS || k === VSLEUTEL || k === VAN || k.startsWith("msal.") || /login\.(windows\.net|microsoftonline\.com)/.test(k)) localStorage.removeItem(k);
+      if (k === SLEUTELS || k === VSLEUTEL || k === VAN || k.startsWith("tk_toegang") || k.startsWith("msal.") || /login\.(windows\.net|microsoftonline\.com)/.test(k)) localStorage.removeItem(k);
     }
     for (const k of Object.keys(sessionStorage)) if (k.startsWith("msal.") || /login\.(windows\.net|microsoftonline\.com)/.test(k)) sessionStorage.removeItem(k);
   } catch {}
@@ -264,6 +264,101 @@ export function vernieuwStil(v) {
   })();
   stilBezig.set(v.id, p); return p;
 }
+// ---------- v212 toegang tot de opslag van een ander (gelinkt) account (koppelen fase 2) ----------
+// Bijv. werk (account 2) schrijft in de map Tijdkompas van privé (account 1, de hoofdopslag) en leest daar de kluis.
+// Zo'n "losse" verbinding hoort NIET bij de koppelingen van dit account (die gaan naar de cloud en zijn voor agenda/taken):
+// alleen het token en (Google) een eigen blijvende sleutel staan op dit apparaat in tk_toegang. De blijvende sleutel maakt
+// het doorgeefluik met de inlog van DIT account (uid); alleen deze inlog kan er een nieuwe toegangssleutel mee halen.
+// Alleen de map (drive.file / Files.ReadWrite.AppFolder) en de app-opslag van de kluissleutel (drive.appdata).
+const TOEGANG = "tk_toegang" + sfx;
+export const TOEGANG_DOELEN = ["map", "schijf"];
+const toegangLees = () => { try { return JSON.parse(localStorage.getItem(TOEGANG) || "{}") || {}; } catch { return {}; } };
+const toegangZet = (x) => { try { localStorage.setItem(TOEGANG, JSON.stringify(x)); } catch {} };
+/** Alle losse verbindingen op dit apparaat: [{ id, soort, email, los: true, token?, verloopt?, blijvend?, homeAccountId? }] */
+export const toegangen = () => Object.values(toegangLees()).map(x => ({ ...x, los: true, doelen: TOEGANG_DOELEN }));
+/** De losse verbinding voor een koppeling (meta: { id, soort, email }) of null als er op dit apparaat nog geen toegang is */
+export function losVerbinding(meta) {
+  const x = toegangLees()[meta?.id];
+  return x && (x.token || x.blijvend || x.homeAccountId) ? { ...x, los: true, doelen: TOEGANG_DOELEN } : null;
+}
+function losBewaar(v) {
+  const alle = toegangLees(), { los, doelen, ...r } = v;
+  alle[v.id] = { ...(alle[v.id] || {}), ...r, t: new Date().toISOString() }; toegangZet(alle);
+  return { ...alle[v.id], los: true, doelen: TOEGANG_DOELEN };
+}
+export function toegangWeg(id) { const alle = toegangLees(); delete alle[id]; toegangZet(alle); }
+const losStil = new Map();
+/** Ongemerkt een nieuwe sleutel voor een losse Google-verbinding (eigen blijvende sleutel via het doorgeefluik); null als dat niet kan */
+export function losVernieuwStil(v) {
+  if (v?.soort !== "google" || !v.blijvend || !blijvendHaak.idToken) return Promise.resolve(null);
+  if (losStil.has(v.id)) return losStil.get(v.id);
+  const p = (async () => {
+    try {
+      const idToken = await blijvendHaak.idToken(); if (!idToken) return null;
+      const r = await doorgeefluik("vernieuw", { blob: v.blijvend, idToken });
+      const nv = { ...v }; bewaarToken(nv, r); return losBewaar(nv);
+    } catch (e) {
+      if (e.status === 410 || e.status === 403) { const nv = { ...v }; delete nv.blijvend; losBewaar(nv); }   // ingetrokken of van een andere inlog
+      if (e.netwerk || isNetwerkFout(e)) throw new NetwerkFout(v);
+      return null;
+    } finally { losStil.delete(v.id); }
+  })();
+  losStil.set(v.id, p); return p;
+}
+/**
+ * Toegang vragen voor de opslag van een ander account (meta = { id, soort, email }).
+ * stil: zonder venster (Google: eigen blijvende sleutel; Microsoft: ssoSilent met loginHint), geeft null als dat niet lukt.
+ * niet stil (moet binnen een klik starten): één venster met login_hint; Google met blijvende sleutel als het doorgeefluik dat kan.
+ */
+export async function vraagToegang(meta, { stil = false, blijvend = false } = {}) {
+  if (!meta?.id || !meta.email) throw new Error("onbekend account");
+  const oud = losVerbinding(meta) || { id: meta.id, soort: meta.soort, email: meta.email };
+  if (meta.soort === "ms") {
+    if (!ids().microsoft) throw new Error("Microsoft-koppeling is nog niet ingesteld");
+    const pca = await msClient(), scopes = scopesVoor(M_SCOPES, TOEGANG_DOELEN);
+    let r;
+    if (stil) { try { r = await pca.ssoSilent({ scopes, loginHint: meta.email }); } catch { return null; } }
+    else { msVrijmaken(); r = await pca.loginPopup({ scopes, loginHint: meta.email }); }
+    if (String(r.account?.username || "").toLowerCase() !== meta.email.toLowerCase()) { if (stil) return null; throw new Error(`Je koos ${r.account?.username}; kies ${meta.email}`); }
+    return losBewaar({ ...oud, homeAccountId: r.account.homeAccountId });
+  }
+  const scope = scopesVoor(G_SCOPES, TOEGANG_DOELEN).join(" "), start = Date.now();
+  // eigen token-client (niet de gedeelde gClient: die kan in dezelfde klik al een andere koppeling vernieuwen)
+  const tokenVraag = (opties) => new Promise((ok, fout) => google.accounts.oauth2.initTokenClient({
+    client_id: ids().google, scope, include_granted_scopes: true,
+    callback: (r) => r.error ? fout(new Error(r.error_description || r.error)) : ok(r),
+    error_callback: (e) => fout(gVensterFout(e, start, "Toestemming mislukt")),
+  }).requestAccessToken(opties));
+  const metToken = async (r) => {
+    const info = await (await fetch("https://www.googleapis.com/oauth2/v3/userinfo", { headers: { Authorization: "Bearer " + r.access_token } })).json().catch(() => ({}));
+    if (String(info.email || "").toLowerCase() !== meta.email.toLowerCase()) throw new Error(`Je koos ${info.email || "een ander account"}; kies ${meta.email}`);
+    if (!TOEGANG_DOELEN.every(d => G_SCOPES[d].every(x => google.accounts.oauth2.hasGrantedAllScopes(r, x)))) throw new Error(`Zet in het venster van Google beide vinkjes aan (map Tijdkompas en de verborgen app-opslag) voor ${meta.email}`);
+    const nv = { ...oud }; bewaarToken(nv, r); return losBewaar(nv);
+  };
+  if (stil) {
+    if (oud.token && Date.now() < oud.verloopt) return { ...oud, los: true, doelen: TOEGANG_DOELEN };
+    const nv = await losVernieuwStil(oud).catch(() => null); if (nv) return nv;
+    // stil === "klik": binnen een klik ongemerkt vragen met login_hint en prompt 'none' (Google toont dan nooit een scherm;
+    // lukt het niet — niet ingelogd bij Google in deze browser, nog geen toestemming — dan komt er een fout en tonen we de knop)
+    if (stil !== "klik" || !ids().google || !window.google?.accounts?.oauth2) return null;
+    try { return await metToken(await tokenVraag({ prompt: "none", hint: meta.email, login_hint: meta.email })); } catch { return null; }
+  }
+  if (!ids().google) throw new Error("Google-koppeling is nog niet ingesteld (client-ID ontbreekt)");
+  if (!window.google?.accounts?.oauth2) { googleClient().catch(() => {}); throw new Error("Google wordt nog geladen — klik nog een keer"); }
+  if (blijvend) {   // één venster: code → doorgeefluik → toegangssleutel + blijvende sleutel (voor deze inlog)
+    const code = await new Promise((ok, fout) => google.accounts.oauth2.initCodeClient({
+      client_id: ids().google, scope, ux_mode: "popup", select_account: false, login_hint: meta.email, hint: meta.email, include_granted_scopes: true,
+      callback: (r) => r.error ? fout(new Error(r.error_description || r.error)) : ok(r.code),
+      error_callback: (e) => fout(gVensterFout(e, start, "Toestemming mislukt")),
+    }).requestCode());
+    const idToken = await blijvendHaak.idToken?.(); if (!idToken) throw new Error("Log eerst in op Tijdkompas");
+    const r = await doorgeefluik("ruil", { code, idToken });
+    if (String(r.email || "").toLowerCase() !== meta.email.toLowerCase()) throw new Error(`Je koos ${r.email || "een ander account"}; kies ${meta.email}`);
+    const nv = { ...oud, blijvend: r.blob }; bewaarToken(nv, r); return losBewaar(nv);
+  }
+  return metToken(await tokenVraag({ prompt: "", hint: meta.email, login_hint: meta.email }));
+}
+
 export async function vernieuw(v) {
   if (v.soort === "ms") { await msToken(v, true); return v; }
   const stil = await vernieuwStil(v); if (stil) return stil;
@@ -347,9 +442,13 @@ export function maakPrimair(v) { bewaarV(verbindingen().map(x => ({ ...x, primai
 // ================= API-aanroepen =================
 export async function api(v, url, opties = {}) {
   let token;
+  if (v.los) {   // v212: toegang tot de opslag van een ander account (alleen op dit apparaat, nooit in je koppelingen)
+    v = losVerbinding(v) || v;
+    if (v.soort === "google" && isVerlopen(v)) { const nv = await losVernieuwStil(v); if (!nv) throw new VerlopenFout(v); v = nv; }
+  }
   if (v.soort === "google") {
     // lukte stil vernieuwen alleen niet door het netwerk, dan is de koppeling niet verlopen: straks opnieuw
-    if (isVerlopen(v)) { const nv = await vernieuwStil(v); if (!nv) throw stilNetwerk.has(v.id) ? new NetwerkFout(v) : new VerlopenFout(v); v = nv; }
+    if (!v.los && isVerlopen(v)) { const nv = await vernieuwStil(v); if (!nv) throw stilNetwerk.has(v.id) ? new NetwerkFout(v) : new VerlopenFout(v); v = nv; }
     token = v.token;
   }
   else token = await msToken(v);
@@ -365,7 +464,11 @@ export async function api(v, url, opties = {}) {
     try { r = await fetch(url, { ...opties, headers }); } catch (e2) { throw isNetwerkFout(e2) ? new NetwerkFout(v) : e2; }
   }
   if (r.status === 401) {
-    if (v.soort === "google") {
+    if (v.los) {
+      if (v.soort === "google") losBewaar({ ...v, verloopt: 0 });
+      if (v.blijvend && !opties._nogmaals && v.soort === "google") { const nv = await losVernieuwStil({ ...v, verloopt: 0 }).catch(() => null); if (nv) return api(nv, url, { ...opties, _nogmaals: true }); }
+    }
+    else if (v.soort === "google") {
       werkV({ ...v, verloopt: 0 });
       if (v.blijvend && !opties._nogmaals) { const nv = await vernieuwStil({ ...v, verloopt: 0 }); if (nv) return api(nv, url, { ...opties, _nogmaals: true }); }
     }

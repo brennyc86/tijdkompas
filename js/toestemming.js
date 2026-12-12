@@ -88,9 +88,9 @@ export const ITEMS = [
   { id: "herstel.gesloten", groep: "herstel", naam: "Gesloten lijsten", waar: "localStorage: tijdkompas_gesloten",
     wat: "Een lijst die je sluit, kun je 30 dagen lang terugzetten (met alles wat erin zat).", sleutels: ["tijdkompas_gesloten"] },
   // koppelingen
-  { id: "koppel.verbindingen", groep: "koppel", naam: "Je koppelingen", waar: "localStorage: tk_verbindingen, tk_verbindingenVan, tk_sleutels, tk_reisStand, tk_clientids",
-    wat: "Welke agenda's en takenlijsten je koppelde, met de toegangssleutels (alleen op dit apparaat, niet in je account), en hoe het wegschrijven van reistijden ging.",
-    sleutels: ["tk_verbindingen", "tk_verbindingenVan", "tk_sleutels", "tk_reisStand", "tk_clientids"] },
+  { id: "koppel.verbindingen", groep: "koppel", naam: "Je koppelingen", waar: "localStorage: tk_verbindingen, tk_verbindingenVan, tk_sleutels, tk_reisStand, tk_clientids, tk_toegang, tk_wachtrij",
+    wat: "Welke agenda's en takenlijsten je koppelde, met de toegangssleutels (alleen op dit apparaat, niet in je account), en hoe het wegschrijven van reistijden ging. Ook de toegang tot de opslag van je andere (gelinkte) account en de wachtrij van wat Tijdkompas daar nog moet wegschrijven.",
+    sleutels: ["tk_verbindingen", "tk_verbindingenVan", "tk_sleutels", "tk_reisStand", "tk_clientids", "tk_toegang", "tk_wachtrij"] },
   { id: "koppel.google", groep: "koppel", naam: "Google Agenda, Taken en Drive", waar: "script en cookies van accounts.google.com (derde partij)",
     wat: "Voor het koppelen laadt Tijdkompas de inlog van Google (Google Identity Services); Google zet daarbij zijn eigen cookies.", vereist: ["koppel.verbindingen"] },
   { id: "koppel.microsoft", groep: "koppel", naam: "Outlook, To Do en OneDrive", waar: "localStorage/sessionStorage: msal.*; cookies van login.microsoftonline.com",

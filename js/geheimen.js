@@ -24,6 +24,8 @@ export const geheimStaat = { actief: false, wens: null, ontbreekt: new Set(), be
 export const geheimHaak = {
   isTest: () => true, workerKan198: async () => false, familieAantal: () => 1, klaar: () => false,
   schrijf: () => {}, serverDoc: async () => null, opnieuwBouwen: () => {}, d: () => null,
+  // v212: de andere accounts van je profiel: [{ uid, email, doc }] (doc = hun gebruikersdocument, zoals jij het mag lezen)
+  familieLeden: () => [], kluisKenmerk: async () => "", ik: () => "",
 };
 const luisteraars = new Set();
 export const opGeheimen = (f) => luisteraars.add(f);
@@ -180,7 +182,12 @@ export async function wissenMag() {
   if (!kluisHaak.mag()) return { mag: false, waarom: "In deze beheerde omgeving regelt de beheerder geheimen." };
   if (kluis.status !== "open") return { mag: false, waarom: "Open eerst je kluis (Instellingen → Agenda's & accounts → Sleutelkluis)." };
   if (!geheimHaak.klaar()) return { mag: false, waarom: "Nog niet al je gegevens zijn geladen." };
-  if (geheimHaak.familieAantal() > 1) return { mag: false, waarom: "Je hebt gelinkte accounts. Die lezen de AI-agenten van dit account nu nog uit de Tijdkompas-cloud; wissen kan pas als zij de kluis van dit account kunnen lezen (komt in een volgende stap)." };
+  // v212: gelinkte accounts gebruiken jouw agenten ook. Wissen kan pas als elk van hen jouw kluis aantoonbaar kan lezen
+  // (controle: zij zetten in hun eigen document welke kluis en welke geheimen ze lazen; geen aanname).
+  if (geheimHaak.familieAantal() > 1) {
+    const c = await familieControle();
+    if (!c.ok) return { mag: false, waarom: c.waarom };
+  }
   if (!(await geheimHaak.workerKan198())) return { mag: false, waarom: "Het doorgeefluik (Cloudflare Worker tijdkompas-agenda) is nog niet bijgewerkt (versie 198 of nieuwer nodig)." };
   const open = await nietBevestigd(geheimHaak.d());
   if (open.length) return { mag: false, waarom: `${open.length} ${open.length === 1 ? "geheim staat" : "geheimen staan"} nog niet bevestigd in je kluis. Kies eerst 'Naar je kluis kopiëren'.` };
@@ -223,4 +230,67 @@ export function startGeheimen() {
   let vorige = "";
   opKluis(() => { if (kluis.status === "open" && vorige !== "open") leesBevestigd().then(() => kopieerNaarKluis()); vorige = kluis.status; });
   if (kluis.status === "open") leesBevestigd().then(() => kopieerNaarKluis());
+}
+
+// ---------- v212 koppelen fase 2: geheimen van je gelinkte accounts (hun kluis, gelezen met jouw toestemming voor hun opslag) ----------
+// Elk account houdt zijn eigen kluis in zijn eigen opslag. Een gelinkt account (bijv. werk) leest de kluis van het hoofd (privé)
+// met de toestemming voor die opslag (js/koppeling.js vraagToegang, js/profiel.js). Alleen in het geheugen van dat tabblad;
+// er gaat niets naar de cloud behalve het bewijs dát het lukte (kluisLeest: kenmerk van de kluis + hash van de verwijzingen).
+const famStaat = new Map();   // uid → staat zoals geheimStaat (bevestigd/perH/perWaarde/ontbreekt), met kenmerk en t
+export const familieGeheim = famStaat;
+const nieuweStaat = () => ({ actief: false, wens: null, ontbreekt: new Set(), bevestigd: new Map(), perH: new Map(), perWaarde: new Map(), kenmerk: "", t: 0 });
+/** Wat er uit de kluis van gelinkt account uid gelezen is (kaart: Map(ref → waarde)) */
+export async function zetFamilieBevestigd(uid, kaart, kenmerk = "") {
+  const st = famStaat.get(uid) || nieuweStaat(), nieuw = new Map();
+  for (const [ref, waarde] of kaart) nieuw.set(ref, { waarde, h: await geheimHash(waarde) });
+  const anders = nieuw.size !== st.bevestigd.size || [...nieuw].some(([r, x]) => st.bevestigd.get(r)?.waarde !== x.waarde);
+  st.bevestigd = nieuw; st.kenmerk = kenmerk; st.t = Date.now();
+  st.perH = new Map([...nieuw].filter(([r]) => /^(ai:[^:]+:link|feed:)/.test(r)).map(([r, x]) => [x.h, { ref: r, waarde: x.waarde }]));
+  st.perWaarde = new Map([...st.perH].map(([h, x]) => [x.waarde, h]));
+  famStaat.set(uid, st);
+  if (anders) { geheimHaak.opnieuwBouwen(); meld(); }
+  return st;
+}
+export const vergeetFamilieGeheim = (uid) => { if (famStaat.delete(uid)) { geheimHaak.opnieuwBouwen(); meld(); } };
+/** Het document van een gelinkt account met de geheimen uit zijn kluis weer ingevuld (alleen in het geheugen).
+ *  ontbreekt = koppellinks die alleen als hash bekend zijn (dan niets mee doen: nooit ai/<hash> schrijven). */
+export function metFamilieGeheimen(uid, doc) {
+  if (!doc || doc.geheimen !== MARKER) return { doc, ontbreekt: new Set() };
+  const tmp = { ...(famStaat.get(uid) || nieuweStaat()), wens: null };
+  const uit = metGeheimen(doc, tmp);   // vult tmp.ontbreekt
+  return { doc: uit, ontbreekt: tmp.ontbreekt };
+}
+/** Korte hash van een verzameling verwijzingen (refs), gesorteerd. Bevat geen geheim (refs zijn namen, geen waarden). */
+export async function refsHash(refs) {
+  const t = [...new Set(refs)].sort().join("\n");
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("tijdkompas-refs|" + t)));
+  let b = ""; for (const x of h.subarray(0, 12)) b += String.fromCharCode(x);
+  return btoa(b).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+/** Het bewijs dat dit apparaat de kluis van uid las, voor in je eigen document: kluisLeest[uid] */
+export async function leesBewijs(uid, plekId) {
+  const st = famStaat.get(uid); if (!st) return null;
+  return { plek: String(plekId || ""), kenmerk: st.kenmerk, h: await refsHash([...st.bevestigd.keys()]), n: st.bevestigd.size, t: new Date(st.t || Date.now()).toISOString() };
+}
+/**
+ * Controle vóór wissen: kan elk gelinkt account jouw kluis lezen? Per account moet in zijn eigen document (kluisLeest[jij]) staan
+ * dat het precies deze kluis (zelfde plek en kenmerk) las, met precies jouw bevestigde geheimen (zelfde verwijzingen).
+ * → { ok, waarom, per: [{ uid, email, ok, reden }] }
+ */
+export async function familieControle(st = geheimStaat) {
+  const leden = geheimHaak.familieLeden(), ik = geheimHaak.ik?.() || "";
+  if (!leden.length) return { ok: true, waarom: "", per: [] };
+  const km = await geheimHaak.kluisKenmerk(), h = await refsHash([...st.bevestigd.keys()]);
+  const per = leden.map(l => {
+    const a = l.doc?.kluisLeest?.[ik];
+    const reden = !l.doc ? "zijn gegevens zijn (nog) niet geladen"
+      : !a ? "heeft je kluis nog niet gelezen"
+      : a.kenmerk !== km ? "las een andere (oudere) kluis of sleutel"
+      : a.h !== h ? `las ${a.n ?? "?"} van je ${st.bevestigd.size} geheimen (er kwam iets bij)`
+      : "";
+    return { uid: l.uid, email: l.email || "gelinkt account", ok: !reden, reden };
+  });
+  const nee = per.filter(p => !p.ok);
+  return { ok: !nee.length, per,
+    waarom: nee.length ? `Je gelinkte ${nee.length === 1 ? "account kan" : "accounts kunnen"} je kluis nog niet aantoonbaar lezen: ${nee.map(p => `${p.email} (${p.reden})`).join("; ")}. Open Tijdkompas met dat account en geef bij Instellingen → Agenda's & accounts → Hoofdopslag één keer toestemming voor je opslag; daarna kan wissen.` : "" };
 }
