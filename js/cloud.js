@@ -24,7 +24,7 @@
 // De app blijft werken met één object in het geheugen (opslag.d). Deze module vertaalt dat heen en weer:
 // wijzigingen worden als verschil naar Firestore geschreven, en wijzigingen van anderen komen live binnen.
 import { CONFIG } from "./config.js";
-import { opslag, sessie, uid as nieuwId, startData, isIk, bewaar, wachtNogOp, HP_DB, afstemmenBezig } from "./data.js";
+import { opslag, sessie, uid as nieuwId, startData, isIk, bewaar, wachtNogOp, HP_DB, afstemmenBezig, SCHEMA } from "./data.js";
 import { aanvullen, haak, laadOntbrekende, vergeet } from "./schijf.js";
 import { herkenLocatie, maakFeedIcs, telt } from "./plan.js";
 import { vingerafdruk } from "./sync.js";
@@ -317,6 +317,7 @@ function abonneer() {
   const ik = sessie.ik, email = cloud.gebruiker.email, wie = authUid();
   subs.push(F.onSnapshot(F.doc(db, "gebruikers", ik), (s) => {
     gebruikerDoc = s.data() || {}; bekend.set("gebruikers/" + ik, stabiel(gebruikerDoc));
+    schemaControle(gebruikerDoc);
     if (!cloud.hoofdUid) {                 // als hoofd: de familie staat in je eigen document
       cloud.familie = [ik, ...(gebruikerDoc.aliassen || [])]; sessie.familie = [...cloud.familie];
       cloud.aliasInfo = gebruikerDoc.aliasInfo || {}; cloud.hoofdInfo = gebruikerDoc.profiel || null;
@@ -395,6 +396,7 @@ function abonneerFamilie() {
     const x = s.data() || {}; familieDocs.set(u, x); cloud.familieFout.delete(u);
     if (u === cloud.hoofdUid) {            // als gelinkt account: de familie staat bij het hoofd
       if (!(x.aliassen || []).includes(sessie.ik)) { opnieuw(); return; }   // losgekoppeld terwijl ingelogd
+      schemaControle(x);
       cloud.familie = [u, ...x.aliassen]; sessie.familie = [...cloud.familie];
       cloud.aliasInfo = x.aliasInfo || {}; cloud.hoofdInfo = x.profiel || null;
       abonneerFamilie();
@@ -658,7 +660,11 @@ function bouw() {
   d.planning = d.planning.map(b => b.titel ? b : { ...b, titel: itemTitel.get(b.item) || titels.blok?.[b.id] || "🔒 Niet geladen" });
   opslag.vervang(d, { stil: true });
   // basis = hoe dít geheugen er als documenten uitziet (na aanvullen), alleen voor taken/projecten en je gebruikersdocument
-  basis.clear(); for (const [k, v] of naarDocs(opslag.d)) if (ITEMPAD.test(k) || k.startsWith("gebruikers/")) basis.set(k, stabiel(v));
+  basis.clear(); for (const [k, v] of naarDocs(opslag.d)) if (ITEMPAD.test(k) || k.startsWith("gebruikers/")) {
+    // v208: staat het schema nog niet (of lager) in de cloud, dan telt het als 'hier gewijzigd' en gaat het mee bij de volgende keer opslaan
+    if (k === "gebruikers/" + sessie.ik && (+gebruikerDoc?.schema || 0) < SCHEMA) { const { schema, ...rest } = v; basis.set(k, stabiel(rest)); }
+    else basis.set(k, stabiel(v));
+  }
   gebouwd = true;
   verhuisStraks();
   inGeheugen = new Set([...d.overzichten.map(o => "lijsten/" + o.id), ...(d.mappen || []).map(m => "mappen/" + m.id),
@@ -702,7 +708,7 @@ function naarDocs(d) {
     planning: (d.planning || []).map(b => schijfLijst.has(b.overzicht) && b.soort !== "reis" ? { ...b, titel: "" } : b),
     // afspraken mét titel: zo ziet elke inlog en elk apparaat van dit Tijdkompas dezelfde agenda
     bezet: (d.bezet || []).map(e => ({ ...e, loc: e.loc ?? (herkenLocatie(e.plaats) || "") })),
-    agendaSync: d.agendaSync || "", gewijzigd: d.gewijzigd || "",
+    agendaSync: d.agendaSync || "", gewijzigd: d.gewijzigd || "", schema: SCHEMA,
     takenlijsten: d.takenlijsten || {}, takenSync: d.takenSync || "", agendaLinks: d.agendaLinks || [],
     ...(Array.isArray(d.koppelingen) ? { koppelingen: d.koppelingen } : {}),
     // beheerd buiten naarDocs (meerdere inlogs): ongewijzigd laten staan
@@ -1180,12 +1186,22 @@ export function planSchrijven() {
   clearTimeout(schrijfTimer);
   schrijfTimer = setTimeout(() => { schrijfTimer = null; schrijfVerschil(); }, 400);
 }
+/** v208: staat er in de cloud een hoger schema dan deze app kent, dan niets meer schrijven (zie data.js SCHEMA) */
+export const schemaStand = { teNieuw: false, schema: 0 };
+function schemaControle(doc) {
+  const s = +doc?.schema || 0;
+  if (s <= SCHEMA || schemaStand.teNieuw) return;
+  schemaStand.teNieuw = true; schemaStand.schema = s; appStaat.verouderd = true;
+  cloud.melding = "Er is een nieuwere versie van Tijdkompas gebruikt voor deze gegevens. Deze versie slaat daarom niets meer op, zodat er niets verkeerd komt te staan. Ververs de pagina (of vraag je beheerder om de update).";
+  meld();
+}
 function schrijfVerschil() {
-  if (!cloud.gebruiker || !gebouwd) return 0;   // vóór de eerste opbouw is opslag.d nog een oude lokale kopie: niets terugschrijven
+  if (!cloud.gebruiker || !gebouwd || schemaStand.teNieuw) return 0;   // vóór de eerste opbouw is opslag.d nog een oude lokale kopie: niets terugschrijven
   return schrijf(naarDocs(opslag.d), bekend, true);
 }
 // Schrijft wat verschilt van 'oud'; geeft het aantal bewerkingen terug (commit loopt asynchroon door)
 function schrijf(gewenst, oud, opruimen = false) {
+  if (schemaStand.teNieuw) return 0;   // v208: nooit gegevens van een nieuwere versie overschrijven
   const ik = sessie.ik, ops = [], metInhoud = [], bestandenWeg = [];
   const normaal = oud === bekend;
   for (const [pad, obj] of gewenst) {
