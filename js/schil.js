@@ -20,7 +20,8 @@ const OPSLAG = "tk_schil" + sfx;
 export const NIET_MEE = ["feeds", "aiToegang", "agendaLinks", "koppelingen", "bezet", "extern", "reisExtern", "meldingen", "meldingNegeer", "demo", "aiGebruik"];
 
 // stand[vId] = { map, mapT, gecontroleerd, tellers, t }; melding = korte tekst voor één toast (bijv. na zelf herstellen)
-export const schil = { bezig: false, fout: {}, stand: {}, melding: "", herstelFout: "" };
+// prullenbak[vId] = { id, t }: v216 de map Tijdkompas van dat account staat in de prullenbak van Google Drive (terugzetten aanbieden)
+export const schil = { bezig: false, fout: {}, stand: {}, melding: "", herstelFout: "", prullenbak: {} };
 const luisteraars = new Set();
 export const opSchil = (f) => luisteraars.add(f);
 const meld = () => luisteraars.forEach(f => { try { f(); } catch {} });
@@ -101,6 +102,11 @@ Wat staat erin?
 - tijdkompas-lijsten.json (als je schil-lijsten hebt): alles van die lijsten wat ${g ? "Google Taken" : "To Do"} niet kan
   bewaren (matrix, duur, streefdatum, wie, AI…). Dit bestand is de bron voor die lijsten. Wat bij een botsing werd overschreven,
   staat erin onder "conflicten".
+- ${BESTANDENMAP}/ (als je bestanden of foto's bij taken zet): de bestanden zelf. Bij je eigen lijsten staan ze alleen hier.
+  Bij een gedeelde lijst of een taak voor een AI-agent staat er ook een kopie bij Tijdkompas, zodat de anderen of de agent erbij
+  kunnen. Oude bestanden van vóór versie 216 staan ook nog bij Tijdkompas, tot jij ze daar laat weghalen (Instellingen → Je eigen
+  opslag). Gooi je een bestand of deze map weg, dan staat het eerst in je prullenbak; zet het daar terug als je het nog nodig hebt.
+- tijdkompas-gedeeld.json (als iemand een lijst met je deelt): een kopie van die gedeelde lijsten, zoals jij ze ziet.
 - ${LEESMIJ}: dit bestand.
 - tijdkompas-kluis.json (als je de sleutelkluis gebruikt): je koppellinks en API-sleutels, versleuteld (AES-GCM).${g ? "" : `
 - tijdkompas-kluissleutel.json: de sleutel van die kluis. LET OP: bij OneDrive kan die alleen in deze map staan. Wie bij je
@@ -108,8 +114,12 @@ Wat staat erin?
   kluiswachtwoord (Instellingen → Agenda's & accounts → Sleutelkluis); dan is dit bestand leeg. Verplaats of wijzig deze bestanden niet.`}
 
 Wat staat er NIET in?
-- Geheime links en sleutels (agenda-abonneerlinks, AI-toegang, inloggegevens).
-- De inhoud van lijsten van iemand anders die met jou gedeeld zijn (alleen hun naam).
+- Geheime links en sleutels (agenda-abonneerlinks, AI-toegang, inloggegevens); die staan versleuteld in de kluis.
+
+Gooi je deze map weg?
+- Dan staat hij eerst in je prullenbak. Tijdkompas ziet dat en biedt aan hem terug te zetten (Instellingen → Je eigen opslag).
+- Tijdkompas bewaart nergens anders een kopie van je bestanden als vangnet: dit is jouw opslag. Op je apparaat staan wel
+  herstelpunten van je lijsten en taken (Instellingen → Overig).
 
 Waar kan Tijdkompas bij?
 ${g ? "- Alleen bij bestanden die Tijdkompas zelf heeft gemaakt (Google-toestemming 'drive.file'), niet bij je andere bestanden."
@@ -235,6 +245,16 @@ async function volledigeKeuze(v, hier) {
   for (const id of kandidaten) { const x = await mapInfo(v, id); if (x) mappen.push(x); }
   let id;
   if (!mappen.length) {
+    // v216: stond de bekende map in de prullenbak (zelf weggegooid)? Dan blijft Tijdkompas werken met een nieuwe map, maar biedt het
+    // aan de oude terug te zetten (Instellingen → Je eigen opslag): daar staan je bestanden en kluis nog in. Nooit een kopie bij de
+    // beheerder als vangnet; de herstelpunten op dit apparaat blijven.
+    for (const oud of [...new Set([...wijzers, hier].filter(isId))]) {
+      const x = await api(v, `${GD}/${oud}?fields=${MAPVELDEN}`, { weg: true }).catch(() => null);
+      if (x?.trashed && (!x.mimeType || x.mimeType === MAPTYPE)) {
+        if (!schil.prullenbak[v.id]) zegHersteld("Je map Tijdkompas staat in de prullenbak van Google Drive. Zet hem terug via Instellingen → Je eigen opslag (je bestanden staan erin).");
+        schil.prullenbak[v.id] = { id: oud, t: Date.now() }; break;
+      }
+    }
     id = (await api(v, `${GD}?fields=id`, { method: "POST", body: JSON.stringify({ name: MAPNAAM, mimeType: MAPTYPE, parents: ["root"],
       description: "Je eigen gegevens uit Tijdkompas (zie LEESMIJ.txt)", appProperties: { tijdkompas: "map" } }) })).id;
   } else if (mappen.length === 1) id = mappen[0].id;
@@ -420,7 +440,111 @@ export async function leesUitMap(v, naam) {
 /** De map Tijdkompas van dit Google-account (zoeken of maken, en zo nodig zelf herstellen); voor tests en de instellingen */
 export const mapVan = (v) => mapSlot(v, () => kiesMap(v));
 /** Vergeet wat dit tabblad over de map weet (zoals na het opnieuw laden van de pagina): de volgende keer alles nalopen */
-export function vergeetMapGeheugen() { mapMemo.clear(); bestandMemo.clear(); wijzerLaatst.clear(); }
+export function vergeetMapGeheugen() { mapMemo.clear(); bestandMemo.clear(); wijzerLaatst.clear(); subMemo.clear(); }
+/** v216: de oude map Tijdkompas uit de prullenbak terugzetten. Daarna staan er even twee mappen; de volgende keer voegt Tijdkompas
+ *  ze zelf samen (herstelMappen: de oudste met bestanden blijft, niets gaat verloren). */
+export async function mapTerugUitPrullenbak(v) {
+  const p = schil.prullenbak[v.id]; if (!p || v.soort !== "google") return false;
+  await mapSlot(v, async () => {
+    await api(v, `${GD}/${p.id}?fields=id`, { method: "PATCH", body: JSON.stringify({ trashed: false }) });
+    mapMemo.delete(v.id); delete schil.prullenbak[v.id];
+    const st = (schil.stand[v.id] ||= {}); st.map = p.id; st.mapT = Date.now(); bewaarStand();
+    await wijzerZet(v, p.id);
+  });
+  await mapVan(v);
+  meld();
+  return true;
+}
+
+// ---------- v216: bestanden bij taken in je eigen map (submap Bestanden) ----------
+// Google: map Tijdkompas › Bestanden (drive.file: alleen wat Tijdkompas zelf maakte), elk bestand met appProperties
+//         { tijdkompas: "bestand", bestand: <bestand-id> }, zodat het ook zonder opgeslagen bestand-id (fid) terug te vinden is.
+// OneDrive: Apps › Tijdkompas › Bestanden › <bestand-id> › <naam> (vast pad: schrijven op hetzelfde pad = hetzelfde bestand).
+// Binair, in delen boven 4 MB. Weghalen = naar de prullenbak (Google / OneDrive), nooit definitief.
+export const BESTANDENMAP = "Bestanden";
+const subMemo = new Map();   // "map/Bestanden" → id
+async function submap(v, map) {
+  const sl = map + "/" + BESTANDENMAP, m = subMemo.get(sl);
+  if (m && await mapInfo(v, m)) return m;
+  const r = await api(v, `${GD}?q=${q(`name='${BESTANDENMAP}' and mimeType='${MAPTYPE}' and '${map}' in parents and trashed=false`)}&fields=files(id,createdTime)&orderBy=createdTime&spaces=drive`);
+  let id = (r.files || []).map(f => f.id).find(isId);
+  if (!id) id = (await api(v, `${GD}?fields=id`, { method: "POST", body: JSON.stringify({ name: BESTANDENMAP, mimeType: MAPTYPE, parents: [map],
+    description: "Bestanden bij je taken in Tijdkompas", appProperties: { tijdkompas: "bestanden" } }) })).id;
+  if (!isId(id)) throw new Error("Google gaf geen map Bestanden");
+  subMemo.set(sl, id); return id;
+}
+const alsBytes = (b) => b instanceof Uint8Array ? b : new Uint8Array(b);
+const BID = /^b[a-z0-9]{8,40}$/, MSID = /^[A-Za-z0-9!._-]{1,200}$/;
+const MI = "https://graph.microsoft.com/v1.0/me/drive/items/";
+const webGoogle = (id) => `https://drive.google.com/file/d/${encodeURIComponent(id)}/view`;
+/** Het bestand met dit bestand-id in je map (ook als het in de prullenbak staat) → { fid, web, trashed } of null */
+export async function zoekBestandInMap(v, bid) {
+  if (!BID.test(String(bid))) return null;
+  if (v.soort === "google") {
+    const r = await api(v, `${GD}?q=${q(`appProperties has { key='bestand' and value='${bid}' }`)}&fields=files(id,trashed,webViewLink)&spaces=drive`);
+    const f = (r.files || []).filter(x => isId(x.id)).sort((a, b) => (a.trashed ? 1 : 0) - (b.trashed ? 1 : 0))[0];
+    return f ? { fid: f.id, web: String(f.webViewLink || webGoogle(f.id)), trashed: !!f.trashed } : null;
+  }
+  const r = await api(v, `${MG}:/${BESTANDENMAP}/${bid}:/children?$select=id,name,webUrl`, { weg: true });
+  const f = (r?.value || []).find(x => MSID.test(String(x.id)));
+  return f ? { fid: String(f.id), web: String(f.webUrl || ""), trashed: false } : null;
+}
+/** Zet een bestand in de submap Bestanden → { fid, web, grootte }. Staat er al een bestand met dit bestand-id, dan krijgt dat
+ *  de nieuwe inhoud (nooit twee). naam: zoals het in je Drive/OneDrive komt te staan. */
+export async function bestandNaarMap(v, bid, naam, bytes, type = "application/octet-stream") {
+  bytes = alsBytes(bytes);
+  if (!BID.test(String(bid))) throw new Error("ongeldig bestand-id");
+  if (!bytes.length) throw new Error("leeg bestand");
+  if (v.soort === "google") return mapSlot(v, async () => {
+    const ouder = await submap(v, await kiesMap(v));
+    const er = await zoekBestandInMap(v, bid);
+    const r = await api(v, er ? `${GU}/${er.fid}?uploadType=resumable&fields=id` : `${GU}?uploadType=resumable&fields=id`, {
+      method: er ? "PATCH" : "POST", ruw: true,
+      body: JSON.stringify(er ? { trashed: false } : { name: naam, parents: [ouder], appProperties: { tijdkompas: "bestand", bestand: bid } }),
+      headers: { "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Type": type, "X-Upload-Content-Length": String(bytes.length) } });
+    const plek = r.ok && r.headers.get("Location");
+    if (!plek) throw new Error(`Google ${r.status}: uploaden kon niet starten`);
+    const id = (await delenNaar(plek, bytes, "Google")).id || er?.fid;
+    if (!isId(id)) throw new Error("Google gaf geen bestand terug");
+    const m = await api(v, `${GD}/${id}?fields=id,size,webViewLink`);
+    return { fid: id, web: String(m?.webViewLink || webGoogle(id)), grootte: +m?.size || bytes.length };
+  });
+  const pad = `${MG}:/${BESTANDENMAP}/${bid}/${encodeURIComponent(naam)}`;
+  let item;
+  if (bytes.length > GROOT) {
+    const s = await api(v, `${pad}:/createUploadSession`, { method: "POST", body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "replace" } }) });
+    if (!s?.uploadUrl) throw new Error("OneDrive gaf geen uploadadres");
+    item = await delenNaar(s.uploadUrl, bytes, "OneDrive");
+  } else item = await api(v, `${pad}:/content`, { method: "PUT", body: bytes, headers: { "Content-Type": type } });
+  if (!MSID.test(String(item?.id || ""))) throw new Error("OneDrive gaf geen bestand terug");
+  return { fid: String(item.id), web: String(item.webUrl || ""), grootte: +item.size || bytes.length };
+}
+/** Leest een bestand uit je map (op id; ook als het in de prullenbak staat, zolang de dienst het nog heeft) → Uint8Array of null */
+export async function bestandUitMap(v, fid) {
+  if (v.soort === "google") {
+    if (!isId(fid)) return null;
+    const r = await api(v, `${GD}/${fid}?alt=media`, { ruw: true });
+    if (r.status === 404 || r.status === 410) return null;
+    if (!r.ok) throw new Error(`Google ${r.status} bij het lezen van een bestand`);
+    return new Uint8Array(await r.arrayBuffer());
+  }
+  if (!MSID.test(String(fid))) return null;
+  const meta = await api(v, MI + encodeURIComponent(fid), { weg: true });
+  if (!meta?.["@microsoft.graph.downloadUrl"]) return null;
+  const r = await fetch(meta["@microsoft.graph.downloadUrl"]);
+  if (!r.ok) throw new Error("OneDrive " + r.status);
+  return new Uint8Array(await r.arrayBuffer());
+}
+/** Een bestand uit je map naar de prullenbak (niet definitief weg) */
+export async function bestandUitMapWeg(v, fid) {
+  if (v.soort === "google") { if (isId(fid)) await api(v, `${GD}/${fid}?fields=id`, { method: "PATCH", body: JSON.stringify({ trashed: true }), weg: true }); return; }
+  if (MSID.test(String(fid))) await api(v, MI + encodeURIComponent(fid), { method: "DELETE", weg: true });   // OneDrive: naar de prullenbak
+}
+/** Na een nieuw bestand-id (kopie bij Tijdkompas kreeg een eigen id): het kenmerk in je map bijwerken (alleen Google) */
+export async function bestandIdInMap(v, fid, bid) {
+  if (v.soort !== "google" || !isId(fid) || !BID.test(String(bid))) return;
+  await api(v, `${GD}/${fid}?fields=id`, { method: "PATCH", body: JSON.stringify({ appProperties: { bestand: bid } }) });
+}
 
 // ---------- kopiëren met controle ----------
 /** Schrijft LEESMIJ, overzicht en kopie naar één account en leest de kopie terug ter controle. */

@@ -102,7 +102,19 @@ export function veiligeBestanden(l) {
     grootte: Number.isFinite(+b.grootte) && +b.grootte >= 0 ? Math.min(+b.grootte, 1e9) : 0,
     type: typeof b.type === "string" && /^[a-z]+\/[a-z0-9.+-]{1,100}$/i.test(b.type) ? b.type : "application/octet-stream",
     van: b.van === "ai" ? "ai" : "ik", door: tekst(b.door, 60), tijd: typeof b.tijd === "string" && !isNaN(Date.parse(b.tijd)) ? tekst(b.tijd, 40) : "",
+    // v216: waar het bestand staat (je eigen map; zie js/bestanden.js). Alleen wat er precies zo uitziet, de rest valt weg.
+    ...(typeof b.map === "string" && /^(google|ms):[^\s<>"'`]{3,200}$/.test(b.map) ? { map: b.map } : {}),
+    ...(typeof b.fid === "string" && /^[A-Za-z0-9!._-]{1,200}$/.test(b.fid) ? { fid: b.fid } : {}),
+    ...(veiligeMapLink(b.web) ? { web: b.web } : {}),
+    ...(typeof b.h === "string" && /^[0-9a-f]{32}$/.test(b.h) ? { h: b.h } : {}),
+    ...(b.kv === false ? { kv: false } : b.kv === true ? { kv: true } : {}),
   }));
+}
+/** v216: link naar een bestand in je eigen Google Drive of OneDrive (https, alleen die diensten) */
+export function veiligeMapLink(u) {
+  if (typeof u !== "string" || u.length > 600 || !/^https:\/\//.test(u) || /[\s<>"'`]/.test(u)) return false;
+  try { const h = new URL(u).hostname; return /^(drive|docs)\.google\.com$/.test(h) || /^(onedrive\.live\.com|1drv\.ms)$/.test(h) || /^[a-z0-9-]+(-my)?\.sharepoint\.com$/.test(h); }
+  catch { return false; }
 }
 
 /** AI-gegevens bij een taak (status, deeltaken en logboek van de AI): alleen tekst, begrensd */

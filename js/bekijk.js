@@ -7,6 +7,7 @@ import "./kader.js";   // eerst: niet in een frame van een andere site (de knopp
 import { titelSuffix } from "./omgeving.js";   // v192: TEST-balk op test-omgevingen
 import { testlinkVan, veiligeTestlink, insluitbaar } from "./testlink.js";
 import { spraakKnopBij, spraakStart } from "./spraak.js";
+import { veiligeMapLink } from "./veilig.js";   // v216: link naar een bestand in je eigen Drive/OneDrive
 
 const $ = (s) => document.querySelector(s);
 const id = new URLSearchParams(location.search).get("taak") || "";
@@ -51,7 +52,8 @@ async function bestandOpenen(bid, naam, tonen) {
   const w = tonen ? window.open("", "_blank") : null;
   if (w) try { w.document.title = naam; w.document.body.textContent = `„${naam}” openen…`; } catch {}
   const r = await doe("bestand", bid);
-  const url = r?.ok && /^https:\/\/[^/]+\/bestand\/[A-Za-z0-9_-]+\/b[a-z0-9]+\?/.test(r.tekst) ? r.tekst : "";
+  // v216: of de link naar het bestand in je eigen Google Drive / OneDrive (alleen die diensten)
+  const url = r?.ok && (/^https:\/\/[^/]+\/bestand\/[A-Za-z0-9_-]+\/b[a-z0-9]+\?/.test(r.tekst) || veiligeMapLink(r.tekst)) ? r.tekst : "";
   if (!url) { w?.close(); if (!r) geenTijdkompas(); else meld(r.tekst || "Het bestand kon niet worden geopend.", "fout"); return; }
   if (w) { w.opener = null; w.location.replace(url); }
   else { const a = document.createElement("a"); a.href = url; a.rel = "noopener"; a.target = tonen ? "_blank" : ""; document.body.append(a); a.click(); a.remove(); }

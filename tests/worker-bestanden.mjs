@@ -154,6 +154,13 @@ items.set("L1/T1", { titel: sv("Presentatie"), ...bestandenVeld([id1]) });
   // v190: een PDF opent meteen in de browser (inline, met naam); de PDF-lezer werkt niet in een sandbox, dus daar alleen frame-ancestors
   if (d.headers.get("X-Content-Type-Options") !== "nosniff" || d.headers.get("Content-Type") !== "application/pdf" || d.headers.get("Content-Security-Policy") !== "frame-ancestors 'none'") fout("pdf: nosniff, type of CSP klopt niet: " + d.headers.get("Content-Security-Policy"));
   if (!/^inline; filename\*=UTF-8''schets\.pdf$/.test(d.headers.get("Content-Disposition") || "")) fout("pdf niet inline met de naam: " + d.headers.get("Content-Disposition"));
+  // v216: de app mag het bestand lezen (CORS) om het naar de eigen map te kopiëren; andere sites niet
+  const metHerkomst = (o) => worker.fetch(new Request(j.url + "&dl=1", { headers: { Origin: o } }), ENV, {});
+  const c1 = await metHerkomst("https://test.tijdkompas.nl"), c2 = await metHerkomst("https://kwaad.example");
+  if (c1.status !== 200 || c1.headers.get("Access-Control-Allow-Origin") !== "https://test.tijdkompas.nl") fout("v216: geen CORS voor Tijdkompas zelf: " + c1.headers.get("Access-Control-Allow-Origin"));
+  if (c2.headers.get("Access-Control-Allow-Origin")) fout("v216: CORS voor een andere site");
+  const ver = await worker.fetch(new Request(`${HOST}/versie`, { headers: { Origin: "https://tijdkompas.nl" } }), ENV, {});
+  if (!(await ver.json()).kan?.includes("bestand-cors")) fout("v216: /versie noemt bestand-cors niet");
   const dl = await haal(j.url + "&dl=1");
   if (dl.status !== 200 || !/^attachment; filename\*=UTF-8''schets\.pdf$/.test(dl.headers.get("Content-Disposition") || "") || !/sandbox/.test(dl.headers.get("Content-Security-Policy") || "")) fout("dl=1: geen download met sandbox: " + dl.headers.get("Content-Disposition"));
   const u = new URL(j.url), s = u.searchParams.get("s"), tot = u.searchParams.get("tot");

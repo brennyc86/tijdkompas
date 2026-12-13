@@ -29,7 +29,7 @@ code{font-size:.9em;color:var(--accent)}
 
 <section id="nederlands" lang="nl">
 <h1>Privacyverklaring</h1>
-<p class="datum">Laatst bijgewerkt: 13 december 2026</p>
+<p class="datum">Laatst bijgewerkt: 14 december 2026</p>
 <div class="kaart"><b>Kort:</b> Tijdkompas is een persoonlijke planner die je taken en afspraken samenbrengt. Gegevens uit je Google-account
 (agenda, taken, Drive) gebruiken we alleen voor de planningsfuncties die je zelf aanzet. We verkopen niets, tonen geen advertenties,
 maken geen profielen en gebruiken je gegevens niet om AI-modellen te trainen. Je kunt koppelingen altijd intrekken en je gegevens wissen.</div>
@@ -78,6 +78,14 @@ houden met je agenda en takenlijsten. Niet voor advertenties, niet voor verkoop,
 including the Limited Use requirements.</div>
 
 <h2>4. Waar staan je gegevens</h2>
+<div class="kaart" id="uitgangspunt"><b>Uitgangspunt.</b> Inloggen (Firebase), de koppelingen met Google en Microsoft en de Tijdkompas-dienst bij
+Cloudflare (Worker <i>tijdkompas-agenda</i>) zijn er alleen om de verbinding op gang te brengen tussen Tijdkompas en jouw opslag, agenda en taken.
+<b>Alle inhoud staat uitsluitend in jouw eigen account</b>, in de map <i>Tijdkompas</i> in je Google Drive of OneDrive. De beheerder van Tijdkompas
+(de eigenaar van Firebase, Cloudflare en de server) heeft op geen enkele manier toegang tot je inhoud; hij ziet alleen dat er een account is.
+Jij bent in de lead. Gooi je je eigen map weg, dan raak je veel kwijt: dat is de prijs voor privacy en veiligheid. Tijdkompas vangt dat zo goed
+mogelijk op (terugzetten uit de prullenbak aanbieden, herstelpunten op je apparaat, een duidelijke melding), maar bewaart nooit een kopie bij
+de beheerder als vangnet.</div>
+<p><b>Stand nu (versie 216):</b> we zijn daar stap voor stap naartoe op weg. Hieronder staat eerlijk wat er nu waar staat.</p>
 <ul>
   <li><b>In je browser</b> op je eigen apparaat (lokale opslag). De toegangssleutels van Google gebruikt de app alleen daar.</li>
   <li><b>In de Tijdkompas-cloud</b> (Google Firebase: inloggen en database), zodat je planning op al je apparaten hetzelfde is.
@@ -87,8 +95,12 @@ including the Limited Use requirements.</div>
   <li><b>Blijvend verbinden</b> (als je dat kiest): dan bewaart Tijdkompas een vernieuwsleutel van Google, versleuteld, zodat je niet elk
     uur opnieuw hoeft in te loggen. Alleen de Tijdkompas-dienst bij Cloudflare (Worker <i>tijdkompas-agenda</i>) kan hem openen, en alleen
     voor jouw inlog. We werken eraan dat zulke sleutels alleen nog op je eigen apparaat of in je eigen opslag staan.</li>
-  <li><b>In je eigen Google Drive of OneDrive</b>, als je "Je eigen opslag" aanzet. Dit wordt uitgebreid: het doel is dat je planning
-    zoveel mogelijk in je eigen opslag staat en de Tijdkompas-cloud alleen het nodige bijhoudt. Tot die tijd geldt wat hierboven staat.</li>
+  <li><b>In je eigen Google Drive of OneDrive</b>, als je "Je eigen opslag" aanzet: een kopie van je planning, je versleutelde sleutelkluis,
+    en de <b>bestanden en foto's bij je taken</b> (submap <i>Bestanden</i>). Bij je eigen lijsten staan die bestanden alleen daar.</li>
+  <li><b>Bestanden bij Cloudflare</b> (Workers KV, achter de Worker <i>tijdkompas-agenda</i>): alleen nog een kopie als het moet, namelijk bij
+    een lijst die je met iemand buiten je eigen Tijdkompas deelt (die kan niet in jouw Drive) en bij een taak voor een AI-agent (die moet het
+    kunnen downloaden). Bestanden van vóór versie 216 staan daar ook nog, tot jij ze laat weghalen (Instellingen → Je eigen opslag). Zonder
+    "Je eigen opslag" staan bestanden, zoals eerst, alleen bij Cloudflare.</li>
 </ul>
 <p>De website zelf staat op een eigen server bij Hetzner in Helsinki (Finland); daar komen geen gegevens uit je Google-account. De broncode staat op GitHub.</p>
 
@@ -101,7 +113,7 @@ including the Limited Use requirements.</div>
     Laat je een AI automatisch werken, dan gaan die taken naar de AI-dienst die jij kiest. Zie de <a href="ai-verklaring.html">AI-verklaring</a>.</li>
 </ul>
 <p>Dienstverleners die Tijdkompas technisch laten werken: Google (Firebase), Cloudflare (de Worker <i>tijdkompas-agenda</i>, die
-links doorgeeft en niets voor zichzelf bewaart) en Hetzner (eigen server in Helsinki, Finland: de website). We verkopen nooit gegevens.</p>
+links doorgeeft en alleen bewaart wat hierboven bij punt 4 staat) en Hetzner (eigen server in Helsinki, Finland: de website). We verkopen nooit gegevens.</p>
 
 <h2>6. Hoe lang</h2>
 <ul>
@@ -129,7 +141,7 @@ links doorgeeft en niets voor zichzelf bewaart) en Hetzner (eigen server in Hels
 
 <section id="english" lang="en">
 <h2 style="font-size:30px">Privacy policy (English)</h2>
-<p class="datum">Last updated: 13 December 2026</p>
+<p class="datum">Last updated: 14 December 2026</p>
 <div class="kaart"><b>In short:</b> Tijdkompas is a personal planning app that combines your tasks and appointments. Data from your Google
 account (calendar, tasks, Drive) is used only for the planning features you turn on. We do not sell data, show ads, build profiles or use your
 data to train AI models. You can revoke access and delete your data at any time.</div>
@@ -167,6 +179,13 @@ with your calendar and task lists. Never for advertising, sale, profiling or tra
 including the Limited Use requirements.</div>
 
 <h3>4. Where your data is stored</h3>
+<div class="kaart"><b>Principle.</b> Sign-in (Firebase), the links with Google and Microsoft and the Tijdkompas service on Cloudflare (Worker
+<i>tijdkompas-agenda</i>) only exist to connect Tijdkompas with your own storage, calendar and tasks. <b>All content is stored only in your own
+account</b>, in the <i>Tijdkompas</i> folder in your Google Drive or OneDrive. The administrator of Tijdkompas (who owns Firebase, Cloudflare and the
+server) has no access to your content in any way; he only sees that an account exists. You are in charge. If you throw away your own folder, you
+lose a lot: that is the price of privacy and security. Tijdkompas softens this as much as it can (offering to restore it from the trash, restore
+points on your device, a clear message), but never keeps a copy with the administrator as a safety net.</div>
+<p><b>Current state (version 216):</b> we are moving there step by step. Below is honestly what is stored where today.</p>
 <ul>
   <li><b>In your browser</b> on your own device. Google access tokens are only used there.</li>
   <li><b>In the Tijdkompas cloud</b> (Google Firebase: sign-in and database), so your planning is the same on all your devices. It currently holds your
@@ -175,8 +194,11 @@ including the Limited Use requirements.</div>
   <li><b>Persistent connection</b> (if you choose it): Tijdkompas stores an encrypted Google refresh token so you do not have to sign in every hour.
     Only the Tijdkompas service on Cloudflare (Worker <i>tijdkompas-agenda</i>) can decrypt it, and only for your sign-in. We are working towards
     keeping such tokens only on your device or in your own storage.</li>
-  <li><b>In your own Google Drive or OneDrive</b>, if you turn on "your own storage". This is being extended: the goal is that your planning lives in
-    your own storage as much as possible and the Tijdkompas cloud only keeps what is needed. Until then, the above applies.</li>
+  <li><b>In your own Google Drive or OneDrive</b>, if you turn on "your own storage": a copy of your planning, your encrypted key vault, and the
+    <b>files and photos attached to your tasks</b> (subfolder <i>Bestanden</i>). For your own lists, those files are stored only there.</li>
+  <li><b>Files on Cloudflare</b> (Workers KV, behind the Worker <i>tijdkompas-agenda</i>): only a copy where needed, for a list you share with someone
+    outside your own Tijdkompas (they cannot open your Drive) and for a task assigned to an AI agent (it has to download it). Files from before
+    version 216 stay there until you have them removed (Settings → Your own storage). Without "your own storage", files are only on Cloudflare, as before.</li>
 </ul>
 <p>The website itself runs on our own server at Hetzner in Helsinki (Finland); no Google account data goes there. The source code is on GitHub.</p>
 
@@ -185,8 +207,8 @@ including the Limited Use requirements.</div>
 your planning, such as your busy times (anyone with the link sees the planned blocks, optionally without titles); an AI agent you give its own link
 (it only sees the tasks you assign to it, which may come from Google Tasks; if you let an AI work automatically, those tasks go to the AI service
 you choose, see the <a href="ai-verklaring.html#ai-statement">AI statement</a>).
-Service providers that make Tijdkompas work: Google (Firebase), Cloudflare (the Worker <i>tijdkompas-agenda</i>, which passes links on and keeps
-nothing for itself) and Hetzner (own server in Helsinki, Finland: the website). We never sell data.</p>
+Service providers that make Tijdkompas work: Google (Firebase), Cloudflare (the Worker <i>tijdkompas-agenda</i>, which passes links on and only
+stores what is listed under 4) and Hetzner (own server in Helsinki, Finland: the website). We never sell data.</p>
 
 <h3>6. Retention</h3>
 <p>As long as you use Tijdkompas. Appointments are replaced on every refresh by what is in your calendar at that moment. When you unlink an

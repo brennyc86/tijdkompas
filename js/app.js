@@ -12,7 +12,7 @@ import { familieHaak, planAutomatisch, werkGeplandBij, doelDatum, harde, priorit
   AFWIJKING, aftrekken, maakRuimte, magWijkenVoor, wijkbaar, plekGebonden, plaatsMetWijken, telt, isHerinnering, buitenBeschikbaarheid, regelVoor, rolKeuze, afspraakSleutel, standaardTijden, afwijkingOp, afwijkingDatums, zetAfwijking, dagTijden, tijdenZonder, tijdenMet, effLijst, rolBotsingen, planStatus, grootsteGat, voorstellen as planVoorstellen, botsingen, raster, metVoorrang, plaatsVanaf, vrijkomend, vrijeTijd, trekAllesNaarVoren, nogNodig, plaatsBlok, haalBlokWeg, plekVan, doorGelinktIngepland, reisRond, plaatsVan, herkenLocatie } from "./plan.js";
 import { ids, verbindingen as alleVerbindingen, heeft, isVerlopen, voorbereiden, koppelGoogle, koppelMs, vernieuw, ontkoppel, zonderDoel, koppelHaak, neemGedeeldeOver, blijvendHaak, maakBlijvend, blijvendMogelijk, vernieuwStil, vergeetSleutels } from "./koppeling.js";
 import { schijf, opSchijf, startSchijf, schijfVerbindingen, verplaats, synchroniseerAlles, naamVan, lijstWeg } from "./schijf.js";
-import { schil, opSchil, schilHaak, startSchil, kopieerAlles, eigenOpslagMag, schilVerbindingen, schrijfInMap, maakKopie, dienstNaam } from "./schil.js";   // v193: kopie in je eigen Drive/OneDrive (schil fase 1)
+import { schil, opSchil, schilHaak, startSchil, kopieerAlles, eigenOpslagMag, schilVerbindingen, schrijfInMap, maakKopie, dienstNaam, mapTerugUitPrullenbak } from "./schil.js";   // v193: kopie in je eigen Drive/OneDrive (schil fase 1)
 import { beheerd, kanaal as updateKanaal, kanaalUitleg, updateHaak, updateStaat, controleerUpdate, bijwerken as updateBijwerken, swStand, kortV, leesVersies, wijzigingenTussen, wijzigingenHtml } from "./update.js";   // v210: updatekanaal per omgeving
 import { schilLijst, opSchilLijst, startSchilLijst, stemAllesAf, maakSchilLijst, stopSchilLijst, schilLijsten, kanSchilLijst, bronVan } from "./schillijst.js";   // v194: schil-lijst (fase 2)
 import { verversAgendas, zetNaarAgendas, verversLinks, linkBron, doelAgendaVan, standaardAgenda, agendaNaam, AGENDA_STANDAARD, eigenAgenda, viaEigenaar, vingerafdruk, kanVerplaatsen, verplaatsAgendaAfspraak, schrijfAgendas, maakAfspraak, verwijderAgendaAfspraak, kanVerwijderen, wijzigAgendaAfspraak, zetReisNaarAgendas, reisNaarAgendaAan, haalReisUitAgendas, reisStand, reisSleutel, reisDoel } from "./sync.js";
@@ -25,10 +25,11 @@ import { heeftInhoud, accountLeeg, telLokaal, voegSamen } from "./overzetten.js"
 import { leesSchema, volgendeCheck, volgendeMomenten, achterStand, veiligAanhaak, kortMoment, MARGE } from "./aanhaak.js";
 import { testlinkVan, insluitbaar } from "./testlink.js";
 import { spraakVak, voorleesKnop, spraakStart, spraakMelding, voorleesInstelling, vulStemKeuzes, voorleesBron } from "./spraak.js";
-import { bestandenKunnen, bestandenToevoegen as bestandenNaarTaak, bestandLink, bestandWeg, bestandAccept, grootteTekst, bestandIcoon } from "./bestanden.js";
+import { bestandenKunnen, bestandenToevoegen as bestandenNaarTaak, bestandLink, bestandAccept, grootteTekst, bestandIcoon, bestandOveralWeg, bestandBytes, bestandOpenWijze, bestandenBijwerken, bestandStand, opBestanden, telBestanden, opruimenMag, kopieenOpruimen, mapVoorBestanden, kopieBijTijdkompasNodig } from "./bestanden.js";
 import { VERVOER, vervoer, bron as routeBron, routeStand, mapsSleutel, routesAan, opRoute, wisRoutes, isFysiek, routeUitleg, reistijdenLijst, reistijdWeg, reistijdZelf, isKamer, reistijd as routeReistijd } from "./route.js";
 import { familieSchrijfAgendas, verzoekenVoorMij, verzoekGedaan, idToken } from "./cloud.js";
 import { busUrl, busFout } from "./cloud.js";   // v196: versleutelde brievenbus voor de AI-link
+import { workerKanVergeet } from "./cloud.js";   // v216: na 'Nu kopiëren' opnieuw vragen wat de Worker kan
 import { geheimStaat, opGeheimen, startGeheimen, kopieerNaarKluis, wissenMag, wisCloudKopie, zetTerugInCloud, nietBevestigd, ontbrekend } from "./geheimen.js";   // v211: geheimen uit de cloud naar de kluis
 import { profielMag, isHoofdHier, opslagOpties, hoofdopslag, toegangStand, toegangNodig, toegangStaat, geefToegang, trekToegangIn, wachtrij, verwerkRij, rijOpruimen, famKluis, famKluisWachtwoord, kiesHoofdopslag, startProfiel, opProfiel } from "./profiel.js";   // v212: koppelen fase 2/3 (hoofdopslag, toegang, wachtrij)
 import { familieControle } from "./geheimen.js";
@@ -1450,6 +1451,9 @@ try {
     if (m.actie === "bestand") {   // v190: downloadlink voor een bestand bij deze taak (alleen jouw eigen tabbladen op deze site)
       const b = mag && (x.bestanden || []).find(y => y.id === m.tekst);
       if (!b) { kanaal.postMessage({ soort: "gedaan", vraag: m.vraag, ok: false, tekst: "Dit bestand staat niet (meer) bij de taak." }); return; }
+      const wijze = bestandOpenWijze(b);   // v216: in je eigen map → de link naar je Drive/OneDrive
+      if (wijze.via === "web") { kanaal.postMessage({ soort: "gedaan", vraag: m.vraag, ok: true, tekst: wijze.url }); return; }
+      if (wijze.via !== "kv") { kanaal.postMessage({ soort: "gedaan", vraag: m.vraag, ok: false, tekst: wijze.reden || "Open dit bestand in Tijdkompas zelf." }); return; }
       bestandLink(x, b.id).then(url => kanaal.postMessage({ soort: "gedaan", vraag: m.vraag, ok: true, tekst: url + (bestandBekijkbaar(b) ? "" : "&dl=1") }),
         e => kanaal.postMessage({ soort: "gedaan", vraag: m.vraag, ok: false, tekst: String(e?.message || e).slice(0, 300) }));
       return;
@@ -3329,7 +3333,9 @@ function schilBlok() {
         ${stuk("map", ms ? "Map (Apps › Tijdkompas)" : "Map Tijdkompas", ms ? "OneDrive → Apps → Tijdkompas: kopie van je lijsten, taken en instellingen" : "Zichtbare map Tijdkompas in je Google Drive: kopie van je lijsten, taken en instellingen")}
         ${stuk("taken", ms ? "To Do" : "Google Taken", "Je takenlijsten, projecten staan er als taak")}${heeft(v, "taken") ? `<span class="hint">${nLijst} ${nLijst === 1 ? "lijst" : "lijsten"} gekoppeld</span>` : ""}
         ${stuk("agenda", ms ? "Outlook-agenda" : "Google Agenda", "Afspraken lezen en ingeplande blokken in je agenda zetten")}
-      </div>${kaart}${heeft(v, "map") ? schilLijstDeel(v) : ""}</div>
+      </div>${kaart}${schil.prullenbak[v.id] ? `<div class="paneel waarschuwing schilprullenbak">⚠️ Je map Tijdkompas staat in de prullenbak van Google Drive. Tijdkompas werkt intussen met een nieuwe map,
+        maar in de oude staan je bestanden en je kluis. <button class="knop klein" data-actie="schilMapTerug" data-verb="${esc(v.id)}">♻️ Oude map terugzetten</button>
+        <span class="hint">Daarna voegt Tijdkompas de twee mappen vanzelf samen; er gaat niets verloren.</span></div>` : ""}${heeft(v, "map") ? schilLijstDeel(v) : ""}</div>
     ${heeft(v, "map") ? `<div class="schilknop">${!ms && st.map && st.map !== "approot" ? `<a class="knop klein" href="https://drive.google.com/drive/folders/${encodeURIComponent(st.map)}" target="_blank" rel="noopener">📁 Map openen</a>` : ""}
       <button class="knop klein" data-actie="schilNu" ${schil.bezig ? "disabled" : ""}>Nu kopiëren</button>
       <button class="knop klein gevaar" data-actie="schilUit" title="Stopt met kopiëren op dit apparaat; de map en de bestanden blijven staan">Uit</button></div>` : ""}
@@ -3340,7 +3346,24 @@ function schilBlok() {
     Taken staan in Google Taken / To Do (projecten als taak), afspraken in je agenda.
     <b>Alleen kopiëren en parallel:</b> de Tijdkompas-cloud blijft gewoon bijgewerkt en er wordt niets gewist; na elke kopie leest Tijdkompas het bestand terug ter controle.
     Geheime links en sleutels gaan nooit mee.</p>
-  ${acc.length ? `<div class="lijst">${acc.map(rij).join("")}</div>` : `<div class="leeg">Koppel eerst hierboven een Google- of Microsoft-account.</div>`}`;
+  ${acc.length ? `<div class="lijst">${acc.map(rij).join("")}</div>` : `<div class="leeg">Koppel eerst hierboven een Google- of Microsoft-account.</div>`}
+  ${bestandenMapBlok()}`;
+}
+// ---------- v216: bestanden bij taken in je eigen map ----------
+function bestandenMapBlok() {
+  const v = mapVoorBestanden(); if (!v) return "";
+  const st = telBestanden(), p = opruimenMag();
+  const regel = st.bezig ? "bezig met kopiëren naar je map…"
+    : `${st.inMap} in je map${st.alleenTijdkompas ? ` · ${st.alleenTijdkompas} nog alleen bij Tijdkompas${st.wachtWorker ? " (wacht op de nieuwe Worker tijdkompas-agenda)" : " (worden vanzelf gekopieerd)"}` : ""}${st.beide ? ` · ${st.beide} ook nog bij Tijdkompas` : ""}`;
+  return `<h4>📎 Bestanden bij je taken</h4>
+  <p class="hint">Nieuwe bestanden en foto's bij taken in je eigen lijsten komen in je map (submap <b>Bestanden</b> in ${esc(dienstNaam(v))}), niet meer bij Tijdkompas.
+    Alleen bij een lijst die je met iemand anders deelt, of een taak voor een AI-agent, staat er ook een kopie bij Tijdkompas, zodat die ander of de agent erbij kan.
+    Oude bestanden kopieert Tijdkompas vanzelf naar je map (teruggelezen en vergeleken); de oude kopie bij Tijdkompas blijft staan tot jij hem laat weghalen.</p>
+  <div class="paneel"><div class="imeta">${esc(regel)}${st.fout ? ` <span style="color:var(--oranje)">⚠️ ${esc(st.fout)}</span>` : ""}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+      <button class="knop klein" data-actie="bestandenNaarMap" ${st.bezig ? "disabled" : ""}>Nu kopiëren</button>
+      ${st.opruimbaar ? `<button class="knop klein gevaar" data-actie="bestandenOpruimen" ${p.mag ? "" : "disabled"} title="${esc(p.waarom || "")}">Kopieën bij Tijdkompas weghalen (${st.opruimbaar})</button>` : ""}
+    </div>${st.opruimbaar && !p.mag ? `<div class="hint">${esc(p.waarom)}</div>` : ""}</div>`;
 }
 
 async function kluisActie(a, el) {
@@ -4780,7 +4803,16 @@ function bestandenBlok(c, item, nieuw) {
     ${reden ? `<div class="hint">${esc(reden)}</div>` : `<div class="linkrij bestandkies">
       <label class="knop klein">📎 Bestand toevoegen<input type="file" multiple data-bestandkies accept="${esc(bestandAccept)}" hidden></label>
       <label class="knop klein">📷 Foto<input type="file" accept="image/*" capture="environment" data-bestandkies hidden></label>
-      <span class="hint">hooguit 20 MB per bestand (grote foto's worden verkleind)${lijst?.leden?.length > 1 ? "; iedereen in deze lijst (en een agent die de taak heeft) kan ze openen" : "; een agent die de taak heeft kan ze ook openen"}</span></div>`}</div>`;
+      <span class="hint">hooguit 20 MB per bestand (grote foto's worden verkleind)${bestandPlekHint(item)}</span></div>`}</div>`;
+}
+/** v216: waar komt een nieuw bestand te staan? (je eigen map, en alleen als het moet ook bij Tijdkompas) */
+function bestandPlekHint(item) {
+  const v = mapVoorBestanden(), kv = item ? kopieBijTijdkompasNodig(actueel(item)) : "";
+  const map = v ? `in je eigen map (${dienstNaam(v)})` : "";
+  if (!map) return kv === "gedeelde lijst" ? "; iedereen in deze lijst (en een agent die de taak heeft) kan ze openen" : "; een agent die de taak heeft kan ze ook openen";
+  if (kv === "gedeelde lijst") return `; komt ${map}, met een kopie bij Tijdkompas zodat iedereen in deze lijst het kan openen`;
+  if (kv) return `; komt ${map}, met een kopie bij Tijdkompas zodat de agent het kan openen`;
+  return `; komt alleen ${map}`;
 }
 /** v213: uploaden via js/bestanden.js (komt bij de échte taak, foto's verkleind); elke mislukte upload blijft als ⚠️ staan (ook bij 🔔) */
 async function bestandenToevoegen(x, files, klaar) {
@@ -4806,8 +4838,21 @@ function bestandKnop(x, b) {
   return `<button type="button" class="linkknop" data-bestandopen="${esc(b.id)}" data-bestandtaak="${esc(x.id)}" title="${bestandBekijkbaar(b) ? "Openen in een nieuw tabblad (daar kun je het ook opslaan)" : "Downloaden"}">${esc(b.naam)}</button>`;
 }
 async function bestandOpenen(x, id, { download = false } = {}) {
-  const b = (x?.bestanden || []).find(y => y.id === id);
+  const b = (actueel(x)?.bestanden || x?.bestanden || []).find(y => y.id === id);
   if (!b) { toast("Dit bestand staat niet (meer) bij de taak"); return; }
+  const wijze = bestandOpenWijze(b);
+  if (!wijze.via) { toast(wijze.reden); return; }
+  // v216: in je eigen map. Bekijken = openen in je Drive/OneDrive; downloaden = de inhoud ophalen met je koppeling
+  if (wijze.via === "web" && (!download || !wijze.v)) { const w = window.open(wijze.url, "_blank", "noopener"); if (!w) toast(`„${b.naam}” staat klaar`, { label: "Openen", f: () => window.open(wijze.url, "_blank", "noopener") }); return; }
+  if (wijze.via !== "kv") {
+    try {
+      const u = await bestandBytes(actueel(x), b);
+      const url = URL.createObjectURL(new Blob([u], { type: b.type || "application/octet-stream" }));
+      const a = document.createElement("a"); a.href = url; a.download = b.naam; document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60e3);
+    } catch (e) { toast(`⚠️ ${e.message || e}`); }
+    return;
+  }
   const tonen = !download && bestandBekijkbaar(b);
   // eerst (bij de klik zelf) een venster openen, anders houdt de browser het tegen als pop-up; daarna het bestand erin
   const w = tonen ? window.open("", "_blank") : null;
@@ -4821,8 +4866,9 @@ async function bestandOpenen(x, id, { download = false } = {}) {
 }
 async function bestandVerwijderen(x, id, klaar) {
   const b = (actueel(x).bestanden || []).find(y => y.id === id); if (!b) return;
-  if (!confirm(`„${b.naam}” verwijderen? Het bestand is daarna ook voor anderen (en de agent) weg.`)) return;
-  try { await bestandWeg(actueel(x).overzicht, x.id, id); }
+  const plek = b.map ? `\n\nIn je eigen map gaat het naar de prullenbak (daar kun je het nog terugzetten).` : "";
+  if (!confirm(`„${b.naam}” verwijderen? Het bestand is daarna ook voor anderen (en de agent) weg.${plek}`)) return;
+  try { await bestandOveralWeg(actueel(x), b); }
   catch (e) { if (!/niet \(meer\) bij|niet verwijderen/.test(e.message || "")) { toast(`⚠️ „${b.naam}” niet verwijderd: ${e.message || e}`); return; } }
   for (const y of new Set([actueel(x), x])) { y.bestanden = (y.bestanden || []).filter(z => z.id !== id); if (!y.bestanden.length) delete y.bestanden; }   // v213: de échte taak
   bewaar(); klaar?.(); toast("Bestand verwijderd");
@@ -7067,6 +7113,21 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
     }
     else if (a?.startsWith("kluis")) { await kluisActie(a, el); render(); }
     else if (a?.startsWith("profiel")) { await profielActie(a, el); render(); }
+    else if (a === "schilMapTerug") {
+      const v = schilVerbindingen().find(x => x.id === el.dataset.verb); if (!v) return;
+      el.disabled = true;
+      try { await mapTerugUitPrullenbak(v); toast("♻️ Je oude map Tijdkompas staat terug; de twee mappen worden samengevoegd"); } catch (e) { toast(`⚠️ Terugzetten lukte niet: ${e.message || e}`); }
+      render();
+    }
+    else if (a === "bestandenNaarMap") { el.disabled = true; workerKanVergeet(); await bestandenBijwerken(); toast(bestandStand.fout ? `⚠️ ${bestandStand.fout}` : bestandStand.wachtWorker ? "Oude bestanden kunnen pas naar je map als de Worker tijdkompas-agenda is bijgewerkt" : "📎 Bestanden staan in je map ✓"); render(); }
+    else if (a === "bestandenOpruimen") {
+      const n = telBestanden().opruimbaar;
+      if (!confirm(`De kopieën bij Tijdkompas van ${n} ${n === 1 ? "bestand" : "bestanden"} weghalen?\n\nZe staan gecontroleerd in je eigen map (submap Bestanden). Tijdkompas leest elk bestand daar eerst nog een keer en vergelijkt het; klopt iets niet, dan blijft die kopie staan.\n\nLet op: gooi je daarna je map of een bestand weg, dan heeft Tijdkompas geen reservekopie. Haal het dan terug uit je prullenbak.\nBestanden in gedeelde lijsten en bij taken voor een AI-agent blijven ook bij Tijdkompas staan.`)) return;
+      el.disabled = true;
+      try { const r = await kopieenOpruimen(); toast(`${r.weg} ${r.weg === 1 ? "kopie" : "kopieën"} bij Tijdkompas weggehaald${r.overgeslagen ? `; ${r.overgeslagen} bleven staan (niet te controleren)` : ""}`); }
+      catch (e) { toast(`⚠️ ${e.message || e}`); }
+      render();
+    }
     else if (a === "schilNu") { el.disabled = true; await kopieerAlles({ altijd: true }); await stemAllesAf(); const f = Object.values(schil.fout)[0] || Object.values(schilLijst.fout)[0]; toast(f ? `Kopie niet (helemaal) gelukt: ${f}` : "Kopie gemaakt en gecontroleerd ✓"); render(); }
     else if (a === "schilUit") {
       const v = alleVerbindingen().find(x => x.id === el.closest("[data-verb]").dataset.verb);
@@ -7374,6 +7435,12 @@ voorbereiden();
 // v182: Lokaal en Demo laden de inlogdienst niet (dan kan er ook niets naar de cloud); staat inloggen uit, dan ook niet
 if (modus === "cloud" && mag("inlog.sessie")) cloudStart();
 startSchijf();
+// v216: bestanden bij taken naar je eigen map (vanzelf na het laden en na wijzigingen; hooguit eens per minuut)
+let bestandTimer = null;
+const bestandenStraks = (ms = 60e3) => { if (!bestandTimer) bestandTimer = setTimeout(() => { bestandTimer = null; bestandenBijwerken().catch(() => {}); }, ms); };
+opslag.luister(() => bestandenStraks());
+setTimeout(() => bestandenStraks(5e3), 15e3);
+opBestanden(() => { if (location.hash.startsWith("#instellingen")) render(); });
 startSchil();
 startSchilLijst();
 kluisStart(); opKluis(() => { if (location.hash.startsWith("#instellingen")) render(); });

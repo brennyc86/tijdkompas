@@ -9,19 +9,49 @@ Tijdkompas is een planner (taken, projecten, agenda, boodschappen, AI-agenten) a
 zonder build-stap**, live op **twee adressen die altijd dezelfde versie moeten draaien** (Brendan, 9 dec 2026):
 https://tijdkompas.nl/ en https://brennyc86.github.io/tijdkompas/ (daar werkt de werk-inlog met Microsoft; elk adres heeft
 zijn eigen opslag in de browser). Gebruik relatieve paden of `location.origin`, nooit een vast adres van de app.
-- Stand sinds 9 dec 2026 (spiegel actief): brennyc86/tijdkompas (`main`) = github.io, **zonder** `CNAME` en zonder eigen domein (zet het er
-  nooit meer in: dan stuurt github.io weer door). tijdkompas.nl = repo brennyc86/tijdkompas-nl, een automatische spiegel
-  (workflow `tools/spiegel/spiegel.yml`, elke 5 minuten + direct na een push via `.github/workflows/spiegel-seintje.yml`).
-  Nooit iets rechtstreeks in brennyc86/tijdkompas-nl zetten; alles gaat via `main` hier.
-  Na elke nieuwe versie op `main` (zolang er geen geheim `SPIEGEL_TOKEN` is): start de spiegel zelf met
+- **Stand sinds 13 dec 2026 (±22:38 UTC): tijdkompas.nl draait op Brendans eigen server** (Hetzner, Helsinki, 5.222.103.179, HestiaCP),
+  niet meer op GitHub Pages. De server werkt zichzelf **elke minuut** bij uit `main` van brennyc86/tijdkompas (dezelfde inhoud als de
+  spiegel: zonder `.git`/`.github`). Terugdraaien van de code op tijdkompas.nl gaat met het pinbestand **`/etc/tijdkompas/live.pin`** op
+  de server (een tak of een tag `vNNN`, zie "Versie-pin" onderaan); dat doet Brendan (of de agent `server`), nooit iets in de app.
+- brennyc86/tijdkompas (`main`) = github.io, **zonder** `CNAME` en zonder eigen domein (zet het er nooit meer in: dan stuurt github.io weer
+  door). Daar werkt de werk-inlog met Microsoft.
+- **Noodterugval (blijft draaien):** GitHub Pages van github.io en de spiegel brennyc86/tijdkompas-nl (workflow `tools/spiegel/spiegel.yml`,
+  elke 5 minuten + direct na een push via `.github/workflows/spiegel-seintje.yml`). Valt de server uit, dan kan de DNS van tijdkompas.nl
+  terug naar GitHub Pages (de spiegel staat dan al klaar). Nooit iets rechtstreeks in brennyc86/tijdkompas-nl zetten; alles gaat via `main` hier.
+- **Controle na het live zetten** (blijft geldig): https://tijdkompas.nl/sw.js geeft dezelfde versie als
+  https://brennyc86.github.io/tijdkompas/sw.js. De server haalt `main` binnen een minuut op; staat tijdkompas.nl na een paar minuten nog op
+  de oude versie, kijk dan of er een pin in `/etc/tijdkompas/live.pin` staat (meld het, draai er niet omheen). Houd de spiegel ook bij
+  (noodterugval): zolang er geen geheim `SPIEGEL_TOKEN` is, start hem zelf met
   `curl -s -H "Authorization: token <git-token>" -X POST https://api.github.com/repos/brennyc86/tijdkompas-nl/actions/workflows/spiegel.yml/dispatches -d '{"ref":"main"}'`
-  (de 5-minuten-cron van GitHub is onbetrouwbaar) en controleer dat https://tijdkompas.nl/sw.js dezelfde versie geeft als github.io; faalt de
-  run op deploy-pages (storing bij GitHub), dan opnieuw draaien.
+  (de 5-minuten-cron van GitHub is onbetrouwbaar); faalt die run op deploy-pages (storing bij GitHub), dan opnieuw draaien.
 - Nieuwe inlog- of API-instellingen gelden voor **alle** herkomsten (ook test.tijdkompas.nl en testbv.tijdkompas.nl): Firebase
   (geautoriseerde domeinen), Google OAuth (JavaScript-herkomsten), de Google-API-sleutel (websitebeperking), de herkomstenlijst
   `HERKOMST` in de Worker, en Azure (redirect-URI; voor tijdkompas.nl en de testomgevingen bewust nog niet).
 `main` staat dus meteen live, op dezelfde site als alle gegevens van de gebruiker: daarom komt er niets op `main` zonder
 dat de eigenaar het heeft bekeken (zie Vaste regels, punt 4).
+
+### Ontwerpprincipe: alles in het account van de gebruiker (Brendan, 13 dec 2026)
+Dit gaat vóór alles; elke wijziging moet hier dichter bij komen, nooit verder af.
+- Firebase (inlog), de koppelingen met Google en Microsoft en de Worker zijn er **alleen om de verbinding op gang te brengen** tussen
+  Tijdkompas en de opslag, agenda en taken van de gebruiker.
+- **Alle inhoud staat uitsluitend in het account van de gebruiker**, in de map Tijdkompas in Drive of OneDrive.
+- De beheerder (Brendan, eigenaar van Firebase, Cloudflare en de server) heeft **op geen enkele manier toegang tot inhoud**. Hij ziet alleen
+  dat er een account is: de Firebase Auth-inlog blijft. De gebruiker is in de lead.
+- Firestore mag hooguit nog dienen als **end-to-end versleutelde brievenbus** voor wat echt gedeeld moet worden (gedeelde lijsten,
+  seintjes tussen apparaten), zonder sleutel bij de beheerder; uiteindelijk leeg.
+- Functies die een server laten meelezen (agenda-/abonneerlink met bezette tijden voor anderen, automatische AI, meldingen, vernieuwen van
+  refresh-tokens) worden **opt-in per functie**, met een duidelijke regel wat de server dan ziet, alleen het minimum, en uit voor nieuwe gebruikers.
+- Een gebruiker die zijn eigen map weggooit, raakt veel kwijt. Dat risico accepteert Brendan bewust: "de prijs voor privacy en veiligheid".
+  Vang het wel netjes op: terugzetten uit de prullenbak aanbieden (`schil.prullenbak`, `mapTerugUitPrullenbak`), de herstelpunten op het
+  apparaat blijven, een duidelijke melding, en **nooit** een kopie bij de beheerder als vangnet.
+- Gegevens nooit kwijtraken; oudere apps mogen niets overschrijven (schema-bewaking, zie "Versie-pin"). Overstappen gaat altijd: kopiëren →
+  teruglezen en controleren → pas na uitdrukkelijk akkoord van de gebruiker iets weghalen, met een herstelpunt en een weg terug, en achter
+  een live-gate (de testomgeving deelt de database met live; zie geheimen.js en `opruimenMag()` in bestanden.js).
+- **Beheerde omgeving (testbv, later kantoor):** `beleid.eigenOpslag` is daar false: werkgegevens gaan nooit naar een privé-Drive of
+  -OneDrive (ook geen bestanden: `mapVoorBestanden()` geeft dan null en alles blijft zoals vóór v216). Voor kantoor komt de "eigen opslag"
+  later in de opslag van de organisatie (bijv. een SharePoint-/OneDrive-map van het werkaccount of de kantoor-backend uit O2/O3), gekozen
+  door de beheerder van die organisatie: zelfde principe (inhoud in de opslag van de klant, niet bij Brendan), andere eigenaar. Bouw dat
+  als eigen `beleid`-waarde (bijv. `beleid.opslag = "organisatie"`), nooit door `eigenOpslag` op kantoor aan te zetten.
 
 ### Testomgeving (sinds 10 dec 2026, v192)
 Tijdkompas heeft nu een testomgeving op Brendans eigen server (Hetzner, HestiaCP), gevoed door de git-tak **`test`**:
@@ -30,12 +60,12 @@ Tijdkompas heeft nu een testomgeving op Brendans eigen server (Hetzner, HestiaCP
 - `js/omgeving.js` bepaalt de omgeving op het adres (`live` / `test` / `testbv`) en toont op test een balk "TEST" / "TEST BV",
   met de naam in de titel en het manifest. Elk adres heeft zijn eigen opslag in de browser.
 - **Werkwijze:** een nieuwe versie gaat eerst naar de tak `test`. In je melding de regel `Testlink: https://test.tijdkompas.nl`
-  (of testbv) en een deeltaak "Live zetten …". Pas na de 🚀 van Brendan gaat dezelfde stand naar `main` (github.io), daarna de
-  spiegel tijdkompas-nl starten en beide adressen controleren (zie hierboven).
+  (of testbv) en een deeltaak "Live zetten …". Pas na de 🚀 van Brendan gaat dezelfde stand naar `main` (github.io; de server van
+  tijdkompas.nl haalt hem binnen een minuut op), daarna de spiegel tijdkompas-nl starten (noodterugval) en beide adressen controleren (zie hierboven).
 - Kleine spoedfixes mogen direct op `main` (alleen wie dat mag, zie Vaste regels); werk dan meteen ook `test` bij.
 - `test` loopt nooit achter op `main`: na elke nieuwe stand op `main` wordt `main` in `test` samengevoegd (fast-forward of merge).
 - De spiegel tijdkompas-nl volgt alleen `main`; de Veiligheidstest (Actions) draait op elke tak, dus ook op `test`.
-- tijdkompas.nl zelf blijft voorlopig op GitHub Pages; overzetten naar de server pas als test/testbv goed bevallen.
+- tijdkompas.nl staat sinds 13 dec 2026 ook op die server (volgt `main`, elke minuut; zie bovenaan). github.io en de spiegel blijven als noodterugval.
 Taal in code, commentaar, commits en UI: **Nederlands**.
 
 ## Bestanden
@@ -54,7 +84,7 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
 | `js/schillijst.js` | schil fase 2 (v194) en 3 (v195: je map is de bron; botsing per veld → map wint, versie van hier in `conflicten` in het bestand): schil-lijst = lijst gekoppeld aan Google Taken/To Do met alle extra's in `tijdkompas-lijsten.json` in de map; register staat in dat bestand (niet in Firestore, live v192 ziet het niet); Firestore wordt parallel bijgewerkt; afstemmen gooit in Tijdkompas nooit iets weg |
 | `js/bus.js` | schil fase 4 (v196): versleutelde brievenbus voor de AI-link: `aibus/<sha256-id>` met gzip+AES-GCM (sleutel volgt alleen uit de AI-link), post van de agent in `aibus/<id>/post`, na ophalen gewist. Naast `ai/<sleutel>` (blijft werken voor live); Worker-route `/bus/<sleutel>`, regels in `firestore.rules` |
 | `js/kluis.js` | v201 sleutelkluis: koppellinks van AI-agenten en API-sleutels (automatische AI) versleuteld (AES-GCM, in de browser) in `tijdkompas-kluis.json` in de eigen map (schil). **v202: standaard zonder wachtwoord**: willekeurige accountsleutel in `tijdkompas-kluissleutel.json` in de app-opslag van het account (Google appDataFolder via doel `schijf`/drive.appdata; OneDrive approot, naast de kluis + LEESMIJ-waarschuwing); optioneel kluiswachtwoord (PBKDF2-SHA-256 600k, accountsleutel dan weg). Nooit overschrijven als een ander apparaat de beveiliging veranderde (kenmerk); kwijt → `sleutelWeg`, oud bestand blijft bewaard; onthouden = niet-exporteerbare CryptoKey in IndexedDB; logboek per item; **geeft nooit iets aan een AI** (een AI krijgt alleen zijn eigen koppellink); uit in een beheerde omgeving (`beleid.kluisEigenOpslag` in omgeving.js) |
-| `js/bestanden.js` | bestanden bij taken (uploaden, downloadlink, verwijderen) via het doorgeefluik; het bestand staat in Workers KV, de gegevens in `bestanden` van de taak. **v213:** `bestandenToevoegen` zet het bestand altijd bij de échte taak (`actueel(x)`; het taakvenster houdt na een synchronisatie een oude kopie vast, daarin raakten foto's kwijt) en geeft `{gelukt, mislukt}` terug (app: elke mislukte upload als ⚠️ die blijft staan); `verkleinFoto`: JPEG/WebP/HEIC → hooguit 2560 px, JPEG 85% (via `<img>` + data:, de CSP staat geen blob:-plaatjes toe; EXIF-draaiing blijft goed), PNG blijft PNG; kan de browser het niet lezen, dan het origineel. Schrijf nooit in een item dat je vasthoudt na een `await`: altijd `actueel()` |
+| `js/bestanden.js` | bestanden bij taken. **v216: het bestand staat in de eigen map** (schil: Drive map Tijdkompas › Bestanden met appProperties `{tijdkompas:"bestand", bestand:<id>}`; OneDrive Apps › Tijdkompas › Bestanden › <id> › naam; `bestandNaarMap`/`bestandUitMap`/`zoekBestandInMap` in schil.js), na uploaden teruggelezen en vergeleken (`h` = SHA-256). Velden in een bestand: `map` (verbinding-id), `fid`, `web` (link in Drive/OneDrive), `h`, `kv` (false = geen kopie meer bij Tijdkompas; ontbreekt = wel, zoals tot v215). Kopie in Workers KV alleen als het moet (`kopieBijTijdkompasNodig`: gedeelde lijst met niet-familie, of taak op een AI-link); de AI-link noemt alleen bestanden met `kv` ≠ false. `bestandenBijwerken()` (vanzelf, hooguit eens per minuut): oude KV-bestanden → map (vereist Worker ≥ 216 `bestand-cors`), en een taak die op een AI-link komt met een bestand alleen in de map → KV-kopie (nieuw id, appProperties bijgewerkt). `kopieenOpruimen()` alleen na akkoord, achter `opruimenMag()` (niet op test, behalve `localStorage.tk_testopruimen = "1"`), per bestand eerst opnieuw uit de map gelezen en met `h` vergeleken. Weghalen = prullenbak in de map (nooit DELETE bij Google). Zonder eigen map of in een beheerde omgeving: alleen KV, zoals vóór v216. Oud (KV): **v213:** `bestandenToevoegen` zet het bestand altijd bij de échte taak (`actueel(x)`; het taakvenster houdt na een synchronisatie een oude kopie vast, daarin raakten foto's kwijt) en geeft `{gelukt, mislukt}` terug (app: elke mislukte upload als ⚠️ die blijft staan); `verkleinFoto`: JPEG/WebP/HEIC → hooguit 2560 px, JPEG 85% (via `<img>` + data:, de CSP staat geen blob:-plaatjes toe; EXIF-draaiing blijft goed), PNG blijft PNG; kan de browser het niet lezen, dan het origineel. Schrijf nooit in een item dat je vasthoudt na een `await`: altijd `actueel()` |
 | `bekijk.html`, `js/bekijk.js` | bekijk-tabblad (`bekijk.html?taak=<id>`): testomgeving van een AI-taak in een frame met bovenin goedkeuren/terugsturen; geen eigen cloudverbinding, de knoppen gaan via een BroadcastChannel naar het open Tijdkompas-tabblad |
 | `ai-verklaring.html` | v185: AI-verklaring (format AIV-1, NL + korte EN; bron: `/mnt/claude-data/projecten/ai-verklaring/sites/tijdkompas.md`): wat met AI gemaakt is, AI-functies, welke gegevens naar welke AI-dienst gaan. Geen scripts, strikte CSP. Gelinkt vanuit de voettekst (onder elke pagina, in `render()`), de welkomstpagina, Instellingen → Overig en ai-koppelen.html. **Regel:** het label is in het Nederlands `AI (KI)` (Brendan, v186: heeft een taal een eigen afkorting, dan beide; de meest gebruikte vooraan, de andere tussen haakjes; in het Engels alleen `AI`); alles wat een AI schreef krijgt `aiBadge()`/`aiLabel(naam)` en `data-ai-gegenereerd="ja"` (+ `data-ai-naam` op `.aitekst`, dan zegt voorlezen "Bericht van AI-agent <naam>"); nieuwe AI-functie of AI-dienst → deze pagina bijwerken. |
 | `.github/workflows/versie-tag.yml` | v209: zet bij elke push naar main/test de git-tag `vNNN` (uit sw.js) als die nog niet bestaat; omgevingen kunnen zo op een vaste versie staan (pinbestand op de VPS, zie AGENTS.md "Versie-pin") |
@@ -90,6 +120,7 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
 | `tests/bestanden.mjs` | bestanden in de app: uploaden/downloadlink/verwijderen (doorgeefluik nagebootst), bestanden op de AI-link, weggooien van een taak haalt bestanden weg en verplaatsen niet; v213: toevoegen aan een taak die het venster als oude kopie vasthoudt (cloud bouwt tijdens het uploaden opnieuw op) komt bij de echte taak, in de cloud en op de AI-link (`TK_ZONDER_FIX=1` draait de oude code en faalt) (ook in Actions) |
 | `tests/foto-verkleinen.mjs` | browsertest (Playwright, lokaal; niet in Actions; serveert de repo zelf): v213 `verkleinFoto` op index.html (met de CSP): grote JPEG → 2560 px JPEG, kleine JPEG/PNG ongemoeid, grote PNG blijft PNG, staande foto (EXIF 6) blijft staand, onleesbare HEIC → origineel |
 | `tests/bestanden-venster.mjs` | browsertest (Playwright, lokaal; niet in Actions; inlog, Firestore en Worker nagebootst): v213 twee foto's in het taakvenster terwijl de cloud alles opnieuw opbouwt → bij de echte taak, in de cloud, op de AI-link, grote foto verkleind; mislukte upload = ⚠️ die blijft staan en bij 🔔. Met `TK_ROOT=<oude stand>` laat hij de fout van v208 zien |
+| `tests/bestanden-map.mjs` | v216 bestanden in de eigen map (Firestore, Google Drive met hervatbaar uploaden/appProperties/prullenbak en het doorgeefluik nagebootst; DELETE = fout): nieuw bestand alleen in de map, gedeelde lijst/AI-taak ook in KV met hetzelfde id, zonder map of beheerd = KV, oude bestanden pas met Worker `bestand-cors` (gecontroleerd, KV blijft), afwijkende kopie niet gemarkeerd, opruimen (niet op test, alleen gecontroleerd, niet bij AI/gedeeld), AI-link alleen downloadbare bestanden, openen/downloaden/prullenbak, map in de prullenbak → aanbod + terugzetten samengevoegd (ook in Actions) |
 | `tests/worker-bestanden.mjs` | bestanden in het doorgeefluik (Workers KV nagebootst, ook de daglimiet): alleen met inlog en toegang tot de taak, soorten/grootte/aantal begrensd, ondertekende downloadlinks, uploaden door een agent (ook in Actions) |
 | `tests/verplaatsen.mjs` | een taak naar een andere lijst verplaatsen: de oude kopie gaat pas weg als de nieuwe bevestigd is opgeslagen; weigert Firebase de nieuwe, dan blijft de taak in de oude lijst met een melding; plus oud apparaat en velden-diff, ook voor `aiAanhaak` (v181) en `aiConcept` (v184) in het gebruikersdocument (ook in Actions) |
 | `tests/regels.mjs` | voert `firestore.rules` echt uit in de Firestore-emulator (Java 21) met `@firebase/rules-unit-testing`: wie mag wat (eigen/gedeelde/vreemde lijst, uitnodiging, mappen, koers, koppelcodes, gebruikersdocument, AI-link en meldingen, AI-toewijzing, gelinkte accounts, grenzen, bestanden) en dat grote maar geldige data níet geweigerd wordt. In Actions via `firebase emulators:exec`; lokaal: start de emulator-jar en zet `FIRESTORE_EMULATOR_HOST` (zie de kop van het bestand). Wijzig je `firestore.rules`: deze test bijwerken |

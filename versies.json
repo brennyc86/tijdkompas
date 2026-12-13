@@ -1,6 +1,13 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 216, "datum": "2026-12-14", "wijzigingen": [
+      "Foto's en bestanden bij je taken komen nu in je eigen map: in Google Drive in Tijdkompas › Bestanden (bij OneDrive: Apps › Tijdkompas › Bestanden). Bij je eigen lijsten staan ze alleen daar, niet meer bij Tijdkompas.",
+      "Alleen bij een lijst die je met iemand anders deelt, of een taak voor een AI-agent, staat er ook een kopie bij Tijdkompas, zodat die ander of de agent erbij kan.",
+      "Oude bestanden kopieert Tijdkompas vanzelf naar je map, en controleert of de kopie gelijk is. De oude kopie bij Tijdkompas blijft staan tot jij die laat weghalen (Instellingen → Je eigen opslag).",
+      "Een bestand openen gaat via je Drive. Een bestand of taak weggooien zet het bestand in je prullenbak, zodat je het nog kunt terugzetten.",
+      "Staat je map Tijdkompas in de prullenbak? Dan zie je een melding en kun je hem met één knop terugzetten. Tijdkompas bewaart bewust nergens anders een reservekopie: het is jouw opslag."
+    ] },
     { "v": 215, "datum": "2026-12-13", "wijzigingen": [
       "Na 'Toestemming geven' kon Tijdkompas twee mappen 'Tijdkompas' in je Google Drive maken (één met bestanden, één leeg). Dat gebeurt niet meer, ook niet met meerdere tabbladen tegelijk open.",
       "Staan er al twee mappen? Dan ruimt Tijdkompas dat zelf op: alles komt in één map, en de lege dubbele map gaat naar je prullenbak (niet definitief weg). Je ziet één korte melding.",

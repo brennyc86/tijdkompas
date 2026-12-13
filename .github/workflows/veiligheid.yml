@@ -108,6 +108,9 @@ jobs:
       - name: Test bestanden bij taken (app)
         working-directory: tests
         run: node bestanden.mjs
+      - name: Test bestanden in je eigen map (v216; Drive en Worker nagebootst, niets weg zonder akkoord)
+        working-directory: tests
+        run: node bestanden-map.mjs
       - name: Test doorgeefluik — bestanden (KV nagebootst, zonder uitrollen)
         working-directory: tests
         run: node worker-bestanden.mjs

@@ -963,6 +963,8 @@ function aiKeuze(t) {
 }
 /** Mag deze AI-toegang iets melden over dit item? */
 export const aiMag = (t, id) => aiKeuze(t).ids.has(id);
+/** v216: staat dit item (taak of project) op de AI-link van een agent? (dan moet die agent ook bij de bestanden kunnen) */
+export const opAiLink = (id) => alleAgenten().some(t => aiKeuze(t).ids.has(id));
 /** Waar moet deze agent nu iets doen? k = interne sleutel om te zien of er iets níeuws bij kwam (voor het seintje) */
 /** Volledige naam van een taak/deelproject: "Project - Deelproject - Taak" (leeg voor een los item zonder project) */
 function aiPad(x) {
@@ -1013,7 +1015,9 @@ function aiInhoud(t) {
     ...(x.deadline ? { deadline: x.deadline } : {}), ...(x.streef ? { streefdatum: x.streef } : {}), ...(x.schatting ? { geschat_minuten: x.schatting } : {}),
     links: (x.links || []).map(l => ({ url: l.url, label: l.label || "" })),
     // bestanden: het doorgeefluik zet er bij het lezen een tijdelijke downloadlink ('url') bij
-    ...(x.bestanden?.length ? { bestanden: x.bestanden.map(b => ({ id: b.id, naam: b.naam, grootte: b.grootte || 0, type: b.type || "", van: b.van === "ai" ? "agent" : "eigenaar", ...(b.door ? { door: b.door } : {}) })) } : {}),
+    // v216: alleen bestanden die ook bij Tijdkompas staan (kv niet false): wat alleen in je eigen map staat, kan de agent niet
+    // downloaden; js/bestanden.js zet er voor een taak op de AI-link vanzelf een kopie bij, dan komt het hier
+    ...(x.bestanden?.some(b => b.kv !== false) ? { bestanden: x.bestanden.filter(b => b.kv !== false).map(b => ({ id: b.id, naam: b.naam, grootte: b.grootte || 0, type: b.type || "", van: b.van === "ai" ? "agent" : "eigenaar", ...(b.door ? { door: b.door } : {}) })) } : {}),
     status: x.status === "klaar" ? "goedgekeurd" : (["open", "bezig", "beoordelen"].includes(x.ai?.status) ? x.ai.status : "open"),
     ...(x.ai?.opmerking ? { opmerking_van_eigenaar: x.ai.opmerking } : {}),
     deeltaken: (x.ai?.deeltaken || []).map(y => ({ titel: y.titel, klaar: !!y.klaar, ...(typeof info(x)[y.titel] === "string" && info(x)[y.titel] ? { omschrijving: info(x)[y.titel] } : {}) })),
@@ -1266,7 +1270,9 @@ export async function busSein(sleutel) {
  */
 let alleenBusStand = { tot: 0, ja: false }, workerKanStand = { tot: 0, kan: [] };
 /** v202: wat het live doorgeefluik kan (GET /versie → kan[]), 6 uur onthouden */
-async function workerKan(iets) {
+/** v216: wat het doorgeefluik kan opnieuw vragen (bijv. na 'Nu kopiëren': misschien is de Worker net bijgewerkt) */
+export const workerKanVergeet = () => { workerKanStand = { tot: 0, kan: [] }; };
+export async function workerKan(iets) {
   if (Date.now() >= workerKanStand.tot) {
     let kan = [], ok = false;
     try { const j = await (await fetch(`${CONFIG.icsProxy}/versie`)).json(); kan = Array.isArray(j?.kan) ? j.kan : []; ok = true; } catch {}
@@ -1409,7 +1415,7 @@ function schrijf(gewenst, oud, opruimen = false) {
         ops.push(["del", pad]);
         // een taak met bestanden die echt weg is (niet verhuisd naar een andere lijst): straks de bestanden ook weg
         if (delen[2] === "items" && !verhuisd(gewenst, delen[3])) {
-          let ids = []; try { ids = (JSON.parse(bekend.get(pad) || "{}").bestanden || []).map(b => b?.id).filter(Boolean); } catch {}
+          let ids = []; try { ids = (JSON.parse(bekend.get(pad) || "{}").bestanden || []).filter(b => b?.id); } catch {}
           if (ids.length) bestandenWeg.push([pad, delen[1], delen[3], ids]);
         }
       }
@@ -1528,10 +1534,18 @@ async function verhuizingenAfronden(verhuis, geweigerd) {
 const d_lijst = (id) => opslag.d.overzichten.some(o => o.id === id);
 // Staat dit item (id) nog in een andere lijst? Dan is het verhuisd, niet weggegooid
 const verhuisd = (gewenst, id) => { for (const p of gewenst.keys()) if (p.endsWith("/items/" + id) && ITEMPAD.test(p)) return true; return false; };
-/** Bestanden van een weggegooide taak uit de bucket halen (via het doorgeefluik; mag mislukken, er gaat niets anders mee mis) */
-async function bestandenOpruimen(lijst, taak, ids) {
+/** Bestanden van een weggegooide taak weghalen: de kopie bij Tijdkompas (via het doorgeefluik) en, v216, het bestand in je eigen
+ *  map naar de prullenbak (alleen als die map op dit apparaat gekoppeld is). Mag mislukken; er gaat niets anders mee mis. */
+async function bestandenOpruimen(lijst, taak, bestanden) {
+  const inMap = bestanden.filter(b => typeof b.map === "string" && b.fid);
+  if (inMap.length) {
+    try {
+      const S = await import("./schil.js");
+      for (const b of inMap) { const v = S.schilVerbindingen().find(x => x.id === b.map); if (v) await S.bestandUitMapWeg(v, b.fid).catch(() => {}); }
+    } catch {}
+  }
   const t = await idToken(); if (!t || !CONFIG.icsProxy) return;
-  for (const id of ids) await fetch(`${CONFIG.icsProxy}/bestand/weg`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken: t, lijst, taak, id }) }).catch(() => {});
+  for (const b of bestanden) if (b.kv !== false) await fetch(`${CONFIG.icsProxy}/bestand/weg`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken: t, lijst, taak, id: b.id }) }).catch(() => {});
 }
 // Leesbare naam van een document, voor foutmeldingen
 function padNaam(pad) {

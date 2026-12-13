@@ -71,7 +71,7 @@ async function fsGet(pad) {
  * 'grafsteen' is (alleenBus: true, gezet door de app na de live-gang). Zo werken oude links van agenten na het opruimen gewoon
  * door, zonder dat er nog iets leesbaars in de database staat, en zonder een tweede versie van dit doorgeefluik.
  */
-const WORKER_VERSIE = 202;
+const WORKER_VERSIE = 216;   // v216: bestanden ook aan de app geven (CORS), om ze naar de eigen map te kopiëren
 function aiBron(sleutel, f) {
   let inhoud = {}; try { inhoud = JSON.parse(waarde(f.json) || "{}"); } catch {}
   return { soort: "ai", sleutel, f, inhoud,
@@ -792,7 +792,11 @@ async function geefBestand(req, taak, id, env) {
   const type = info.type.startsWith("text/") ? "text/plain; charset=utf-8" : info.type, pdf = type === "application/pdf";
   const inline = q.get("dl") !== "1" && (pdf || /^image\/(png|jpeg|gif|webp)$/.test(type) || type.startsWith("text/plain"));
   if (req.method === "HEAD") { try { await o.value.cancel(); } catch {} }
-  return new Response(req.method === "HEAD" ? null : o.value, { headers: { ...BESTAND_KOP, ...(pdf && inline ? { "Content-Security-Policy": "frame-ancestors 'none'" } : {}), "Content-Type": type,
+  // v216: vraagt Tijdkompas zelf (Origin in HERKOMST) het bestand op, dan mag de app het lezen, om het naar de eigen map van de
+  // gebruiker te kopiëren. De ondertekende link blijft de toegang; andere sites krijgen geen CORS.
+  const herkomst = req.headers.get("Origin") || "";
+  const cors = HERKOMST.includes(herkomst) ? { "Access-Control-Allow-Origin": herkomst, "Vary": "Origin" } : {};
+  return new Response(req.method === "HEAD" ? null : o.value, { headers: { ...BESTAND_KOP, ...cors, ...(pdf && inline ? { "Content-Security-Policy": "frame-ancestors 'none'" } : {}), "Content-Type": type,
     ...(Number.isFinite(+o.metadata?.grootte) ? { "Content-Length": String(+o.metadata.grootte) } : {}), "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(info.naam)}` } });
 }
 /** Bestand uit de vraag lezen (begrensd) en in KV zetten → { id, naam, grootte, type } of { fout, status } */
@@ -927,7 +931,7 @@ export default {
     if (!HERKOMST.includes(origin)) return new Response("Niet toegestaan", { status: 403, headers: cors });
     if (req.method === "OPTIONS") return new Response(null, { headers: { ...cors, "Access-Control-Allow-Methods": "GET, POST", "Access-Control-Allow-Headers": "Content-Type, Authorization", "Access-Control-Max-Age": "600" } });
     // v197: de app vraagt wat dit doorgeefluik kan (bijv. of oude /ai-links op de brievenbus terugvallen; pas dan ruimt hij op)
-    if (new URL(req.url).pathname === "/versie") return new Response(JSON.stringify({ versie: WORKER_VERSIE, kan: ["bus", "bus-sein", "bus-auto", "bus-bestand", "ai-naar-bus", "handmatig", "sein-body", "feed-hash"] }), { headers: { ...cors, "Content-Type": "application/json" } });
+    if (new URL(req.url).pathname === "/versie") return new Response(JSON.stringify({ versie: WORKER_VERSIE, kan: ["bus", "bus-sein", "bus-auto", "bus-bestand", "ai-naar-bus", "handmatig", "sein-body", "feed-hash", "bestand-cors"] }), { headers: { ...cors, "Content-Type": "application/json" } });
     const gpad = new URL(req.url).pathname.match(/^\/google\/(status|ruil|vernieuw)$/);
     if (gpad) { try { return await geefGoogle(req, gpad[1], env, cors); } catch (e) { return new Response(JSON.stringify({ fout: "Doorgeefluik: " + String(e?.message || e).slice(0, 200) }), { status: 502, headers: { ...cors, "Content-Type": "application/json" } }); } }
     const bapp = new URL(req.url).pathname.match(/^\/bestand(?:\/(link|weg))?$/);
