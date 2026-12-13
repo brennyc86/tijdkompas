@@ -1,6 +1,12 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 218, "datum": "2026-12-14", "wijzigingen": [
+      "Alleen op de testomgeving: je kunt per apparaat kiezen voor 'Firestore niet meer gebruiken' (Instellingen → Koppelingen). Dan staan je eigen lijsten, taken, projecten, koers en instellingen alleen nog in je eigen map (tijdkompas-bron.json), en niet meer bij Tijdkompas.",
+      "Vóór het overzetten maakt Tijdkompas een herstelpunt, zet alles in je map, leest het terug en controleert het. In Firestore verandert niets, dus tijdkompas.nl blijft precies zoals het was. Terug kan altijd met 'Terug naar Firestore'.",
+      "Werk je op twee apparaten, dan voegt Tijdkompas hun wijzigingen in je map per onderdeel samen, zodat niemand het werk van het andere apparaat overschrijft.",
+      "Deel je een lijst met iemand, dan gaat alleen die lijst (met wat erin zit) via Tijdkompas, want de ander kan niet in jouw map. Wat de server voor je doet (AI-link, abonneerlink) staat in deze stand uit tot je het per functie aanzet."
+    ] },
     { "v": 217, "datum": "2026-12-14", "wijzigingen": [
       "Lijsten die iemand anders met je deelt, staan nu ook als kopie in je eigen map (tijdkompas-gedeeld.json, en in het leesbare overzicht). Zo staat alles wat je in Tijdkompas ziet ook bij jou.",
       "Ook de foto's en bestanden in die gedeelde lijsten komen als kopie in je map (submap Bestanden). Bij de ander verandert er niets."

@@ -85,7 +85,7 @@ Cloudflare (Worker <i>tijdkompas-agenda</i>) zijn er alleen om de verbinding op 
 Jij bent in de lead. Gooi je je eigen map weg, dan raak je veel kwijt: dat is de prijs voor privacy en veiligheid. Tijdkompas vangt dat zo goed
 mogelijk op (terugzetten uit de prullenbak aanbieden, herstelpunten op je apparaat, een duidelijke melding), maar bewaart nooit een kopie bij
 de beheerder als vangnet.</div>
-<p><b>Stand nu (versie 217):</b> we zijn daar stap voor stap naartoe op weg. Hieronder staat eerlijk wat er nu waar staat.</p>
+<p><b>Stand nu (versie 218):</b> we zijn daar stap voor stap naartoe op weg. Hieronder staat eerlijk wat er nu waar staat.</p>
 <ul>
   <li><b>In je browser</b> op je eigen apparaat (lokale opslag). De toegangssleutels van Google gebruikt de app alleen daar.</li>
   <li><b>In de Tijdkompas-cloud</b> (Google Firebase: inloggen en database), zodat je planning op al je apparaten hetzelfde is.
@@ -102,6 +102,10 @@ de beheerder als vangnet.</div>
     een lijst die je met iemand buiten je eigen Tijdkompas deelt (die kan niet in jouw Drive) en bij een taak voor een AI-agent (die moet het
     kunnen downloaden). Bestanden van vóór versie 216 staan daar ook nog, tot jij ze laat weghalen (Instellingen → Je eigen opslag). Zonder
     "Je eigen opslag" staan bestanden, zoals eerst, alleen bij Cloudflare.</li>
+  <li><b>Proef op de testomgeving</b> (test.tijdkompas.nl, alleen als je het zelf per apparaat aanzet: "Firestore niet meer gebruiken"): dan
+    staan je eigen lijsten, taken, projecten, koers en instellingen alleen in je eigen map (bestand <i>tijdkompas-bron.json</i>) en leest of
+    schrijft Tijdkompas ze niet meer in de Tijdkompas-cloud. Alleen lijsten die je met iemand anders deelt gaan dan nog via de cloud, en de
+    AI-link en abonneerlink staan uit tot je ze per functie aanzet. Wat er van vóór die keuze in de cloud stond, blijft daar (nog) staan.</li>
 </ul>
 <p>De website zelf staat op een eigen server bij Hetzner in Helsinki (Finland); daar komen geen gegevens uit je Google-account. De broncode staat op GitHub.</p>
 
@@ -186,7 +190,7 @@ account</b>, in the <i>Tijdkompas</i> folder in your Google Drive or OneDrive. T
 server) has no access to your content in any way; he only sees that an account exists. You are in charge. If you throw away your own folder, you
 lose a lot: that is the price of privacy and security. Tijdkompas softens this as much as it can (offering to restore it from the trash, restore
 points on your device, a clear message), but never keeps a copy with the administrator as a safety net.</div>
-<p><b>Current state (version 217):</b> we are moving there step by step. Below is honestly what is stored where today.</p>
+<p><b>Current state (version 218):</b> we are moving there step by step. Below is honestly what is stored where today.</p>
 <ul>
   <li><b>In your browser</b> on your own device. Google access tokens are only used there.</li>
   <li><b>In the Tijdkompas cloud</b> (Google Firebase: sign-in and database), so your planning is the same on all your devices. It currently holds your
@@ -201,6 +205,10 @@ points on your device, a clear message), but never keeps a copy with the adminis
   <li><b>Files on Cloudflare</b> (Workers KV, behind the Worker <i>tijdkompas-agenda</i>): only a copy where needed, for a list you share with someone
     outside your own Tijdkompas (they cannot open your Drive) and for a task assigned to an AI agent (it has to download it). Files from before
     version 216 stay there until you have them removed (Settings → Your own storage). Without "your own storage", files are only on Cloudflare, as before.</li>
+  <li><b>Trial on the test environment</b> (test.tijdkompas.nl, only if you turn it on yourself per device: "stop using Firestore"): your own lists,
+    tasks, projects, course and settings are then stored only in your own folder (file <i>tijdkompas-bron.json</i>) and Tijdkompas no longer reads or
+    writes them in the Tijdkompas cloud. Only lists you share with someone else still go through the cloud, and the AI link and subscription link
+    are off until you turn them on per feature. What was in the cloud before that choice stays there (for now).</li>
 </ul>
 <p>The website itself runs on our own server at Hetzner in Helsinki (Finland); no Google account data goes there. The source code is on GitHub.</p>
 

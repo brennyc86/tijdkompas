@@ -130,6 +130,8 @@ Wat staat erin?
   kunnen. Oude bestanden van vóór versie 216 staan ook nog bij Tijdkompas, tot jij ze daar laat weghalen (Instellingen → Je eigen
   opslag). Gooi je een bestand of deze map weg, dan staat het eerst in je prullenbak; zet het daar terug als je het nog nodig hebt.
 - tijdkompas-gedeeld.json (als iemand een lijst met je deelt): een kopie van die gedeelde lijsten, zoals jij ze ziet.
+- tijdkompas-bron.json (alleen als je in de testversie 'Firestore niet meer gebruiken' aanzette): dan is dit bestand de bron van je
+  eigen lijsten, taken en instellingen. Niet zelf wijzigen of weggooien; Tijdkompas voegt hierin de wijzigingen van je apparaten samen.
 - ${LEESMIJ}: dit bestand.
 - tijdkompas-kluis.json (als je de sleutelkluis gebruikt): je koppellinks en API-sleutels, versleuteld (AES-GCM).${g ? "" : `
 - tijdkompas-kluissleutel.json: de sleutel van die kluis. LET OP: bij OneDrive kan die alleen in deze map staan. Wie bij je
@@ -459,6 +461,16 @@ export async function schrijfInMap(v, naam, tekst, type = "application/json") {
 export async function leesUitMap(v, naam) {
   if (v.soort !== "google") return msLees(v, naam);
   return mapSlot(v, async () => { const id = await bestandIn(v, await kiesMap(v), naam); return id ? googleLees(v, id) : null; });
+}
+/** v218: versie van een bestand in de map (Google: modifiedTime + version, OneDrive: eTag), om te zien of een ander apparaat
+ *  het veranderde zonder het hele bestand te lezen; "" als het er niet is */
+export async function bestandVersie(v, naam) {
+  if (v.soort !== "google") { const m = await api(v, `${MG}:/${encodeURIComponent(naam)}?$select=eTag,lastModifiedDateTime`, { weg: true }); return m ? String(m.eTag || m.lastModifiedDateTime || "") : ""; }
+  return mapSlot(v, async () => {
+    const id = await bestandIn(v, await kiesMap(v), naam); if (!id) return "";
+    const m = await api(v, `${GD}/${id}?fields=id,modifiedTime,version`, { weg: true });
+    return m ? `${m.modifiedTime || ""}|${m.version || ""}` : "";
+  });
 }
 /** De map Tijdkompas van dit Google-account (zoeken of maken, en zo nodig zelf herstellen); voor tests en de instellingen */
 export const mapVan = (v) => mapSlot(v, () => kiesMap(v));

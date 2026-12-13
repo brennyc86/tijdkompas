@@ -96,8 +96,8 @@ export const ITEMS = [
   { id: "koppel.microsoft", groep: "koppel", naam: "Outlook, To Do en OneDrive", waar: "localStorage/sessionStorage: msal.*; cookies van login.microsoftonline.com",
     wat: "De inlogbibliotheek van Microsoft (MSAL) onthoudt je Microsoft-sessie, zodat de koppeling blijft werken zonder steeds opnieuw in te loggen.", vereist: ["koppel.verbindingen"],
     sleutels: [/^msal\./, /login\.(windows\.net|microsoftonline\.com)/] },
-  { id: "koppel.schijf", groep: "koppel", naam: "Lijsten in je eigen Drive/OneDrive", waar: "localStorage: tk_schijf",
-    wat: "Welke versie van een lijst in je eigen Drive of OneDrive dit apparaat het laatst zag, zodat twee apparaten elkaars werk niet overschrijven.", vereist: ["koppel.verbindingen"], sleutels: ["tk_schijf"] },
+  { id: "koppel.schijf", groep: "koppel", naam: "Lijsten in je eigen Drive/OneDrive", waar: "localStorage: tk_schijf, tk_bron",
+    wat: "Welke versie van een lijst in je eigen Drive of OneDrive dit apparaat het laatst zag, zodat twee apparaten elkaars werk niet overschrijven. Op de testomgeving ook of je eigen map op dit apparaat de enige bron is (tk_bron).", vereist: ["koppel.verbindingen"], sleutels: ["tk_schijf", "tk_bron"] },
   // sneller laden
   { id: "cache.reis", groep: "cache", naam: "Reistijden en adressen", waar: "localStorage: tk_routes_v1, tk_geo_v1",
     wat: "Berekende reistijden en gevonden adressen (30 dagen), zodat ze niet steeds opnieuw bij OpenStreetMap, PDOK of Google Maps opgevraagd worden.", sleutels: ["tk_routes_v1", "tk_geo_v1"] },

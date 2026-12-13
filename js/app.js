@@ -29,7 +29,8 @@ import { bestandenKunnen, bestandenToevoegen as bestandenNaarTaak, bestandLink, 
 import { VERVOER, vervoer, bron as routeBron, routeStand, mapsSleutel, routesAan, opRoute, wisRoutes, isFysiek, routeUitleg, reistijdenLijst, reistijdWeg, reistijdZelf, isKamer, reistijd as routeReistijd } from "./route.js";
 import { familieSchrijfAgendas, verzoekenVoorMij, verzoekGedaan, idToken } from "./cloud.js";
 import { busUrl, busFout } from "./cloud.js";   // v196: versleutelde brievenbus voor de AI-link
-import { workerKanVergeet } from "./cloud.js";   // v216: na 'Nu kopiëren' opnieuw vragen wat de Worker kan
+import { workerKanVergeet, bronVullen, bronMagAan } from "./cloud.js";   // v216: na 'Nu kopiëren' opnieuw vragen wat de Worker kan; v218 bron
+import { bronStand, bronKeuze, zetBronKeuze, opBron, bronBijwerken, bronOvernemen, verborgen as bronVerborgen, BRON } from "./mapbron.js";   // v218: schil fase 4 (testversie)
 import { geheimStaat, opGeheimen, startGeheimen, kopieerNaarKluis, wissenMag, wisCloudKopie, zetTerugInCloud, nietBevestigd, ontbrekend } from "./geheimen.js";   // v211: geheimen uit de cloud naar de kluis
 import { profielMag, isHoofdHier, opslagOpties, hoofdopslag, toegangStand, toegangNodig, toegangStaat, geefToegang, trekToegangIn, wachtrij, verwerkRij, rijOpruimen, famKluis, famKluisWachtwoord, kiesHoofdopslag, startProfiel, opProfiel } from "./profiel.js";   // v212: koppelen fase 2/3 (hoofdopslag, toegang, wachtrij)
 import { familieControle } from "./geheimen.js";
@@ -3347,8 +3348,67 @@ function schilBlok() {
     <b>Alleen kopiëren en parallel:</b> de Tijdkompas-cloud blijft gewoon bijgewerkt en er wordt niets gewist; na elke kopie leest Tijdkompas het bestand terug ter controle.
     Geheime links en sleutels gaan nooit mee.</p>
   ${acc.length ? `<div class="lijst">${acc.map(rij).join("")}</div>` : `<div class="leeg">Koppel eerst hierboven een Google- of Microsoft-account.</div>`}
-  ${bestandenMapBlok()}`;
+  ${bestandenMapBlok()}
+  ${isTest && ingelogd() ? bronBlok() : ""}`;
 }
+// ---------- v218: schil fase 4 (testversie): je eigen map als enige bron ----------
+let bronCheck = null;   // { tekst } waarom aanzetten (nog) niet kan, of null
+function bronBlok() {
+  const k = bronKeuze(sessie.ik), aan = k?.bron === "map", st = bronStand;
+  const sm = d().instellingen?.serverMag || {};
+  const tijd = (t) => t ? new Date(t).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" }) : "";
+  const schakel = (sl, naam, wat) => `<label class="schakel" style="display:block;margin:6px 0"><input type="checkbox" data-actie="serverMag" data-w="${sl}" ${sm[sl] ? "checked" : ""}> <b>${naam}</b> <span class="hint">${wat}</span></label>`;
+  return `<h4>🧪 Testversie: alleen je eigen map (Firestore niet meer gebruiken)</h4>
+  <p class="hint">Dan zijn je eigen lijsten, taken, projecten, koers en instellingen <b>alleen</b> nog in je map (bestand ${BRON}); Firestore wordt daarvoor niet meer gelezen of
+    beschreven. Lijsten die je met iemand anders deelt blijven via Firestore lopen (de ander kan niet in jouw map). Alleen op test, per apparaat, en alleen voor een account zonder gelinkte accounts.
+    Let op: test deelt de database met tijdkompas.nl. In deze stand schrijft test niets van je eigen gegevens naar Firestore, dus tijdkompas.nl blijft zoals het was,
+    en wat je hier verandert zie je niet op tijdkompas.nl (en andersom). Uitzetten = terug naar Firestore; je wijzigingen van de testmodus blijven in ${BRON} en in het herstelpunt.</p>
+  <div class="paneel">${aan
+    ? `<div class="imeta">${st.geladen ? `✓ bron = je map · ${st.docs} documenten${st.gecontroleerd ? " · gecontroleerd" : ""}${st.laatst ? ` · bijgewerkt ${tijd(st.laatst)}` : ""}` : "⚠️ map niet geladen"}${st.fout ? ` <span style="color:var(--oranje)">⚠️ ${esc(st.fout)}</span>` : ""}${bronVerborgen.size ? ` · ${bronVerborgen.size} eigen ${bronVerborgen.size === 1 ? "lijst staat" : "lijsten staan"} alleen in Firestore (na het aanzetten op tijdkompas.nl gemaakt) en ${bronVerborgen.size === 1 ? "is" : "zijn"} hier verborgen` : ""}</div>
+       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="knop klein" data-actie="bronNu" ${st.bezig ? "disabled" : ""}>Nu bijwerken</button>
+       ${bronVerborgen.size ? `<button class="knop klein" data-actie="bronOvernemen">Die ${bronVerborgen.size === 1 ? "lijst" : "lijsten"} in je map zetten</button>` : ""}
+       <button class="knop klein gevaar" data-actie="bronUit">Terug naar Firestore</button></div>
+       <h5 style="margin:12px 0 4px">Wat de server mag (per functie, standaard uit)</h5>
+       ${schakel("ai", "AI-agenten (AI-link)", "De Worker ontsleutelt de taken voor een agent alleen op het moment dat die agent zijn link leest; bewaard wordt alleen versleuteld. Op test daarnaast alleen met tk_testai op dit apparaat.")}
+       ${schakel("feed", "Abonneerlink op je planning", "Je ingeplande blokken (en, als je dat koos, titels) staan dan in Firestore, zodat agenda-apps ze via de Worker kunnen ophalen.")}
+       <div class="hint">Automatisch werkende AI en blijvend verbinden zet je per agent en per koppeling zelf aan; seintjes aan agenten gaan alleen mee met de AI-link.</div>`
+    : `<button class="knop klein" data-actie="bronAan" ${bronMagAan() ? "" : "disabled"}>Firestore niet meer gebruiken (test)</button>
+       ${bronMagAan() ? "" : `<div class="hint">Kan nu niet: ${!allesEchtGeladen() ? "nog niet al je gegevens zijn geladen" : "dit account is gelinkt aan een ander account (nog niet in deze testversie)"}.</div>`}
+       ${bronCheck ? `<div class="hint" style="color:var(--oranje)">${esc(bronCheck)}</div>` : ""}`}</div>`;
+}
+async function bronActie(a, el) {
+  if (a === "bronAan") {
+    const v = mapVoorBestanden();
+    if (!v) { bronCheck = "Zet eerst 'Je eigen opslag' (map) aan bij je account hierboven."; render(); return; }
+    // geheimen (koppellinks, abonneerlinks…) gaan niet leesbaar in je map maar in je kluis: eerst daar bevestigd
+    const open = await nietBevestigd(d());
+    if (open.length) { bronCheck = `${open.length} ${open.length === 1 ? "geheim staat" : "geheimen staan"} nog niet bevestigd in je kluis${kluis.status !== "open" ? " (open eerst je sleutelkluis hieronder)" : ""}. Kies eerst bij Sleutelkluis 'Naar je kluis kopiëren'.`; render(); return; }
+    if (!confirm(`Firestore niet meer gebruiken voor je eigen gegevens (testversie, alleen op dit apparaat)?\n\n• Tijdkompas zet al je eigen lijsten, taken, projecten, koers en instellingen in ${BRON} in je map, leest het terug en controleert het.\n• Daarna leest en schrijft dit apparaat je eigen gegevens alleen nog daar. In Firestore verandert niets; tijdkompas.nl blijft zoals het was.\n• Wijzigingen hier zie je niet op tijdkompas.nl, en andersom.\n• Vooraf maakt Tijdkompas een herstelpunt. Terug kan altijd met 'Terug naar Firestore'.\n\nDe pagina wordt daarna opnieuw geladen.`)) return;
+    el.disabled = true; bronCheck = null;
+    try {
+      await maakHerstelpunt("vóór 'Firestore niet meer gebruiken' (test)");
+      const r = await bronVullen(v);
+      zetBronKeuze(sessie.ik, { bron: "map", v: v.id, sinds: new Date().toISOString() });
+      toast(`✓ ${r.lijsten} lijsten en ${r.docs} documenten staan gecontroleerd in je map; Tijdkompas laadt opnieuw…`);
+      setTimeout(() => location.reload(), 1200);
+    } catch (e) { bronCheck = `Niet gelukt, er is niets veranderd: ${e.message || e}`; render(); }
+  } else if (a === "bronUit") {
+    if (!confirm(`Terug naar Firestore (op dit apparaat)?\n\nTijdkompas leest je gegevens dan weer uit Firestore, zoals op tijdkompas.nl. Wat je in de testmodus veranderde, gaat niet mee terug: dat blijft in ${BRON} in je map en in het herstelpunt dat nu gemaakt wordt.\n\nDe pagina wordt daarna opnieuw geladen.`)) return;
+    await maakHerstelpunt("vóór 'Terug naar Firestore' (test)");
+    zetBronKeuze(sessie.ik, null); setTimeout(() => location.reload(), 300);
+  } else if (a === "bronNu") { el.disabled = true; await bronBijwerken(); toast(bronStand.fout ? `⚠️ ${bronStand.fout}` : `✓ ${BRON} bijgewerkt en gecontroleerd`); render(); }
+  else if (a === "bronOvernemen") {
+    if (!confirm(`Je eigen lijsten die alleen in Firestore staan (op tijdkompas.nl gemaakt) in je map zetten?\n\nIn Firestore verandert niets; op dit apparaat telt daarna de kopie in je map.`)) return;
+    el.disabled = true;
+    try { const n = await bronOvernemen(); toast(`✓ ${n} ${n === 1 ? "lijst" : "lijsten"} in je map gezet`); } catch (e) { toast("Niet gelukt: " + (e.message || e)); }
+    render();
+  }
+  else if (a === "serverMag") {
+    const i = (d().instellingen ||= {}); i.serverMag = { ...(i.serverMag || {}), [el.dataset.w]: !!el.checked }; bewaar();
+    toast(el.checked ? "Aangezet" : "Uitgezet");
+  }
+}
+opBron(() => { if (location.hash.startsWith("#instellingen")) render(); });
 // ---------- v216: bestanden bij taken in je eigen map ----------
 function bestandenMapBlok() {
   const v = mapVoorBestanden(); if (!v) return "";
@@ -7113,6 +7173,7 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
     }
     else if (a?.startsWith("kluis")) { await kluisActie(a, el); render(); }
     else if (a?.startsWith("profiel")) { await profielActie(a, el); render(); }
+    else if (["bronAan", "bronUit", "bronNu", "bronOvernemen"].includes(a)) await bronActie(a, el);
     else if (a === "schilMapTerug") {
       const v = schilVerbindingen().find(x => x.id === el.dataset.verb); if (!v) return;
       el.disabled = true;
@@ -7359,6 +7420,7 @@ function hoofdWijzig(e) {
   } else if (g.dataset.actie === "inst") {
     d().instellingen[e.target.name] = e.target.type === "checkbox" ? e.target.checked : Math.max(0, +e.target.value || 0); bewaar();
   } else if (g.dataset.actie === "toonKlaarProj") { voorkeur.zet("toonKlaarProj", e.target.checked); render(); }
+  else if (g.dataset.actie === "serverMag") bronActie("serverMag", e.target);   // v218
 }
 main.addEventListener("click", hoofdKlik);
 main.addEventListener("toggle", (e) => { const id = e.target.dataset?.wopen; if (id) e.target.open ? winkelOpen.add(id) : winkelOpen.delete(id); }, true);

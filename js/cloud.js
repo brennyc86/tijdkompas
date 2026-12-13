@@ -32,6 +32,7 @@ import { veiligIcoon, veiligeKleur, veiligId, GRENS } from "./veilig.js";
 import { vergeetSleutels, koppelHaak } from "./koppeling.js";
 import { busId, versleutel, ontsleutel } from "./bus.js";
 import { isTest } from "./omgeving.js";   // v196: versleutelde brievenbus voor de AI-link (schil-fase 4)
+import { maakBronF, bronStart, bronStand, bronHaak, bronVergeet } from "./mapbron.js";   // v218: schil fase 4 (testversie): je eigen map als enige bron
 import { metGeheimen, zonderGeheimen, geheimHaak, geheimStaat, geheimOntbreekt, SCHEMA_GEHEIM, metFamilieGeheimen } from "./geheimen.js";   // v211: geheimen naar de kluis
 
 const B = "https://www.gstatic.com/firebasejs/10.14.1/";
@@ -63,8 +64,10 @@ function onthoudTitels(d) {
 }
 
 // ---------- opstarten ----------
+let bronOpnieuw = null;
+let bronLaag = false;   // v218: de tussenlaag van js/mapbron.js zit ertussen (alleen op de testomgeving)
 export async function cloudStart(test) {
-  if (test) { A = test.A; F = test.F; auth = test.auth; db = test.db; tweede = test.tweede || null; A.onAuthStateChanged(auth, (u) => (u ? aangemeld(u) : afgemeld())); cloud.geladen = true; return; }
+  if (test) { A = test.A; F = test.bron ? maakBronF(test.F, test.db) : test.F; bronLaag = !!test.bron; auth = test.auth; db = test.db; tweede = test.tweede || null; A.onAuthStateChanged(auth, (u) => (u ? aangemeld(u) : afgemeld())); cloud.geladen = true; return; }
   if (!cloudIngesteld() || auth) return;
   try {
     const [app, a, f] = await Promise.all([import(B + "firebase-app.js"), import(B + "firebase-auth.js"), import(B + "firebase-firestore.js")]);
@@ -73,6 +76,8 @@ export async function cloudStart(test) {
     auth = a.getAuth(fb);
     try { db = f.initializeFirestore(fb, { localCache: f.persistentLocalCache({ tabManager: f.persistentMultipleTabManager() }) }); }
     catch { db = f.getFirestore(fb); }
+    // v218: op de testomgeving kan je eigen map de enige bron zijn (js/mapbron.js); op live blijft Firestore zoals het was
+    if (bronHaak.isTest()) { F = maakBronF(f, db); bronLaag = true; }
     a.onAuthStateChanged(auth, (u) => {
       if (u && gesloten) { herstelPagina(); return; }       // ingelogd na uitloggen zonder herladen: verse pagina
       (u ? aangemeld(u) : afgemeld()).catch(e => { cloud.fout = foutTekst(e); meld(); });
@@ -261,6 +266,15 @@ async function aangemeld(u) {
   };
   sessie.ik = u.uid; sessie.familie = [u.uid]; cloud.familie = [u.uid]; cloud.hoofdUid = null; sessie.email = cloud.gebruiker.email;
   meld();
+  // v218: staat de bron op dit apparaat op "je map" (testversie), dan eerst het bestand uit je map lezen. Lukt dat niet, dan
+  // stopt het hier: niets lezen of schrijven in Firestore voor je eigen gegevens, en zeker geen nieuw account beginnen.
+  clearTimeout(bronOpnieuw);
+  if (bronLaag && await bronStart(u.uid) === false && bronStand.actief) {
+    cloud.melding = "Je map Tijdkompas (de bron in deze testversie) is niet te lezen: " + (bronStand.fout || "onbekend") + ". Er is niets veranderd; Tijdkompas probeert het elke 20 seconden opnieuw (is je koppeling verlopen, kies dan hieronder 'Opnieuw verbinden'). Of zet in Instellingen → Koppelingen 'Firestore niet meer gebruiken' uit.";
+    meld();
+    bronOpnieuw = setTimeout(() => { if (auth.currentUser?.uid === u.uid) aangemeld(u).catch(fout); }, 20e3);
+    return;
+  }
   const ref = F.doc(db, "gebruikers", u.uid);
   let eigen;
   try { eigen = await F.getDocFromServer(ref); } catch { eigen = await F.getDoc(ref); }
@@ -289,6 +303,7 @@ async function aangemeld(u) {
 function afgemeld() {
   cloud.authBekend = true;
   const wasIn = !!cloud.gebruiker;
+  clearTimeout(bronOpnieuw); if (bronStand.actief) bronVergeet();   // v218: het geheugen van je map niet laten staan
   stop(); cloud.gebruiker = null; cloud.uitnodigingen = []; sessie.ik = null; sessie.email = ""; cloud.melding = ""; sessie.familie = []; cloud.familie = []; cloud.aliasInfo = {}; cloud.hoofdInfo = null; cloud.hoofdUid = null;
   if (wasIn) { vergeet(); try { localStorage.removeItem(TITELS); } catch {} opslag.demo(); }   // gegevens van het account niet op dit apparaat laten staan
   meld();
@@ -833,8 +848,18 @@ export function feedsLater(ms = 3000) {
   if (!cloud.gebruiker || !(opslag.d.feeds || []).length) return;
   clearTimeout(feedTimer); feedTimer = setTimeout(() => { feedTimer = null; feedsBijwerken().catch(() => {}); }, ms);
 }
+/** v218: het bronbestand in je map vullen met je eigen documenten uit Firestore (in Firestore verandert niets). De geheimen
+ *  (koppellinks, abonneerlinks…) gaan er niet leesbaar in: die staan bevestigd in je kluis (zelfde als 'uit de cloud wissen'). */
+export async function bronVullen(v) {
+  const { vulUitFirestore } = await import("./mapbron.js");
+  return vulUitFirestore(F, db, sessie.ik, { geheimen: "kluis", schema: SCHEMA_GEHEIM }, v,
+    (doc) => zonderGeheimen(doc, { ...geheimStaat, actief: true }, null));
+}
+export const bronMagAan = () => !!cloud.gebruiker && bronLaag && allesEchtGeladen() && familie().length <= 1 && !cloud.hoofdUid && !gebruikerDoc?.hoofd;
+/** v218: in de testversie met je map als bron doet de server alleen wat je per functie toestaat (Instellingen → Je eigen opslag) */
+export const serverMag = (k) => !bronStand.actief || opslag.d.instellingen?.serverMag?.[k] === true;
 export async function feedsBijwerken() {
-  if (!cloudGeladen()) return;
+  if (!cloudGeladen() || !serverMag("feed")) return;
   const opHash = await feedHashMag();
   for (const f of opslag.d.feeds || []) {
     if (geheimOntbreekt(f.id)) continue;   // v211: link staat in je kluis, niet op dit apparaat: niets schrijven
@@ -1080,6 +1105,9 @@ export function aiDocVoor(t, seinBlob, eigenaar = t.vanUid || sessie.ik, overgan
 const weigering = (e) => /permission|toestemming|insufficient/i.test(String(e?.code || e?.message || e));
 export async function aiBijwerken() {
   if (!cloudGeladen()) return;
+  // v218: met je map als bron (testversie) alleen als je de AI-link toestaat, en op test alleen met tk_testai (anders schrijven
+  // tijdkompas.nl en test om beurten een andere stand op dezelfde AI-link)
+  if (bronStand.actief && (!serverMag("ai") || (isTest && localStorage.getItem("tk_testai") !== "1"))) return;
   // pas als bekend is wie er bij je Tijdkompas hoort: anders vallen taken uit lijsten van je gelinkte accounts even weg
   // (en komen ze terug als 'nieuw', met een onnodig seintje). Komen de documenten binnen, dan volgt vanzelf een nieuwe ronde.
   if (!familieBinnen()) return;
