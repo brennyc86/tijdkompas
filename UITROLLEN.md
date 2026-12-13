@@ -1,6 +1,13 @@
 # Eigen domein: tijdkompas.nl (voorbereid in v178)
 
-Tijdkompas verhuist van https://brennyc86.github.io/tijdkompas/ naar **https://tijdkompas.nl/** (hosting blijft GitHub Pages).
+> **Stand 13 dec 2026 (±22:38 UTC): tijdkompas.nl draait niet meer op GitHub Pages, maar op Brendans eigen server** (Hetzner, Helsinki,
+> 5.222.103.179, HestiaCP). De server werkt zichzelf elke minuut bij uit `main` van brennyc86/tijdkompas, met dezelfde inhoud als de
+> spiegel (`tools/spiegel/spiegel.yml`). Terugdraaien: het pinbestand `/etc/tijdkompas/live.pin` op de server (tak of tag `vNNN`).
+> GitHub Pages (github.io) en de spiegel brennyc86/tijdkompas-nl blijven draaien als **noodterugval**: github.io blijft werken, en de DNS
+> van tijdkompas.nl kan terug naar GitHub Pages. Controle na een nieuwe versie: https://tijdkompas.nl/sw.js = github.io/tijdkompas/sw.js.
+> Wat hieronder over Pages en DNS staat, is de geschiedenis van de overstap in december (en het draaiboek voor die noodterugval).
+
+Tijdkompas verhuist van https://brennyc86.github.io/tijdkompas/ naar **https://tijdkompas.nl/** (hosting toen GitHub Pages; sinds 13 dec 2026 de eigen server, zie hierboven).
 **Stand 8 dec 2026: omgeschakeld (v179/v180).** `CNAME` staat in de repo, het domein is ingesteld bij Pages, het certificaat
 (Let's Encrypt, tijdkompas.nl + www, verloopt 8 mrt 2027 en wordt door GitHub vernieuwd) is er en HTTPS is afgedwongen. Het oude adres en
 www sturen door naar https://tijdkompas.nl/. De AI-adressen staan op tijdkompas.nl. Let op: GitHub begon pas aan het certificaat nadat het
