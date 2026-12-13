@@ -3342,7 +3342,7 @@ function schilBlok() {
   </div>`; };
   return `<h3>Je eigen opslag <span class="tag">nieuw · test</span></h3>
   <p class="hint">Je gegevens ook in je eigen Google Drive of OneDrive, zichtbaar en van jou: een map <b>Tijdkompas</b> met een LEESMIJ, een leesbaar overzicht
-    en een kopie van je eigen lijsten, projecten, taken, koers en instellingen. Tijdkompas ziet alleen die map, niet je andere bestanden.
+    en een kopie van je eigen lijsten, projecten, taken, koers en instellingen, en van de lijsten die anderen met je delen (tijdkompas-gedeeld.json). Tijdkompas ziet alleen die map, niet je andere bestanden.
     Taken staan in Google Taken / To Do (projecten als taak), afspraken in je agenda.
     <b>Alleen kopiëren en parallel:</b> de Tijdkompas-cloud blijft gewoon bijgewerkt en er wordt niets gewist; na elke kopie leest Tijdkompas het bestand terug ter controle.
     Geheime links en sleutels gaan nooit mee.</p>
@@ -3354,7 +3354,7 @@ function bestandenMapBlok() {
   const v = mapVoorBestanden(); if (!v) return "";
   const st = telBestanden(), p = opruimenMag();
   const regel = st.bezig ? "bezig met kopiëren naar je map…"
-    : `${st.inMap} in je map${st.alleenTijdkompas ? ` · ${st.alleenTijdkompas} nog alleen bij Tijdkompas${st.wachtWorker ? " (wacht op de nieuwe Worker tijdkompas-agenda)" : " (worden vanzelf gekopieerd)"}` : ""}${st.beide ? ` · ${st.beide} ook nog bij Tijdkompas` : ""}`;
+    : `${st.inMap} in je map${st.alleenTijdkompas ? ` · ${st.alleenTijdkompas} nog alleen bij Tijdkompas${st.wachtWorker ? " (wacht op de nieuwe Worker tijdkompas-agenda)" : " (worden vanzelf gekopieerd)"}` : ""}${st.beide ? ` · ${st.beide} ook nog bij Tijdkompas` : ""}${st.gedeeld ? ` · ${st.gedeeld} uit gedeelde lijsten gekopieerd` : ""}`;
   return `<h4>📎 Bestanden bij je taken</h4>
   <p class="hint">Nieuwe bestanden en foto's bij taken in je eigen lijsten komen in je map (submap <b>Bestanden</b> in ${esc(dienstNaam(v))}), niet meer bij Tijdkompas.
     Alleen bij een lijst die je met iemand anders deelt, of een taak voor een AI-agent, staat er ook een kopie bij Tijdkompas, zodat die ander of de agent erbij kan.

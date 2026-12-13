@@ -345,6 +345,36 @@ console.log("I  je map Tijdkompas in de prullenbak");
   ok("nieuwe map + aanbod en melding; bestanden blijven leesbaar; terugzetten → weer één map met alles");
 }
 
+// ---------- K: v217 lijsten die iemand anders met je deelt ----------
+console.log("K  kopie van lijsten die anderen met je delen (v217)");
+{
+  const GEDEELD_BYTES = new Uint8Array(777).map((_, i) => i % 200);
+  store.set("lijsten/LX", { naam: "Boodschappen van Sanne", eigenaar: "uidX", leden: ["uidX", U], ledenInfo: { uidX: { naam: "Sanne", email: "sanne@example.com" }, [U]: { naam: "Ik", email: "ik@example.com" } } });
+  store.set("lijsten/LX/items/tx", { titel: "Melk halen", type: "taak", status: "open", bestanden: [{ id: "bgedeeld0001", naam: "bon.jpg", grootte: 777, type: "image/jpeg", van: "ik", door: "", tijd: "2026-12-01T10:00:00.000Z" }] });
+  W.kv.set("taken/tx/bgedeeld0001", GEDEELD_BYTES);
+  lever(); await wacht(500);
+  if (!opslag.d.taken.some(t => t.id === "tx")) fout("K: opzet: gedeelde taak niet geladen");
+  const voor = JSON.stringify(store.get("lijsten/LX/items/tx"));
+  await B.bestandenBijwerken();
+  const f = [...drive.values()].find(x => x.appProperties?.bestand === "bgedeeld0001" && !x.trashed);
+  if (!f || await sha(f.inhoud) !== await sha(GEDEELD_BYTES)) fout("K: bestand uit de gedeelde lijst niet (goed) in je map");
+  await naCloud();
+  if (JSON.stringify(store.get("lijsten/LX/items/tx")) !== voor) fout("K: de taak van de ander is veranderd (plek van jouw map erin?)");
+  if (!W.kv.has("taken/tx/bgedeeld0001")) fout("K: bestand van de ander bij Tijdkompas weggehaald");
+  const v = S.schilVerbindingen()[0];
+  await S.kopieer(v, opslag.d, { altijd: true });
+  const g = [...drive.values()].find(x => x.name === "tijdkompas-gedeeld.json" && !x.trashed);
+  let j = null; try { j = JSON.parse(new TextDecoder().decode(g.inhoud)); } catch {}
+  const l = j?.lijsten?.find(o => o.id === "LX");
+  if (!l || l.eigenaar !== "Sanne" || !l.taken.some(t => t.titel === "Melk halen")) fout("K: tijdkompas-gedeeld.json mist de gedeelde lijst: " + JSON.stringify(j)?.slice(0, 300));
+  if (j?.lijsten?.some(o => o.id === "L1")) fout("K: je eigen lijst staat in het gedeeld-bestand");
+  if (/"(feeds|aiToegang|koppelingen)"/.test(JSON.stringify(j))) fout("K: geheimen in het gedeeld-bestand");
+  const ov = [...drive.values()].find(x => x.name === "Tijdkompas-overzicht.txt" && !x.trashed);
+  if (!/Boodschappen van Sanne \(gedeeld door Sanne\)[\s\S]*Melk halen/.test(new TextDecoder().decode(ov.inhoud))) fout("K: overzicht toont de gedeelde lijst niet");
+  if (!S.schil.stand[v.id]?.gecontroleerd) fout("K: kopie met gedeeld-bestand niet gecontroleerd");
+  ok("gedeelde lijst als tijdkompas-gedeeld.json (teruggelezen) en in het overzicht; bestanden ook in je map; de taak van de ander blijft ongemoeid");
+}
+
 // ---------- J: Firestore ----------
 console.log("J  wat er in Firestore staat");
 {

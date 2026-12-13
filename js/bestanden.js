@@ -268,10 +268,12 @@ export function bestandOpenWijze(b) {
 // ---------- v216: bestaande bestanden naar je map, en de kopieën bij Tijdkompas opruimen ----------
 // stand: tellers voor Instellingen → Je eigen opslag. Alleen bestanden in lijsten van je eigen Tijdkompas (jij + gelinkte accounts);
 // bestanden in een lijst die iemand anders met je deelt horen bij die lijst (zie de kopie van gedeelde lijsten, fase 3).
-export const bestandStand = { bezig: false, fout: "", inMap: 0, alleenTijdkompas: 0, opruimbaar: 0, beide: 0, wachtWorker: false, laatst: 0, opgeruimd: 0 };
+export const bestandStand = { bezig: false, fout: "", gedeeld: 0, inMap: 0, alleenTijdkompas: 0, opruimbaar: 0, beide: 0, wachtWorker: false, laatst: 0, opgeruimd: 0 };
 const luisteraars = new Set();
 export const opBestanden = (f) => luisteraars.add(f);
 const meld = () => luisteraars.forEach(f => { try { f(); } catch {} });
+const gedeeldKlaar = new Set();   // bestand-id's uit gedeelde lijsten die in deze sessie al in je map bleken te staan
+const gedeeldeItems = () => [...opslag.d.taken, ...opslag.d.projecten].filter(x => (x.bestanden || []).length && lijstVan(x) && !lijstAlleenFamilie(lijstVan(x)) && !lijstVan(x).opslag);
 const eigenItems = () => [...opslag.d.taken, ...opslag.d.projecten].filter(x => (x.bestanden || []).length && lijstAlleenFamilie(lijstVan(x)) && !lijstVan(x)?.opslag);
 export function telBestanden() {
   let inMap = 0, alleenTijdkompas = 0, opruimbaar = 0, beide = 0;
@@ -328,6 +330,16 @@ export function bestandenBijwerken() {
           bestandStand.fout = `„${b.naam}”: ${e?.message || e}`;
         }
       }
+      // 3. v217: bestanden in lijsten die iemand anders met je deelt → ook een kopie in je map (de taak zelf blijft van de ander:
+      //    daar verandert niets; in je map te vinden op bestand-id, zie tijdkompas-gedeeld.json). Eens per sessie per bestand.
+      if (kanCors) for (const x of gedeeldeItems()) for (const b of x.bestanden) {
+        if (gedeeldKlaar.has(b.id)) continue;
+        try {
+          if (!(await zoekBestandInMap(v, b.id))) await naarMapGecontroleerd(v, b.id, b.naam, await bestandBytes(x, b), b.type);
+          gedeeldKlaar.add(b.id);
+        } catch (e) { if (e instanceof VerlopenFout) throw e; bestandStand.fout = `„${b.naam}” (gedeelde lijst): ${e?.message || e}`; }
+      }
+      bestandStand.gedeeld = gedeeldKlaar.size;
     } catch (e) { bestandStand.fout = e instanceof VerlopenFout ? "de koppeling met je map is verlopen" : isNetwerkFout(e) ? "even geen verbinding" : String(e?.message || e); }
     finally { bestandStand.bezig = false; bestandStand.laatst = Date.now(); telBestanden(); loopt = null; meld(); }
     return bestandStand;

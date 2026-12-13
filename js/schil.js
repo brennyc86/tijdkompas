@@ -14,7 +14,7 @@ import { modus, sfx } from "./toestemming.js";
 import { omgeving, beleid } from "./omgeving.js";
 
 export const MAPNAAM = "Tijdkompas";
-export const KOPIE = "tijdkompas-kopie.json", OVERZICHT = "Tijdkompas-overzicht.txt", LEESMIJ = "LEESMIJ.txt";
+export const KOPIE = "tijdkompas-kopie.json", OVERZICHT = "Tijdkompas-overzicht.txt", LEESMIJ = "LEESMIJ.txt", GEDEELD = "tijdkompas-gedeeld.json";
 const OPSLAG = "tk_schil" + sfx;
 /** Nooit in de kopie: geheime links/sleutels, tokens, en afspraken die al in je eigen agenda staan */
 export const NIET_MEE = ["feeds", "aiToegang", "agendaLinks", "koppelingen", "bezet", "extern", "reisExtern", "meldingen", "meldingNegeer", "demo", "aiGebruik"];
@@ -68,19 +68,42 @@ export function maakKopie(d = opslag.d, nu = new Date()) {
   };
 }
 
+/** v217: kopie van de lijsten die iemand anders met je deelt (de inhoud zoals jij hem ziet), zodat echt alles wat je in
+ *  Tijdkompas ziet ook in je eigen map staat. Alleen een kopie: de lijst blijft van de eigenaar, wijzigen gaat in Tijdkompas.
+ *  Geheime velden (zoals bij de kopie) gaan niet mee; de gegevens van bestanden wel (de bestanden zelf: submap Bestanden). */
+export function maakGedeeld(d = opslag.d, nu = new Date()) {
+  const lijsten = d.overzichten.filter(o => !vanMij(o) && !o.opslag);
+  const naamVan = (o, u) => { const i = o.ledenInfo?.[u] || {}; return String(i.naam || i.email || "iemand").slice(0, 100); };
+  return {
+    app: "tijdkompas", soort: "gedeeld", versie: 1, gemaakt: nu.toISOString(), omgeving: omgeving.id,
+    uitleg: "Kopie van lijsten die iemand anders met jou deelt, zoals jij ze in Tijdkompas ziet. De lijst blijft van de eigenaar; wijzigen gaat in Tijdkompas. Tijdkompas werkt dit bestand zelf bij; zie LEESMIJ.txt.",
+    tellers: { lijsten: lijsten.length, taken: d.taken.filter(x => lijsten.some(o => o.id === x.overzicht)).length, projecten: d.projecten.filter(x => lijsten.some(o => o.id === x.overzicht)).length },
+    lijsten: lijsten.map(o => ({
+      id: o.id, naam: o.naam || "", kleur: o.kleur || "", icoon: o.icoon || "", eigenaar: naamVan(o, o.eigenaar),
+      leden: (o.leden || []).map(u => naamVan(o, u)), mensen: o.mensen || [],
+      projecten: d.projecten.filter(x => x.overzicht === o.id), taken: d.taken.filter(x => x.overzicht === o.id),
+      koers: (d.koers || []).filter(a => a.gedeeld && a.doel?.soort === "lijst" && a.doel.id === o.id),
+    })),
+  };
+}
+
 /** Leesbaar overzicht (lijsten → projecten → open taken), zodat je ook zonder Tijdkompas ziet wat er staat */
-export function maakOverzicht(k) {
+export function maakOverzicht(k, gedeeld = null) {
   const g = k.gegevens, r = [`Tijdkompas — overzicht van ${new Date(k.gemaakt).toLocaleString("nl-NL")}`, "",
     `${k.tellers.lijsten} lijsten, ${k.tellers.projecten} projecten, ${k.tellers.taken} taken. Alles staat ook in ${KOPIE}.`, ""];
   const open = (x) => x.status !== "klaar";
   const regel = (x) => `${x.titel || "(zonder titel)"}${x.deadline ? `  [deadline ${x.deadline}]` : ""}`;
-  for (const o of g.overzichten) {
+  // v217: ook de lijsten die anderen met je delen (staan in tijdkompas-gedeeld.json)
+  const alle = [...g.overzichten, ...(gedeeld?.lijsten || []).map(o => ({ ...o, naam: `${o.naam || "Lijst"} (gedeeld door ${o.eigenaar})` }))];
+  const proj = [...g.projecten, ...(gedeeld?.lijsten || []).flatMap(o => o.projecten.map(x => ({ ...x, overzicht: o.id })))];
+  const tkn = [...g.taken, ...(gedeeld?.lijsten || []).flatMap(o => o.taken.map(x => ({ ...x, overzicht: o.id })))];
+  for (const o of alle) {
     r.push(`== ${o.naam || "Lijst"} ==`);
-    for (const p of g.projecten.filter(p => p.overzicht === o.id && open(p))) {
+    for (const p of proj.filter(p => p.overzicht === o.id && open(p))) {
       r.push(`  ◆ ${regel(p)}`);
-      for (const t of g.taken.filter(t => t.project === p.id && open(t))) r.push(`      - ${regel(t)}`);
+      for (const t of tkn.filter(t => t.project === p.id && open(t))) r.push(`      - ${regel(t)}`);
     }
-    for (const t of g.taken.filter(t => t.overzicht === o.id && !t.project && open(t))) r.push(`  - ${regel(t)}`);
+    for (const t of tkn.filter(t => t.overzicht === o.id && !t.project && open(t))) r.push(`  - ${regel(t)}`);
     r.push("");
   }
   return r.join("\n");
@@ -303,7 +326,7 @@ async function herstelMappen(v, mappen) {
  *  null = niet samen te voegen: dan houdt de nieuwste de naam en blijven de andere bewaard. Gezet door kluis.js en schillijst.js. */
 export const samenvoegers = new Map();
 /** Bestanden die Tijdkompas elke keer opnieuw maakt uit de cloud (kopie, overzicht, LEESMIJ): de nieuwste is de stand */
-export const hermaakt = (naam) => naam === LEESMIJ || /^Tijdkompas-overzicht(-[^/]+)?\.txt$/.test(naam) || /^tijdkompas-kopie(-[^/]+)?\.json$/.test(naam);
+export const hermaakt = (naam) => naam === LEESMIJ || naam === GEDEELD || /^Tijdkompas-overzicht(-[^/]+)?\.txt$/.test(naam) || /^tijdkompas-kopie(-[^/]+)?\.json$/.test(naam);
 export function reserveNaam(naam, f) {
   const datum = String(f.gewijzigd || f.modifiedTime || new Date().toISOString()).slice(0, 10), kort = String(f.id).slice(-6);
   if (naam === "tijdkompas-kluis.json") return `tijdkompas-kluis-oud-${datum}-${kort}.json`;
@@ -558,24 +581,30 @@ export async function kopieer(v, d = opslag.d, { altijd = false, achter = "" } =
   // Veel minder taken dan de vorige kopie (bijv. half geladen of iets misgegaan)? Dan de goede kopie niet automatisch overschrijven.
   const voor = (st.tellers?.taken || 0) + (st.tellers?.projecten || 0), na = k.tellers.taken + k.tellers.projecten;
   if (!altijd && voor >= 10 && na < voor / 2) throw new Error(`kopie overgeslagen: ${na} taken/projecten i.p.v. ${voor} bij de vorige kopie. Klopt dat, kies dan 'Nu kopiëren'`);
-  let terug;
+  // v217: lijsten die anderen met je delen, als eigen bestand (alleen in je eigen kopie, niet als gelinkt account in de opslag van een ander)
+  const gd = achter ? null : maakGedeeld(d), gdTekst = gd && (gd.lijsten.length || st.gedeeld) ? JSON.stringify(gd) : "";
+  let terug, gdTerug = "";
   if (v.soort === "google") {
-    terug = await mapSlot(v, async () => {
+    [terug, gdTerug] = await mapSlot(v, async () => {
       const map = await kiesMap(v); st.map = map;
       if (!achter) await googleZet(v, map, LEESMIJ, leesmij(v), "text/plain; charset=UTF-8");
-      await googleZet(v, map, overzichtNaam(achter), maakOverzicht(k), "text/plain; charset=UTF-8");
+      await googleZet(v, map, overzichtNaam(achter), maakOverzicht(k, gd), "text/plain; charset=UTF-8");
       const id = await googleZet(v, map, kopieNaam(achter), tekst, "application/json");
-      return googleLees(v, id);
+      const gid = gdTekst ? await googleZet(v, map, GEDEELD, gdTekst, "application/json") : "";
+      return [await googleLees(v, id), gid ? await googleLees(v, gid) : ""];
     });
   } else {
     st.map = "approot";
     if (!achter) await msZet(v, LEESMIJ, leesmij(v), "text/plain");
-    await msZet(v, overzichtNaam(achter), maakOverzicht(k), "text/plain");
+    await msZet(v, overzichtNaam(achter), maakOverzicht(k, gd), "text/plain");
     await msZet(v, kopieNaam(achter), tekst, "application/json");
+    if (gdTekst) await msZet(v, GEDEELD, gdTekst, "application/json");
     terug = await msLees(v, kopieNaam(achter));
+    if (gdTekst) gdTerug = await msLees(v, GEDEELD);
   }
   let goed = false;
-  try { goed = stabiel(JSON.parse(terug)) === stabiel(k); } catch {}
+  try { goed = stabiel(JSON.parse(terug)) === stabiel(k) && (!gdTekst || stabiel(JSON.parse(gdTerug)) === stabiel(gd)); } catch {}
+  if (gd) st.gedeeld = gd.lijsten.length;
   st.t = k.gemaakt; st.tellers = k.tellers; st.gecontroleerd = goed;
   bewaarStand();
   if (!goed) throw new Error("De kopie in je " + dienstNaam(v) + " komt niet overeen met wat Tijdkompas schreef; probeer het opnieuw");
@@ -587,7 +616,7 @@ let loopt = null, laatsteHash = "";
 export function kopieerAlles({ altijd = false } = {}) {
   if (loopt) return loopt;
   if (modus === "demo" || opslag.d.demo || !schilVerbindingen().length || !schilHaak.klaar()) return Promise.resolve();
-  const h = stabiel(maakKopie(opslag.d, new Date(0)));
+  const h = stabiel(maakKopie(opslag.d, new Date(0))) + stabiel(maakGedeeld(opslag.d, new Date(0)));
   if (!altijd && h === laatsteHash) return Promise.resolve();
   loopt = (async () => {
     schil.bezig = true; meld();

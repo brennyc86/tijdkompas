@@ -1,6 +1,10 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 217, "datum": "2026-12-14", "wijzigingen": [
+      "Lijsten die iemand anders met je deelt, staan nu ook als kopie in je eigen map (tijdkompas-gedeeld.json, en in het leesbare overzicht). Zo staat alles wat je in Tijdkompas ziet ook bij jou.",
+      "Ook de foto's en bestanden in die gedeelde lijsten komen als kopie in je map (submap Bestanden). Bij de ander verandert er niets."
+    ] },
     { "v": 216, "datum": "2026-12-14", "wijzigingen": [
       "Foto's en bestanden bij je taken komen nu in je eigen map: in Google Drive in Tijdkompas › Bestanden (bij OneDrive: Apps › Tijdkompas › Bestanden). Bij je eigen lijsten staan ze alleen daar, niet meer bij Tijdkompas.",
       "Alleen bij een lijst die je met iemand anders deelt, of een taak voor een AI-agent, staat er ook een kopie bij Tijdkompas, zodat die ander of de agent erbij kan.",

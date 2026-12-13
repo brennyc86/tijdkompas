@@ -85,7 +85,7 @@ Cloudflare (Worker <i>tijdkompas-agenda</i>) zijn er alleen om de verbinding op 
 Jij bent in de lead. Gooi je je eigen map weg, dan raak je veel kwijt: dat is de prijs voor privacy en veiligheid. Tijdkompas vangt dat zo goed
 mogelijk op (terugzetten uit de prullenbak aanbieden, herstelpunten op je apparaat, een duidelijke melding), maar bewaart nooit een kopie bij
 de beheerder als vangnet.</div>
-<p><b>Stand nu (versie 216):</b> we zijn daar stap voor stap naartoe op weg. Hieronder staat eerlijk wat er nu waar staat.</p>
+<p><b>Stand nu (versie 217):</b> we zijn daar stap voor stap naartoe op weg. Hieronder staat eerlijk wat er nu waar staat.</p>
 <ul>
   <li><b>In je browser</b> op je eigen apparaat (lokale opslag). De toegangssleutels van Google gebruikt de app alleen daar.</li>
   <li><b>In de Tijdkompas-cloud</b> (Google Firebase: inloggen en database), zodat je planning op al je apparaten hetzelfde is.
@@ -95,8 +95,9 @@ de beheerder als vangnet.</div>
   <li><b>Blijvend verbinden</b> (als je dat kiest): dan bewaart Tijdkompas een vernieuwsleutel van Google, versleuteld, zodat je niet elk
     uur opnieuw hoeft in te loggen. Alleen de Tijdkompas-dienst bij Cloudflare (Worker <i>tijdkompas-agenda</i>) kan hem openen, en alleen
     voor jouw inlog. We werken eraan dat zulke sleutels alleen nog op je eigen apparaat of in je eigen opslag staan.</li>
-  <li><b>In je eigen Google Drive of OneDrive</b>, als je "Je eigen opslag" aanzet: een kopie van je planning, je versleutelde sleutelkluis,
-    en de <b>bestanden en foto's bij je taken</b> (submap <i>Bestanden</i>). Bij je eigen lijsten staan die bestanden alleen daar.</li>
+  <li><b>In je eigen Google Drive of OneDrive</b>, als je "Je eigen opslag" aanzet: een kopie van je planning, een kopie van de lijsten die
+    anderen met je delen, je versleutelde sleutelkluis, en de <b>bestanden en foto's bij je taken</b> (submap <i>Bestanden</i>). Bij je eigen
+    lijsten staan die bestanden alleen daar.</li>
   <li><b>Bestanden bij Cloudflare</b> (Workers KV, achter de Worker <i>tijdkompas-agenda</i>): alleen nog een kopie als het moet, namelijk bij
     een lijst die je met iemand buiten je eigen Tijdkompas deelt (die kan niet in jouw Drive) en bij een taak voor een AI-agent (die moet het
     kunnen downloaden). Bestanden van vóór versie 216 staan daar ook nog, tot jij ze laat weghalen (Instellingen → Je eigen opslag). Zonder
@@ -185,7 +186,7 @@ account</b>, in the <i>Tijdkompas</i> folder in your Google Drive or OneDrive. T
 server) has no access to your content in any way; he only sees that an account exists. You are in charge. If you throw away your own folder, you
 lose a lot: that is the price of privacy and security. Tijdkompas softens this as much as it can (offering to restore it from the trash, restore
 points on your device, a clear message), but never keeps a copy with the administrator as a safety net.</div>
-<p><b>Current state (version 216):</b> we are moving there step by step. Below is honestly what is stored where today.</p>
+<p><b>Current state (version 217):</b> we are moving there step by step. Below is honestly what is stored where today.</p>
 <ul>
   <li><b>In your browser</b> on your own device. Google access tokens are only used there.</li>
   <li><b>In the Tijdkompas cloud</b> (Google Firebase: sign-in and database), so your planning is the same on all your devices. It currently holds your
@@ -194,7 +195,8 @@ points on your device, a clear message), but never keeps a copy with the adminis
   <li><b>Persistent connection</b> (if you choose it): Tijdkompas stores an encrypted Google refresh token so you do not have to sign in every hour.
     Only the Tijdkompas service on Cloudflare (Worker <i>tijdkompas-agenda</i>) can decrypt it, and only for your sign-in. We are working towards
     keeping such tokens only on your device or in your own storage.</li>
-  <li><b>In your own Google Drive or OneDrive</b>, if you turn on "your own storage": a copy of your planning, your encrypted key vault, and the
+  <li><b>In your own Google Drive or OneDrive</b>, if you turn on "your own storage": a copy of your planning, a copy of the lists others share
+    with you, your encrypted key vault, and the
     <b>files and photos attached to your tasks</b> (subfolder <i>Bestanden</i>). For your own lists, those files are stored only there.</li>
   <li><b>Files on Cloudflare</b> (Workers KV, behind the Worker <i>tijdkompas-agenda</i>): only a copy where needed, for a list you share with someone
     outside your own Tijdkompas (they cannot open your Drive) and for a task assigned to an AI agent (it has to download it). Files from before
