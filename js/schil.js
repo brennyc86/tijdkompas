@@ -19,12 +19,18 @@ const OPSLAG = "tk_schil" + sfx;
 /** Nooit in de kopie: geheime links/sleutels, tokens, en afspraken die al in je eigen agenda staan */
 export const NIET_MEE = ["feeds", "aiToegang", "agendaLinks", "koppelingen", "bezet", "extern", "reisExtern", "meldingen", "meldingNegeer", "demo", "aiGebruik"];
 
-export const schil = { bezig: false, fout: {}, stand: {} };   // stand[vId] = { map, gecontroleerd, tellers, t }
+// stand[vId] = { map, mapT, gecontroleerd, tellers, t }; melding = korte tekst voor één toast (bijv. na zelf herstellen)
+export const schil = { bezig: false, fout: {}, stand: {}, melding: "", herstelFout: "" };
 const luisteraars = new Set();
 export const opSchil = (f) => luisteraars.add(f);
 const meld = () => luisteraars.forEach(f => { try { f(); } catch {} });
-try { Object.assign(schil.stand, JSON.parse(localStorage.getItem(OPSLAG) || "{}")); } catch {}
-const bewaarStand = () => { try { localStorage.setItem(OPSLAG, JSON.stringify(schil.stand)); } catch {} };
+const standDaar = () => { try { return JSON.parse(localStorage.getItem(OPSLAG) || "{}") || {}; } catch { return {}; } };
+Object.assign(schil.stand, standDaar());
+// v215: een ander tabblad kan intussen een andere map gekozen hebben (na zelf herstellen): de nieuwste keuze (mapT) blijft staan
+const bewaarStand = () => { try {
+  for (const [id, x] of Object.entries(standDaar())) { const h = schil.stand[id]; if (h && x?.map && (x.mapT || 0) > (h.mapT || 0)) { h.map = x.map; h.mapT = x.mapT; } }
+  localStorage.setItem(OPSLAG, JSON.stringify(schil.stand));
+} catch {} };
 
 /** app.js zet hier of alles geladen is (ingelogd: cloud volledig geladen, zonder laadfouten): nooit een halve stand kopiëren */
 export const schilHaak = { klaar: () => true };
@@ -120,17 +126,220 @@ De Tijdkompas-cloud houdt (nog) een eigen kopie als reserve; die wordt pas later
 const GD = "https://www.googleapis.com/drive/v3/files", GU = "https://www.googleapis.com/upload/drive/v3/files";
 const MAPTYPE = "application/vnd.google-apps.folder";
 const q = (s) => encodeURIComponent(s);
-async function googleMap(v) {
-  const st = schil.stand[v.id] || {};
-  if (st.map) {
-    const m = await api(v, `${GD}/${st.map}?fields=id,trashed`, { weg: true });
-    if (m && !m.trashed) return st.map;
+const isId = (id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,200}$/.test(id);
+
+// ---------- v215: precies één map Tijdkompas per account ----------
+// Oorzaak van twee mappen (v193–v214): na 'Toestemming geven' startten de kopie (kopieerAlles → googleMap) en de kluis
+// (kluisStart → leesUitMap → googleMap) tegelijk. Beide zochten de map, vonden hem (nog) niet en maakten er elk een: in de ene
+// kwamen LEESMIJ, overzicht en kopie, de andere bleef leeg. Hetzelfde kon met twee tabbladen, of na het maken als Google de nieuwe
+// map nog niet in de zoekresultaten had (zoeken op naam loopt soms even achter; opvragen op id is altijd actueel). Nu:
+//  1. alles wat met de map van een Google-account werkt loopt via één slot (navigator.locks: ook over tabbladen heen; zonder
+//     navigator.locks per tabblad een wachtrij), zodat er nooit twee keer tegelijk "zoeken of maken" loopt;
+//  2. de map-id staat in de verborgen app-opslag van het account (WIJZER, appDataFolder via drive.appdata) en op dit apparaat;
+//     die worden eerst gelezen en op id gecontroleerd; zoeken op naam vult aan;
+//  3. vindt Tijdkompas meer dan één eigen map Tijdkompas (twee apparaten tegelijk, of van vóór v215), dan herstelt het zelf:
+//     de map met bestanden (anders de oudste) blijft, de bestanden uit de andere gaan daarheen, een lege dubbele map gaat naar
+//     de prullenbak (niet definitief gewist). Daarna dubbele bestanden in de map samenvoegen (zie ruimDubbeleBestandenOp).
+// OneDrive heeft dit probleem niet: de map is de vaste app-map (special/approot) en bestanden worden op pad geschreven
+// (PUT op hetzelfde pad = hetzelfde bestand), dus daar kan niets dubbel ontstaan.
+export const WIJZER = "tijdkompas-map.json";
+const ketting = new Map();   // naam → laatste werk in dit tabblad (alleen als de browser geen navigator.locks heeft)
+export const SLOT_WACHT = 120e3;
+/** Voert werk() uit met een slot op naam: ook over tabbladen heen (navigator.locks), anders binnen dit tabblad op volgorde.
+ *  Niet nesten met dezelfde naam (dan wacht het op zichzelf). */
+export function slot(naam, werk) {
+  const locks = globalThis.navigator?.locks;
+  if (typeof locks?.request === "function") {
+    const opties = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" ? { signal: AbortSignal.timeout(SLOT_WACHT) } : {};
+    let begonnen = false;
+    return locks.request(naam, opties, () => { begonnen = true; return werk(); }).catch(e => {
+      if (!begonnen && (e?.name === "AbortError" || e?.name === "TimeoutError")) throw new Error("je map Tijdkompas is bezig in een ander tabblad; straks opnieuw");
+      throw e;
+    });
   }
-  const r = await api(v, `${GD}?q=${q(`name='${MAPNAAM}' and mimeType='${MAPTYPE}' and 'root' in parents and trashed=false`)}&fields=files(id)&orderBy=createdTime&spaces=drive`);
-  if (r.files?.[0]) return r.files[0].id;
-  const n = await api(v, `${GD}?fields=id`, { method: "POST", body: JSON.stringify({ name: MAPNAAM, mimeType: MAPTYPE, parents: ["root"],
-    description: "Je eigen gegevens uit Tijdkompas (zie LEESMIJ.txt)" }) });
-  return n.id;
+  const voor = ketting.get(naam) || Promise.resolve();
+  const nu = voor.then(() => werk());
+  ketting.set(naam, nu.catch(() => {}));
+  return nu;
+}
+const mapSlot = (v, werk) => v.soort === "google" ? slot("tijdkompas-map:" + v.id, werk) : werk();
+
+// verborgen app-opslag van het Google-account (appDataFolder, drive.appdata); ook gebruikt door kluis.js voor de kluissleutel
+/** Alle bestanden met deze naam in de app-opslag, oudste eerst: [{ id, tekst }] (meerdere = ooit tegelijk gemaakt) */
+export async function appdataAlle(v, naam) {
+  const r = await api(v, `${GD}?spaces=appDataFolder&q=${q(`name='${naam}' and trashed=false`)}&fields=files(id,createdTime)&orderBy=createdTime`);
+  const uit = [];
+  for (const f of r.files || []) if (isId(f.id)) uit.push({ id: f.id, tekst: await api(v, `${GD}/${f.id}?alt=media`, { tekst: true }) });
+  return uit;
+}
+/** Schrijft in het oudste bestand met deze naam (of maakt het); dubbele worden nooit weggegooid (lezen voegt samen) */
+export async function appdataZet(v, naam, tekst) {
+  const r = await api(v, `${GD}?spaces=appDataFolder&q=${q(`name='${naam}' and trashed=false`)}&fields=files(id,createdTime)&orderBy=createdTime`);
+  const id = (r.files || []).map(f => f.id).find(isId);
+  if (id) { await api(v, `${GU}/${id}?uploadType=media`, { method: "PATCH", body: tekst, headers: { "Content-Type": "application/json" } }); return id; }
+  const grens = "tk" + Math.random().toString(36).slice(2);
+  const body = `--${grens}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: naam, parents: ["appDataFolder"] })}\r\n` +
+               `--${grens}\r\nContent-Type: application/json\r\n\r\n${tekst}\r\n--${grens}--`;
+  return (await api(v, `${GU}?uploadType=multipart&fields=id`, { method: "POST", body, headers: { "Content-Type": `multipart/related; boundary=${grens}` } })).id;
+}
+const wijzerLaatst = new Map();   // vId → map-id dat in de wijzer staat (zoals laatst gelezen/geschreven)
+async function wijzerLees(v) {
+  if (!heeft(v, "schijf")) return [];
+  try {
+    const ids = (await appdataAlle(v, WIJZER)).map(x => { try { const j = JSON.parse(x.tekst); return j?.tk === "mapwijzer" && isId(j.map) ? j.map : ""; } catch { return ""; } }).filter(Boolean);
+    wijzerLaatst.set(v.id, ids[0] || "");
+    return ids;
+  } catch (e) { if (e instanceof VerlopenFout) throw e; return []; }   // app-opslag even niet te lezen: dan alleen op id en op naam
+}
+async function wijzerZet(v, id) {
+  if (!heeft(v, "schijf") || wijzerLaatst.get(v.id) === id) return;
+  try {
+    await appdataZet(v, WIJZER, JSON.stringify({ tk: "mapwijzer", v: 1, map: id, t: new Date().toISOString(),
+      uitleg: "Welke map 'Tijdkompas' in je Google Drive de map van Tijdkompas is. Tijdkompas werkt dit zelf bij." }));
+    wijzerLaatst.set(v.id, id);
+  } catch {}   // lukt het nu niet, dan de volgende keer; de map zelf werkt gewoon
+}
+
+const MAPVELDEN = "id,name,mimeType,trashed,createdTime";
+/** De map op id (altijd actueel, anders dan zoeken), of null als hij weg/in de prullenbak/geen map is */
+async function mapInfo(v, id) {
+  if (!isId(id)) return null;
+  const m = await api(v, `${GD}/${id}?fields=${MAPVELDEN}`, { weg: true });
+  return m && !m.trashed && (!m.mimeType || m.mimeType === MAPTYPE) ? m : null;
+}
+/** Alles wat (zichtbaar voor Tijdkompas) in een map staat */
+async function inhoud(v, map) {
+  const uit = []; let blad = "";
+  do {
+    const r = await api(v, `${GD}?q=${q(`'${map}' in parents and trashed=false`)}&fields=nextPageToken,files(id,name,mimeType,createdTime,modifiedTime)&orderBy=createdTime&pageSize=1000&spaces=drive${blad ? "&pageToken=" + q(blad) : ""}`);
+    uit.push(...(r.files || []).filter(f => isId(f.id))); blad = r.nextPageToken || "";
+  } while (blad);
+  return uit;
+}
+
+const mapMemo = new Map();   // vId → { id, vol: laatste volledige controle }: niet bij elke aanroep opnieuw zoeken
+const VOL = 10 * 60e3;
+/** De map Tijdkompas van dit account. Alleen aanroepen binnen mapSlot(v, …). Elke keer op id gecontroleerd (nooit schrijven in
+ *  een map die net in de prullenbak ging); alles nalopen (app-opslag, zoeken, dubbele) hooguit eens per 10 minuten per tabblad,
+ *  of als een ander tabblad intussen een andere map koos. */
+async function kiesMap(v) {
+  const m = mapMemo.get(v.id), hier = standDaar()[v.id]?.map || schil.stand[v.id]?.map || "";
+  if (m && m.id === hier && Date.now() - m.vol < VOL && await mapInfo(v, m.id)) return m.id;
+  return volledigeKeuze(v, hier);
+}
+async function volledigeKeuze(v, hier) {
+  const wijzers = await wijzerLees(v);
+  const r = await api(v, `${GD}?q=${q(`name='${MAPNAAM}' and mimeType='${MAPTYPE}' and 'root' in parents and trashed=false`)}&fields=files(id,createdTime)&orderBy=createdTime&spaces=drive`);
+  const kandidaten = [...new Set([...wijzers, hier, ...(r.files || []).map(f => f.id)].filter(isId))];
+  const mappen = [];
+  for (const id of kandidaten) { const x = await mapInfo(v, id); if (x) mappen.push(x); }
+  let id;
+  if (!mappen.length) {
+    id = (await api(v, `${GD}?fields=id`, { method: "POST", body: JSON.stringify({ name: MAPNAAM, mimeType: MAPTYPE, parents: ["root"],
+      description: "Je eigen gegevens uit Tijdkompas (zie LEESMIJ.txt)", appProperties: { tijdkompas: "map" } }) })).id;
+  } else if (mappen.length === 1) id = mappen[0].id;
+  else id = await herstelMappen(v, mappen);
+  const st = (schil.stand[v.id] ||= {}); st.map = id; st.mapT = Date.now(); bewaarStand();
+  mapMemo.set(v.id, { id, vol: Date.now() });
+  await wijzerZet(v, id);
+  if (mappen.length === 1 && await ruimDubbeleBestandenOp(v, id).catch(e => { schil.herstelFout = String(e?.message || e); return 0; })) zegHersteld("Dubbele bestanden in je map Tijdkompas opgeruimd");
+  return id;
+}
+
+/** Meer dan één eigen map Tijdkompas: alles naar één map, lege dubbele naar de prullenbak. Geeft de map die blijft. */
+async function herstelMappen(v, mappen) {
+  const met = [];
+  for (const m of mappen) met.push({ ...m, bestanden: await inhoud(v, m.id) });
+  // de map met bestanden, anders de oudste (bij gelijke stand op id: elk apparaat kiest dezelfde)
+  met.sort((a, b) => (b.bestanden.length > 0) - (a.bestanden.length > 0) || String(a.createdTime || "").localeCompare(String(b.createdTime || "")) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const hoofd = met[0];
+  let weg = 0;
+  for (const m of met.slice(1)) {
+    const gedaan = new Set();
+    try {
+      // twee rondes: een ander tabblad of apparaat kan er net nog iets in gezet hebben
+      for (let ronde = 0; ronde < 2; ronde++) {
+        for (const f of ronde ? await inhoud(v, m.id) : m.bestanden) {
+          if (gedaan.has(f.id)) continue;
+          const x = await api(v, `${GD}/${f.id}?addParents=${hoofd.id}&removeParents=${m.id}&fields=id,parents`, { method: "PATCH", body: "{}" });
+          if (Array.isArray(x?.parents) && (!x.parents.includes(hoofd.id) || x.parents.includes(m.id))) throw new Error(`verplaatsen van ${f.name || f.id} niet bevestigd`);
+          gedaan.add(f.id);
+        }
+      }
+      // alleen een map waar (voor Tijdkompas) niets meer in staat gaat naar de prullenbak; nooit definitief wissen
+      if (!(await inhoud(v, m.id)).filter(f => !gedaan.has(f.id)).length) {
+        await api(v, `${GD}/${m.id}?fields=id`, { method: "PATCH", body: JSON.stringify({ trashed: true }) }); weg++;
+      }
+    } catch (e) { if (e instanceof VerlopenFout) throw e; schil.herstelFout = String(e?.message || e); }   // die map blijft staan; de volgende keer verder
+  }
+  const n = await ruimDubbeleBestandenOp(v, hoofd.id).catch(e => { schil.herstelFout = String(e?.message || e); return 0; });
+  if (weg) zegHersteld("Dubbele map Tijdkompas opgeruimd"); else if (n) zegHersteld("Dubbele bestanden in je map Tijdkompas opgeruimd");
+  return hoofd.id;
+}
+
+// ---------- dubbele bestanden in de map ----------
+/** naam → async (v, versies) → { hoofd: id, tekst? } | null. versies: [{ id, naam, tekst, gemaakt, gewijzigd }], oudste eerst.
+ *  hoofd houdt de naam (met tekst als die gegeven is: samengevoegd); de andere worden bewaard onder een andere naam.
+ *  null = niet samen te voegen: dan houdt de nieuwste de naam en blijven de andere bewaard. Gezet door kluis.js en schillijst.js. */
+export const samenvoegers = new Map();
+/** Bestanden die Tijdkompas elke keer opnieuw maakt uit de cloud (kopie, overzicht, LEESMIJ): de nieuwste is de stand */
+export const hermaakt = (naam) => naam === LEESMIJ || /^Tijdkompas-overzicht(-[^/]+)?\.txt$/.test(naam) || /^tijdkompas-kopie(-[^/]+)?\.json$/.test(naam);
+export function reserveNaam(naam, f) {
+  const datum = String(f.gewijzigd || f.modifiedTime || new Date().toISOString()).slice(0, 10), kort = String(f.id).slice(-6);
+  if (naam === "tijdkompas-kluis.json") return `tijdkompas-kluis-oud-${datum}-${kort}.json`;
+  const p = naam.lastIndexOf(".");
+  return p > 0 ? `${naam.slice(0, p)}-dubbel-${datum}-${kort}${naam.slice(p)}` : `${naam}-dubbel-${datum}-${kort}`;
+}
+const tijd = (f) => String(f.gewijzigd || f.modifiedTime || f.gemaakt || f.createdTime || "");
+/** Eén naam staat meer dan eens in de map: samenvoegen. Met inhoud gaat nooit iets weg: dan samenvoegen en/of bewaren onder
+ *  een andere naam. Alleen precies gelijke bestanden, en oudere kopieën van wat Tijdkompas toch opnieuw maakt (hermaakt), gaan
+ *  naar de prullenbak (niet definitief). Geeft het id dat de naam houdt. */
+async function ruimNaamOp(v, map, naam, bestanden) {
+  const versies = [];
+  for (const f of bestanden) versies.push({ id: f.id, naam, tekst: await googleLees(v, f.id), gemaakt: f.createdTime || "", gewijzigd: f.modifiedTime || "" });
+  const nieuwste = versies.reduce((a, b) => tijd(b) >= tijd(a) ? b : a);
+  const prullenbak = (x) => api(v, `${GD}/${x.id}?fields=id`, { method: "PATCH", body: JSON.stringify({ trashed: true }) });
+  if (versies.every(x => x.tekst === versies[0].tekst)) { for (const x of versies.slice(1)) await prullenbak(x); return versies[0].id; }
+  if (hermaakt(naam)) { for (const x of versies) if (x !== nieuwste) await prullenbak(x); return nieuwste.id; }
+  let r = null;
+  try { r = await samenvoegers.get(naam)?.(v, versies); } catch { r = null; }
+  const hoofd = versies.find(x => x.id === r?.hoofd) || nieuwste;
+  if (r && typeof r.tekst === "string") {
+    await googleSchrijfId(v, hoofd.id, map, naam, r.tekst, "application/json");
+    if (await googleLees(v, hoofd.id) !== r.tekst) throw new Error(`samenvoegen van ${naam} niet gecontroleerd; er is niets hernoemd`);
+  }
+  for (const x of versies) if (x !== hoofd) await api(v, `${GD}/${x.id}?fields=id`, { method: "PATCH", body: JSON.stringify({ name: reserveNaam(naam, x) }) });
+  return hoofd.id;
+}
+/** Alle namen in de map die meer dan eens voorkomen samenvoegen; geeft hoeveel namen dubbel waren (melden doet de aanroeper) */
+async function ruimDubbeleBestandenOp(v, map) {
+  const per = new Map();
+  for (const f of await inhoud(v, map)) if (f.mimeType !== MAPTYPE && f.name) per.set(f.name, [...(per.get(f.name) || []), f]);
+  let n = 0;
+  for (const [naam, lijst] of per) if (lijst.length > 1) { bestandMemo.set(map + "/" + naam, await ruimNaamOp(v, map, naam, lijst)); n++; }
+  return n;
+}
+/** Eén korte melding (app.js toont hem als toast) */
+function zegHersteld(tekst) { schil.melding = tekst; meld(); }
+
+const bestandMemo = new Map();   // "map/naam" → id: een net gemaakt bestand staat soms nog niet in de zoekresultaten
+/** Id van het bestand met deze naam in de map ("" als het er niet is); staat het er meer dan eens, dan eerst samenvoegen */
+async function bestandIn(v, map, naam) {
+  const sl = map + "/" + naam, m = bestandMemo.get(sl);
+  if (m) {
+    const x = await api(v, `${GD}/${m}?fields=id,name,trashed,parents`, { weg: true });
+    if (x && !x.trashed && (!x.name || x.name === naam) && (!Array.isArray(x.parents) || x.parents.includes(map))) return m;
+    bestandMemo.delete(sl);
+  }
+  const r = await api(v, `${GD}?q=${q(`name='${naam}' and '${map}' in parents and trashed=false`)}&fields=files(id,name,createdTime,modifiedTime)&orderBy=createdTime&spaces=drive`);
+  const f = (r.files || []).filter(x => isId(x.id));
+  let id = f[0]?.id || "";
+  if (f.length > 1) {
+    try { id = await ruimNaamOp(v, map, naam, f); zegHersteld("Dubbele bestanden in je map Tijdkompas opgeruimd"); }
+    catch (e) { if (e instanceof VerlopenFout) throw e; schil.herstelFout = String(e?.message || e); }   // dan het oudste (overal hetzelfde)
+  }
+  if (id) bestandMemo.set(sl, id);
+  return id;
 }
 // Grote bestanden (> 4 MB) in delen uploaden: Google accepteert in één keer tot 5 MB, OneDrive tot 4 MB.
 // Een deel is 3840 KiB: een veelvoud van 256 KiB (Google) én 320 KiB (OneDrive).
@@ -155,15 +364,26 @@ async function googleInDelen(v, id, map, naam, tekst, type) {
   if (!plek) throw new Error(`Google ${r.status}: uploaden in delen kon niet starten`);
   return (await delenNaar(plek, bytes, "Google")).id || id;
 }
+const groot = (tekst) => tekst.length > GROOT / 4 && new TextEncoder().encode(tekst).length > GROOT;
+/** Nieuwe inhoud in een bestaand bestand (op id) */
+async function googleSchrijfId(v, id, map, naam, tekst, type) {
+  if (groot(tekst)) return googleInDelen(v, id, map, naam, tekst, type);
+  await api(v, `${GU}/${id}?uploadType=media&fields=id`, { method: "PATCH", body: tekst, headers: { "Content-Type": type } }); return id;
+}
+/** Alleen binnen mapSlot: anders kunnen twee schrijvers tegelijk elk een nieuw bestand met dezelfde naam maken */
 async function googleZet(v, map, naam, tekst, type) {
-  const r = await api(v, `${GD}?q=${q(`name='${naam}' and '${map}' in parents and trashed=false`)}&fields=files(id)&spaces=drive`);
-  const id = r.files?.[0]?.id;
-  if (tekst.length > GROOT / 4 && new TextEncoder().encode(tekst).length > GROOT) return googleInDelen(v, id, map, naam, tekst, type);
-  if (id) { await api(v, `${GU}/${id}?uploadType=media&fields=id`, { method: "PATCH", body: tekst, headers: { "Content-Type": type } }); return id; }
-  const grens = "tk" + Math.random().toString(36).slice(2);
-  const body = `--${grens}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: naam, parents: [map] })}\r\n` +
-               `--${grens}\r\nContent-Type: ${type}\r\n\r\n${tekst}\r\n--${grens}--`;
-  return (await api(v, `${GU}?uploadType=multipart&fields=id`, { method: "POST", body, headers: { "Content-Type": `multipart/related; boundary=${grens}` } })).id;
+  const id = await bestandIn(v, map, naam);
+  if (id) return googleSchrijfId(v, id, map, naam, tekst, type);
+  let nid;
+  if (groot(tekst)) nid = await googleInDelen(v, null, map, naam, tekst, type);
+  else {
+    const grens = "tk" + Math.random().toString(36).slice(2);
+    const body = `--${grens}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: naam, parents: [map] })}\r\n` +
+                 `--${grens}\r\nContent-Type: ${type}\r\n\r\n${tekst}\r\n--${grens}--`;
+    nid = (await api(v, `${GU}?uploadType=multipart&fields=id`, { method: "POST", body, headers: { "Content-Type": `multipart/related; boundary=${grens}` } })).id;
+  }
+  if (isId(nid)) bestandMemo.set(map + "/" + naam, nid);
+  return nid;
 }
 const googleLees = (v, id) => api(v, `${GD}/${id}?alt=media`, { tekst: true });
 
@@ -187,24 +407,20 @@ async function msLees(v, naam) {
 }
 
 // ---------- algemeen: een bestand in de map van dit account (voor de schil-lijst) ----------
-const mapMemo = new Map();   // vId → { id, t }: niet bij elke aanroep de map opnieuw zoeken
-async function mapVan(v) {
-  const m = mapMemo.get(v.id);
-  if (m && Date.now() - m.t < 60e3) return m.id;
-  const id = await googleMap(v); (schil.stand[v.id] ||= {}).map = id; bewaarStand();
-  mapMemo.set(v.id, { id, t: Date.now() }); return id;
-}
 /** Schrijft een bestand in de map (Google: map Tijdkompas; OneDrive: Apps › Tijdkompas). Grote bestanden in delen. Geeft het bestand-id. */
 export async function schrijfInMap(v, naam, tekst, type = "application/json") {
-  return v.soort === "google" ? googleZet(v, await mapVan(v), naam, tekst, type) : msZet(v, naam, tekst, type);
+  if (v.soort !== "google") return msZet(v, naam, tekst, type);
+  return mapSlot(v, async () => googleZet(v, await kiesMap(v), naam, tekst, type));
 }
 /** Leest een bestand uit de map (of null als het er niet is) */
 export async function leesUitMap(v, naam) {
   if (v.soort !== "google") return msLees(v, naam);
-  const map = await mapVan(v);
-  const r = await api(v, `${GD}?q=${q(`name='${naam}' and '${map}' in parents and trashed=false`)}&fields=files(id)&spaces=drive`);
-  return r.files?.[0]?.id ? googleLees(v, r.files[0].id) : null;
+  return mapSlot(v, async () => { const id = await bestandIn(v, await kiesMap(v), naam); return id ? googleLees(v, id) : null; });
 }
+/** De map Tijdkompas van dit Google-account (zoeken of maken, en zo nodig zelf herstellen); voor tests en de instellingen */
+export const mapVan = (v) => mapSlot(v, () => kiesMap(v));
+/** Vergeet wat dit tabblad over de map weet (zoals na het opnieuw laden van de pagina): de volgende keer alles nalopen */
+export function vergeetMapGeheugen() { mapMemo.clear(); bestandMemo.clear(); wijzerLaatst.clear(); }
 
 // ---------- kopiëren met controle ----------
 /** Schrijft LEESMIJ, overzicht en kopie naar één account en leest de kopie terug ter controle. */
@@ -220,11 +436,13 @@ export async function kopieer(v, d = opslag.d, { altijd = false, achter = "" } =
   if (!altijd && voor >= 10 && na < voor / 2) throw new Error(`kopie overgeslagen: ${na} taken/projecten i.p.v. ${voor} bij de vorige kopie. Klopt dat, kies dan 'Nu kopiëren'`);
   let terug;
   if (v.soort === "google") {
-    const map = await googleMap(v); st.map = map; (schil.stand[v.id] ||= {}).map = map;
-    if (!achter) await googleZet(v, map, LEESMIJ, leesmij(v), "text/plain; charset=UTF-8");
-    await googleZet(v, map, overzichtNaam(achter), maakOverzicht(k), "text/plain; charset=UTF-8");
-    const id = await googleZet(v, map, kopieNaam(achter), tekst, "application/json");
-    terug = await googleLees(v, id);
+    terug = await mapSlot(v, async () => {
+      const map = await kiesMap(v); st.map = map;
+      if (!achter) await googleZet(v, map, LEESMIJ, leesmij(v), "text/plain; charset=UTF-8");
+      await googleZet(v, map, overzichtNaam(achter), maakOverzicht(k), "text/plain; charset=UTF-8");
+      const id = await googleZet(v, map, kopieNaam(achter), tekst, "application/json");
+      return googleLees(v, id);
+    });
   } else {
     st.map = "approot";
     if (!achter) await msZet(v, LEESMIJ, leesmij(v), "text/plain");

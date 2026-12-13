@@ -817,6 +817,8 @@ opSchijf(() => { if (document.activeElement?.matches?.("input,select,textarea"))
 // v193 schil: alleen kopiëren als alles geladen is (ingelogd: cloud volledig, geen laadfouten); scherm bijwerken bij Instellingen
 schilHaak.klaar = () => !ingelogd() || (allesEchtGeladen() && !laadFouten().length);
 opSchil(() => { if (location.hash.startsWith("#instellingen") && !document.activeElement?.matches?.("input,select,textarea")) render(); });
+// v215: zelf hersteld (dubbele map of dubbele bestanden in je map Tijdkompas): één korte melding
+opSchil(() => { if (schil.melding) { const t = schil.melding; schil.melding = ""; toast(t); } });
 opSchilLijst(() => { if (location.hash.startsWith("#instellingen") && !document.activeElement?.matches?.("input,select,textarea")) render(); });
 
 function demoBanner() {

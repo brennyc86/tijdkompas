@@ -17,7 +17,7 @@ import { opslag, bewaar } from "./data.js";
 import { verbindingen, heeft, VerlopenFout, isNetwerkFout } from "./koppeling.js";
 import { vingerafdruk } from "./sync.js";
 import { sfx, modus } from "./toestemming.js";
-import { schrijfInMap, leesUitMap, schilHaak, eigenOpslagMag } from "./schil.js";
+import { schrijfInMap, leesUitMap, schilHaak, eigenOpslagMag, samenvoegers } from "./schil.js";
 
 export const LIJSTBESTAND = "tijdkompas-lijsten.json";
 const OPSLAG = "tk_schillijst" + sfx;
@@ -102,6 +102,31 @@ export function stemAf(basis, lokaal, ver, nu = new Date().toISOString()) {
   return { bestand, naarHier, basis: nieuweBasis, conflicten };
 }
 export const MAX_CONFLICTEN = 500;
+
+/**
+ * v215: twee keer tijdkompas-lijsten.json in de map (dubbele map samengevoegd, of twee apparaten tegelijk): één bestand met alles.
+ * Register: alle lijsten (bij dezelfde lijst de nieuwste). Items: alle; staat een item in beide anders, dan wint het nieuwste
+ * bestand en komt de andere versie in 'conflicten' (niets raakt kwijt). Conflicten van beide blijven. Beschadigd → niet
+ * samenvoegen (schil.js bewaart dan de andere onder een andere naam).
+ */
+export function voegLijstbestandenSamen(teksten, nu = new Date().toISOString()) {
+  const p = teksten.map(t => { try { return JSON.parse(t); } catch { return null; } });
+  if (p.some(j => !j || j.soort !== "schil-lijsten" || !j.items || typeof j.items !== "object")) return null;
+  const nieuwstEerst = p.map((j, i) => ({ j, i })).sort((a, b) => String(b.j.gewijzigd || "").localeCompare(String(a.j.gewijzigd || "")) || b.i - a.i).map(x => x.j);
+  const lijsten = {}, items = {}, nieuw = [];
+  for (const j of [...nieuwstEerst].reverse()) Object.assign(lijsten, j.lijsten || {});
+  for (const j of nieuwstEerst) for (const [id, x] of Object.entries(j.items)) {
+    if (!items[id]) items[id] = x;
+    else if (hashVan(items[id]) !== hashVan(x)) nieuw.push({ id, t: nu, versie: x });
+  }
+  const conflicten = [...new Map(p.flatMap(j => j.conflicten || []).map(c => [stabiel(c), c])).values()]
+    .sort((a, b) => String(a.t || "").localeCompare(String(b.t || ""))).concat(nieuw).slice(-MAX_CONFLICTEN);
+  return { ...nieuwstEerst[0], gewijzigd: nu, lijsten, items, conflicten };
+}
+samenvoegers.set(LIJSTBESTAND, async (v, versies) => {
+  const uit = voegLijstbestandenSamen(versies.map(x => x.tekst));
+  return uit && { hoofd: versies[0].id, tekst: JSON.stringify(uit) };
+});
 
 const itemsVan = (lijstIds, D = d()) => Object.fromEntries([...D.taken, ...D.projecten].filter(x => lijstIds.has(x.overzicht)).map(x => [x.id, kopie(x)]));
 function zetHier(items) {

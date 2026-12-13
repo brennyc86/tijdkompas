@@ -39,6 +39,9 @@ jobs:
       - name: Test schil fase 2 (schil-lijst 3-wegs afstemmen, nooit hier weggooien, uploaden in delen)
         working-directory: tests
         run: node schillijst.mjs
+      - name: Test één map Tijdkompas (nooit dubbel, ook met tabbladen tegelijk; zelf herstellen, kluis samenvoegen, niets weg)
+        working-directory: tests
+        run: node schil-dubbel.mjs
       - name: Test schil fase 4 (AI-link als versleutelde brievenbus, app en doorgeefluik)
         working-directory: tests
         run: node bus.mjs

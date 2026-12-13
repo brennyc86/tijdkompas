@@ -1,6 +1,12 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 215, "datum": "2026-12-13", "wijzigingen": [
+      "Na 'Toestemming geven' kon Tijdkompas twee mappen 'Tijdkompas' in je Google Drive maken (één met bestanden, één leeg). Dat gebeurt niet meer, ook niet met meerdere tabbladen tegelijk open.",
+      "Staan er al twee mappen? Dan ruimt Tijdkompas dat zelf op: alles komt in één map, en de lege dubbele map gaat naar je prullenbak (niet definitief weg). Je ziet één korte melding.",
+      "Ook dubbele bestanden in die map worden samengevoegd. Je sleutelkluis raakt daarbij niets kwijt: alles komt in één kluis, en de tweede blijft bewaard als 'tijdkompas-kluis-oud'.",
+      "Privacyverklaring bijgewerkt: de website komt op een eigen server bij Hetzner in Helsinki (Finland); de broncode staat op GitHub."
+    ] },
     { "v": 214, "datum": "2026-12-12", "wijzigingen": [
       "Foto's en andere bestanden die je bij een taak zette, kwamen soms niet bij de taak terecht (wel geüpload en even te zien, maar niet bewaard en niet zichtbaar voor de AI-agent). Opgelost (zelfde als v213 op tijdkompas.nl).",
       "Grote foto's worden vóór het uploaden verkleind (hooguit 2560 pixels, JPEG); iPhone-foto's (HEIC) worden JPEG als je browser dat kan. Lukt een upload niet, dan blijft de melding staan, met de reden."
