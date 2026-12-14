@@ -64,7 +64,8 @@ export class NetwerkFout extends Error {
  *  bestand: alles wat dat doel nodig heeft lukt pas na één keer opnieuw toestemming geven (toestemmingOpnieuw). */
 export class ToestemmingFout extends Error {
   constructor(v, doel, tekst = "") {
-    super(`Google gaf Tijdkompas geen toegang (meer) tot ${DOELNAAM[doel] || doel} voor ${v?.email || "dit account"}. Geef één keer opnieuw toestemming: Instellingen → Agenda's & accounts → Je eigen opslag → Toestemming geven.`);
+    super(`Google gaf Tijdkompas geen toegang (meer) tot ${DOELNAAM[doel] || doel} voor ${v?.email || "dit account"}. Geef één keer opnieuw toestemming: ${doel === "map" || doel === "schijf"
+      ? "Instellingen → Agenda's & accounts → Je eigen opslag → Toestemming geven" : "Instellingen → Agenda's & accounts → koppel dit Google-account opnieuw"}.`);
     this.name = "ToestemmingFout"; this.status = 403; this.doel = doel; this.verbinding = v; this.google = String(tekst).slice(0, 300);
     this.sleutel = String(v?.token || "").slice(-12);   // welke toegangssleutel het was (een nieuwe sleutel = opnieuw proberen)
   }
