@@ -167,12 +167,21 @@ export async function zetNaarAgendas({ alleen = null } = {}) {   // alleen: Set 
     d().extern[b.id] = { ...x, start: "", eind: "" };      // lege tijden: wordt hieronder bijgewerkt
     delete d().extern[oudId];
   }
-  // 1. vervallen of verplaatste-naar-andere-agenda blokken verwijderen
+  // 1. vervallen blokken verwijderen. v225: een blok dat naar een andere agenda gaat (bijv. de lijst verhuisde van Google Taken naar
+  //    To Do, dus van Google Agenda naar Outlook) wordt eerst in de nieuwe agenda gezet (stap 2) en pas daarna uit de oude gehaald;
+  //    lukte dat weghalen nog niet, dan staat het in x.oud en probeert Tijdkompas het hier opnieuw.
+  for (const [blokId, x] of Object.entries(d().extern)) {
+    if (!hoort(blokId) || !x.oud) continue;
+    const vo = verbindingVan(x.oud.bron); if (!vo || netwerk.has(vo.id) || verlopen.has(vo.id)) continue;
+    try { await verwijderAfspraak(vo, agendaIdVan(x.oud.bron), x.oud.eventId); delete x.oud; weg++; }
+    catch (e) { e instanceof VerlopenFout ? verlopen.set(vo.id, vo) : isNetwerkFout(e) ? netwerk.set(vo.id, vo) : fouten.push(e.message); }
+  }
   for (const [blokId, x] of Object.entries(d().extern)) {
     if (!hoort(blokId)) continue;
     if (x.fam && !fam.klaar) continue;                    // planning van gelinkte accounts nog niet (helemaal) binnen: niets weghalen
     const b = alle.find(p => p.id === blokId);
     if (b && welkom.has(blokId) && doel(b) === x.bron) continue;
+    if (b && welkom.has(blokId)) continue;   // v225: verhuist naar een andere agenda: eerst daar (stap 2); kan dat nog niet, dan blijft hij hier staan
     if (new Date(x.eind) <= nu && !b) { delete d().extern[blokId]; continue; }   // verleden: laten staan
     const v = verbindingVan(x.bron); if (!v) continue;
     if (netwerk.has(v.id)) continue;
@@ -184,14 +193,20 @@ export async function zetNaarAgendas({ alleen = null } = {}) {   // alleen: Set 
     const bron = doel(b), v = verbindingVan(bron);
     if (!v) { fouten.push(`Doelagenda van „${overzicht(b.overzicht)?.naam}” hoort bij een account dat hier niet gekoppeld is`); continue; }
     if (verlopen.has(v.id) || netwerk.has(v.id)) continue;
-    const x = d().extern[b.id];
-    if (x && x.start === b.start && x.eind === b.eind && !!x.vl === !!b.voorlopig && (x.th ? x.th === vingerafdruk(b.titel) : x.titel === b.titel)) continue;
+    const x = d().extern[b.id], anders = !!x && x.bron !== bron;   // v225: anders = het blok verhuist naar een andere agenda
+    if (x && !anders && x.start === b.start && x.eind === b.eind && !!x.vl === !!b.voorlopig && (x.th ? x.th === vingerafdruk(b.titel) : x.titel === b.titel)) continue;
     try {
       const eventId = await zetAfspraak(v, agendaIdVan(bron), {
         titel: (b.soort === "reis" ? "🚗 " : "") + b.titel, omschrijving: omschrijving(b), start: b.start, eind: b.eind,
-        plaats: b.locatie && b.locatie !== "thuis" ? locatie(b.locatie)?.adres || locatie(b.locatie)?.naam : "", tkId: b.id, voorlopig: b.soort === "reis" || !!b.voorlopig }, x?.eventId);
-      d().extern[b.id] = { bron, eventId, item: b.item, start: b.start, eind: b.eind, th: vingerafdruk(b.titel), ...(b.voorlopig ? { vl: true } : {}), ...(b.vanFamilie ? { fam: true } : {}) };
-      x?.eventId === eventId ? bij++ : nieuw++;
+        plaats: b.locatie && b.locatie !== "thuis" ? locatie(b.locatie)?.adres || locatie(b.locatie)?.naam : "", tkId: b.id, voorlopig: b.soort === "reis" || !!b.voorlopig }, anders ? undefined : x?.eventId);
+      const oud = anders ? { bron: x.bron, eventId: x.eventId } : x?.oud;
+      d().extern[b.id] = { bron, eventId, item: b.item, start: b.start, eind: b.eind, th: vingerafdruk(b.titel), ...(b.voorlopig ? { vl: true } : {}), ...(b.vanFamilie ? { fam: true } : {}), ...(oud ? { oud } : {}) };
+      !anders && x?.eventId === eventId ? bij++ : nieuw++;
+      // pas nu (het staat in de nieuwe agenda) uit de oude agenda; lukt dat niet, dan de volgende keer (x.oud)
+      if (anders) {
+        const vo = verbindingVan(oud.bron);
+        if (vo) { try { await verwijderAfspraak(vo, agendaIdVan(oud.bron), oud.eventId); delete d().extern[b.id].oud; weg++; } catch (e) { if (!isNetwerkFout(e) && !(e instanceof VerlopenFout)) fouten.push(e.message); } }
+      }
     } catch (e) { e instanceof VerlopenFout ? verlopen.set(v.id, v) : isNetwerkFout(e) ? netwerk.set(v.id, v) : fouten.push(e.message); }
   }
   // eigen blokken niet als "bezet" meetellen bij het volgende ophalen

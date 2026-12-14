@@ -1,6 +1,13 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 225, "datum": "2026-12-14", "wijzigingen": [
+      "Alleen op de testomgeving (test.tijdkompas.nl): wissel je de hoofdopslag van je profiel (van Google Drive naar OneDrive of andersom), dan gaat écht alles mee: de kopie van je gegevens, je sleutelkluis, je schil-lijsten, de bestanden bij je taken, je herstelpunten en de andere bestanden uit je map. Elk stuk wordt teruggelezen en gecontroleerd, en pas als alles klopt wisselt Tijdkompas. Daarna schrijft Tijdkompas alleen nog in je hoofdopslag.",
+      "Op de oude plek wordt niets gewist; daar komt alleen een briefje Tijdkompas-verhuisd.txt. Mislukt er onderweg iets, dan blijft alles zoals het was en zie je wat er misging. Probeer je het opnieuw, dan gaat Tijdkompas verder waar het bleef.",
+      "Nieuw bij een lijst (Instellingen → Lijsten): 'Verhuizen naar' zet de lijst over van Google Taken naar Microsoft To Do of andersom. Tijdkompas zet eerst alle open taken bij de nieuwe dienst, leest ze terug en zet pas dan de koppeling om. Matrix, duur, streefdatum, wie en AI blijven gewoon bij je taken. Bij de oude dienst haalt Tijdkompas niets weg; dat kun je daarna zelf kiezen.",
+      "Ingeplande blokken die naar een andere agenda gaan (bijvoorbeeld van Google Agenda naar Outlook) komen eerst in de nieuwe agenda en worden pas daarna uit de oude gehaald.",
+      "Schil-lijsten staan nu in je hoofdmap, los van de dienst: een lijst die met To Do werkt kan dus ook een schil-lijst in je Google Drive zijn, en andersom."
+    ] },
     { "v": 224, "datum": "2026-12-14", "wijzigingen": [
       "Alleen op de testomgeving (test.tijdkompas.nl): Tijdkompas opent en leest bestanden bij je taken alleen nog uit je eigen map (Google Drive: Tijdkompas › Bestanden; OneDrive: Apps › Tijdkompas › Bestanden), niet meer uit de kopie bij Tijdkompas.",
       "Staat een bestand nog niet in je map, dan zet Tijdkompas het er eerst in en opent het daarna. Lukt dat niet, dan zie je wat er mis is en wat je kunt doen: toestemming geven, je map koppelen of in de prullenbak kijken.",

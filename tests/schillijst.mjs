@@ -170,6 +170,18 @@ aanvragen = []; d.demo = true; await L.stemAllesAf(); d.demo = false;
 S.schilHaak.klaar = () => false; await L.stemAllesAf(); S.schilHaak.klaar = () => true;
 if (aanvragen.length) fout("afgestemd in demo of terwijl nog niet alles geladen was");
 
+// v225: los van de dienst — een lijst die met To Do werkt kan een schil-lijst in je Google Drive zijn; verhuist een lijst naar een
+// andere takenlijst (Google Taken → To Do), dan volgt het register en blijven de items (met hun extra's) in het bestand
+d.takenlijsten["ms:ik@werk.nl|TD1"] = { lijst: "B", naam: "Werk (To Do)", bekend: [], accountSoort: "ms" }; d.takenlijsten[G.id + "|L2"].lijst = "";
+if (L.kanSchilLijst("B") !== "") fout("v225: lijst met To Do kan geen schil-lijst worden in je Google Drive: " + L.kanSchilLijst("B"));
+await L.maakSchilLijst("B");
+if (inBestand()?.lijsten?.B?.bron !== "ms:ik@werk.nl|TD1" || !inBestand()?.items?.w1) fout("v225: To Do-lijst niet als schil-lijst in de Google-map: " + JSON.stringify(inBestand()?.lijsten?.B));
+d.takenlijsten["ms:ik@werk.nl|TD2"] = { lijst: "A", naam: "Privé", bekend: [], accountSoort: "ms" }; d.takenlijsten[G.id + "|L1"].lijst = "";
+await L.stemAllesAf();
+if (inBestand().lijsten.A?.bron !== "ms:ik@werk.nl|TD2" || inBestand().items.t2?.titel !== "Nog eens" || !L.isSchilLijst("A")) fout("v225: na verhuizen van de lijst volgt het register niet: " + JSON.stringify(inBestand().lijsten.A));
+if (L.schilLijsten().length !== 2) fout("v225: verwacht 2 schil-lijsten, zie " + L.schilLijsten().map(x => x.lijstId));
+await L.stopSchilLijst("B");
+
 // stoppen: register en items weg uit het bestand, Tijdkompas ongewijzigd
 const voor = JSON.stringify([d.taken, d.projecten]);
 await L.stopSchilLijst("A");

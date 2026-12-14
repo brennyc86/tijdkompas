@@ -19,7 +19,7 @@ import { CONFIG } from "./config.js";
 import { idToken, lijstAlleenFamilie, opAiLink, workerKan, cloud } from "./cloud.js";
 import { GRENS, veiligBestandId } from "./veilig.js";
 import { actueel, bewaar, opslag } from "./data.js";
-import { schil, schilVerbindingen, eigenOpslagMag, bestandNaarMap, bestandUitMap, bestandUitMapWeg, zoekBestandInMap, bestandIdInMap, bestandOpFid, schilHaak, dienstNaam } from "./schil.js";
+import { schil, schilVerbindingen, eigenOpslagMag, bestandNaarMap, bestandUitMap, bestandUitMapWeg, zoekBestandInMap, bestandIdInMap, bestandOpFid, schilHaak, dienstNaam, hoofdMap, alleMappen } from "./schil.js";
 import { isTest, beleid } from "./omgeving.js";
 import { VerlopenFout, isNetwerkFout, isToestemmingFout, verbindingen } from "./koppeling.js";
 
@@ -49,15 +49,14 @@ export async function inhoudHash(bytes) {
 
 // ---------- waar komt een bestand? ----------
 const lijstVan = (x) => opslag.d.overzichten.find(o => o.id === x?.overzicht);
-/** De map waar nieuwe bestanden in komen: je eigen map (schil) op dit apparaat, het liefst van het account waarmee je bent ingelogd */
+/** De map waar nieuwe bestanden in komen: je eigen map (schil) op dit apparaat, het liefst van het account waarmee je bent ingelogd.
+ *  v225: heb je een hoofdopslag gekozen, dan die (ook als dit apparaat er alleen via losse toegang bij kan). */
 export function mapVoorBestanden() {
   if (!eigenOpslagMag()) return null;                 // beheerde omgeving (testbv/kantoor): nooit naar een privé-Drive
-  const l = schilVerbindingen();
-  const mail = String(cloud.gebruiker?.email || "").toLowerCase();
-  return l.find(v => String(v.email || "").toLowerCase() === mail) || l[0] || null;
+  return hoofdMap(String(cloud.gebruiker?.email || ""));
 }
-/** De map (verbinding) waar dit bestand staat, als die op dit apparaat gekoppeld is */
-export const verbindingVan = (b) => b?.map ? schilVerbindingen().find(v => v.id === b.map) || null : null;
+/** De map (verbinding) waar dit bestand staat, als die op dit apparaat gekoppeld is (v225: ook de hoofdopslag via losse toegang) */
+export const verbindingVan = (b) => b?.map ? alleMappen().find(v => v.id === b.map) || null : null;
 /** Moet er (ook) een kopie bij Tijdkompas staan? → reden of "" (alleen in je eigen map) */
 export function kopieBijTijdkompasNodig(x) {
   const l = lijstVan(x);
@@ -625,3 +624,76 @@ export async function kopieenOpruimen() {
 export const grootteTekst = (n) => !n ? "" : n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} kB` : `${(n / 1024 / 1024).toFixed(1).replace(".", ",")} MB`;
 export const bestandIcoon = (type = "") => /^image\//.test(type) ? "🖼️" : /pdf/.test(type) ? "📕" : /presentation|powerpoint/.test(type) ? "📊"
   : /sheet|excel|csv/.test(type) ? "📈" : /word|text|markdown/.test(type) ? "📝" : /^audio\//.test(type) ? "🎵" : /^video\//.test(type) ? "🎬" : /zip/.test(type) ? "🗜️" : "📄";
+
+// ---------- v225: verhuizen van je hoofdopslag (Google Drive ↔ OneDrive) ----------
+/**
+ * Elk bestand bij je taken (eigen lijsten én lijsten die iemand met je deelt) in de map naar zetten, teruggelezen en vergeleken
+ * (SHA-256). Verandert NIETS aan je taken en niets op de oude plek: geeft het plan terug (voor je eigen lijsten de nieuwe plek
+ * van elk bestand), dat profiel.js pas toepast als alles op de nieuwe plek gecontroleerd is (bestandenPlanToepassen).
+ * Staat een bestand er al (zelfde id, zelfde inhoud), dan wordt het overgeslagen: zo kan een verhuizing die halverwege stopte
+ * later gewoon verder. Lezen: uit de map waar het staat, anders uit een andere map op dit apparaat (ook de prullenbak van Google),
+ * anders uit de kopie bij Tijdkompas. Is een bestand nergens te vinden, dan stopt het verhuizen met een duidelijke melding.
+ * → { plan: [{ item, bid, eigen, map, fid, web, h, kv }], n, al, gekopieerd }
+ */
+export async function bestandenNaarMap(naar, { voortgang = () => {} } = {}) {
+  const alle = [...eigenItems(), ...gedeeldeItems()].flatMap(x => x.bestanden.map(b => [x, b]));
+  const plan = [], mislukt = [];
+  let i = 0, al = 0, gekopieerd = 0;
+  for (const [x, b] of alle) {
+    voortgang({ stap: "bestanden", i: ++i, n: alle.length, naam: b.naam });
+    try {
+      let m = null;
+      const z = await zoekBestandInMap(naar, b.id);
+      if (z && !z.trashed) {
+        const u = await bestandUitMap(naar, z.fid);
+        const h = u ? await inhoudHash(u) : "";
+        if (u && (b.h ? h === b.h : (!b.grootte || u.length === b.grootte))) { m = { map: naar.id, fid: z.fid, ...(z.web ? { web: z.web } : {}), h }; al++; }
+      }
+      if (!m) {
+        const bytes = await leesVoorVerhuizen(x, b, naar);
+        m = await naarMapGecontroleerd(naar, b.id, b.naam, bytes, b.type || BESTAND_TYPES[extVan(b.naam)] || "application/octet-stream");
+        gekopieerd++;
+      }
+      plan.push({ item: x.id, bid: b.id, eigen: eigenLijst(x), ...m, kv: b.map ? undefined : true });
+    } catch (e) {
+      if (e instanceof VerlopenFout || isNetwerkFout(e) || isToestemmingFout(e)) throw e;   // de rest zou om dezelfde reden mislukken
+      mislukt.push({ naam: b.naam, reden: kort(e) });
+    }
+  }
+  if (mislukt.length) {
+    const e = new Error(`${mislukt.length} ${mislukt.length === 1 ? "bestand kon" : "bestanden konden"} niet naar de nieuwe plek: ${mislukt.slice(0, 5).map(m => `„${m.naam}” (${m.reden})`).join("; ")}${mislukt.length > 5 ? "; …" : ""}`);
+    e.mislukt = mislukt; throw e;
+  }
+  return { plan, n: alle.length, al, gekopieerd };
+}
+/** Een bestand lezen om te verhuizen: waar het staat, anders in een andere map op dit apparaat, anders de kopie bij Tijdkompas.
+ *  Liefst de versie die klopt met de vingerafdruk (h) in de taak; anders de eerste die te lezen is. */
+async function leesVoorVerhuizen(x, b, naar) {
+  const kandidaten = [];
+  const vb = verbindingVan(b);
+  if (vb && vb.id !== naar.id) kandidaten.push(async () => uitMap(vb, b));
+  for (const v of alleMappen().filter(v => v.id !== naar.id && v.id !== vb?.id))
+    kandidaten.push(async () => { const z = await zoekBestandInMap(v, b.id); return z ? bestandUitMap(v, z.fid) : null; });
+  if (staatBijTijdkompas(b) && CONFIG.icsProxy) kandidaten.push(async () => uitTijdkompas(x, b));
+  let eerste = null, fout = null;
+  for (const k of kandidaten) {
+    let u = null;
+    try { u = await k(); } catch (e) { if (e instanceof VerlopenFout || isToestemmingFout(e)) throw e; fout = e; continue; }
+    if (!u?.length) continue;
+    if (!b.h || await inhoudHash(u) === b.h) return u;
+    eerste ||= u;
+  }
+  if (eerste) return eerste;
+  throw fout && !(fout.status === 404 || fout.status === 410) ? fout : new Error("nergens te vinden (ook niet op de oude plek of bij Tijdkompas); zet het terug uit de prullenbak, of haal het weg bij de taak");
+}
+/** Na de controle: bij je eigen lijsten staat elk bestand voortaan op de nieuwe plek (de oude plek blijft ongewijzigd) */
+export function bestandenPlanToepassen(plan) {
+  let n = 0;
+  for (const p of plan || []) {
+    if (!p.eigen) continue;   // lijst van een ander: de taak blijft van hem; jouw kopie staat in je map (op bestand-id te vinden)
+    const x = [...opslag.d.taken, ...opslag.d.projecten].find(y => y.id === p.item);
+    if (x && zetBij(x, p.bid, { map: p.map, fid: p.fid, web: p.web, h: p.h, ...(p.kv ? { kv: true } : {}) })) n++;
+  }
+  if (n) bewaar();
+  return n;
+}

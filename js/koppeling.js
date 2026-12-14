@@ -653,6 +653,13 @@ export async function takenlijsten(v) {
   return uit;
 }
 
+/** v225: een nieuwe takenlijst maken (bij verhuizen van een lijst) → id */
+export async function maakTakenlijst(v, naam) {
+  naam = String(naam || "Tijdkompas").slice(0, 100);
+  if (v.soort === "google") return (await api(v, `${GT}/users/@me/lists`, { method: "POST", body: JSON.stringify({ title: naam }) })).id;
+  return (await api(v, `${M}/me/todo/lists`, { method: "POST", body: JSON.stringify({ displayName: naam }) })).id;
+}
+
 /** Taken in een lijst: [{id, titel, notitie, deadline "JJJJ-MM-DD", klaar, klaarOp}] */
 export async function haalTaken(v, lijstId) {
   const uit = [];

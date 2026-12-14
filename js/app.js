@@ -12,11 +12,11 @@ import { familieHaak, planAutomatisch, werkGeplandBij, doelDatum, harde, priorit
   AFWIJKING, aftrekken, maakRuimte, magWijkenVoor, wijkbaar, plekGebonden, plaatsMetWijken, telt, isHerinnering, buitenBeschikbaarheid, regelVoor, rolKeuze, afspraakSleutel, standaardTijden, afwijkingOp, afwijkingDatums, zetAfwijking, dagTijden, tijdenZonder, tijdenMet, effLijst, rolBotsingen, planStatus, grootsteGat, voorstellen as planVoorstellen, botsingen, raster, metVoorrang, plaatsVanaf, vrijkomend, vrijeTijd, trekAllesNaarVoren, nogNodig, plaatsBlok, haalBlokWeg, plekVan, doorGelinktIngepland, reisRond, plaatsVan, herkenLocatie } from "./plan.js";
 import { ids, verbindingen as alleVerbindingen, heeft, isVerlopen, voorbereiden, koppelGoogle, koppelMs, vernieuw, ontkoppel, zonderDoel, koppelHaak, neemGedeeldeOver, blijvendHaak, maakBlijvend, blijvendMogelijk, vernieuwStil, vergeetSleutels, toestemmingOpnieuw } from "./koppeling.js";
 import { schijf, opSchijf, startSchijf, schijfVerbindingen, verplaats, synchroniseerAlles, naamVan, lijstWeg } from "./schijf.js";
-import { schil, opSchil, schilHaak, startSchil, kopieerAlles, eigenOpslagMag, schilVerbindingen, schrijfInMap, maakKopie, dienstNaam, mapTerugUitPrullenbak } from "./schil.js";   // v193: kopie in je eigen Drive/OneDrive (schil fase 1)
+import { schil, opSchil, schilHaak, startSchil, kopieerAlles, eigenOpslagMag, schilVerbindingen, schrijfInMap, maakKopie, dienstNaam, mapTerugUitPrullenbak, schrijfMappen, hoofdMap } from "./schil.js";   // v193: kopie in je eigen Drive/OneDrive (schil fase 1)
 import { beheerd, kanaal as updateKanaal, kanaalUitleg, updateHaak, updateStaat, controleerUpdate, bijwerken as updateBijwerken, swStand, kortV, leesVersies, wijzigingenTussen, wijzigingenHtml } from "./update.js";   // v210: updatekanaal per omgeving
 import { schilLijst, opSchilLijst, startSchilLijst, stemAllesAf, maakSchilLijst, stopSchilLijst, schilLijsten, kanSchilLijst, bronVan } from "./schillijst.js";   // v194: schil-lijst (fase 2)
 import { verversAgendas, zetNaarAgendas, verversLinks, linkBron, doelAgendaVan, standaardAgenda, agendaNaam, AGENDA_STANDAARD, eigenAgenda, viaEigenaar, vingerafdruk, kanVerplaatsen, verplaatsAgendaAfspraak, schrijfAgendas, maakAfspraak, verwijderAgendaAfspraak, kanVerwijderen, wijzigAgendaAfspraak, zetReisNaarAgendas, reisNaarAgendaAan, haalReisUitAgendas, reisStand, reisSleutel, reisDoel } from "./sync.js";
-import { syncTaken, slotVrij, SLOTDUUR, HERSTELV, takenVerbindingen, koppelTakenlijst, takenlijstVan, takenVerbindingVan, takenBesluit, dubbelDaar, dubbelDaarUitvoeren } from "./takensync.js";
+import { syncTaken, slotVrij, SLOTDUUR, HERSTELV, takenVerbindingen, koppelTakenlijst, takenlijstVan, takenVerbindingVan, takenBesluit, dubbelDaar, dubbelDaarUitvoeren, lijstVerhuizen, verhuisdeLijsten, oudeTakenWeghalen, oudeTakenLaten } from "./takensync.js";
 import { kiesEmoji, voorstellen } from "./emoji.js";
 import { boodschappenWeergave, initBoodschappen, focusInvoer, winkelVelden, winkelOpen, boodschappenVandaag } from "./boodschappen.js";
 import { veiligeUrl, veiligeFoto, veiligGebruik, GRENS, veiligeBestanden } from "./veilig.js";
@@ -33,7 +33,7 @@ import { busUrl, busFout } from "./cloud.js";   // v196: versleutelde brievenbus
 import { workerKanVergeet, bronVullen, bronMagAan } from "./cloud.js";   // v216: na 'Nu kopiëren' opnieuw vragen wat de Worker kan; v218 bron
 import { bronStand, bronKeuze, zetBronKeuze, opBron, bronBijwerken, bronOvernemen, verborgen as bronVerborgen, BRON, leegMag, leegmaken, leegGemaakt, terugInFirestore } from "./mapbron.js";   // v218: schil fase 4 (testversie)
 import { geheimStaat, opGeheimen, startGeheimen, kopieerNaarKluis, wissenMag, wisCloudKopie, zetTerugInCloud, nietBevestigd, ontbrekend } from "./geheimen.js";   // v211: geheimen uit de cloud naar de kluis
-import { profielMag, isHoofdHier, opslagOpties, hoofdopslag, toegangStand, toegangNodig, toegangStaat, geefToegang, trekToegangIn, wachtrij, verwerkRij, rijOpruimen, famKluis, famKluisWachtwoord, kiesHoofdopslag, startProfiel, opProfiel } from "./profiel.js";   // v212: koppelen fase 2/3 (hoofdopslag, toegang, wachtrij)
+import { profielMag, isHoofdHier, opslagOpties, hoofdopslag, toegangStand, toegangNodig, toegangStaat, geefToegang, trekToegangIn, wachtrij, verwerkRij, rijOpruimen, famKluis, famKluisWachtwoord, kiesHoofdopslag, startProfiel, opProfiel, verhuisStand, verhuisVergeet } from "./profiel.js";   // v212: koppelen fase 2/3 (hoofdopslag, toegang, wachtrij)
 import { familieControle } from "./geheimen.js";
 import { kluis, kluisStart, kluisMaak, kluisOpen, kluisDicht, kluisVernieuw, kluisWachtwoordZet, kluisZonderWachtwoord, kluisOpnieuw, itemErbij, itemWeg, itemWaarde, neemOver, opKluis, SOORTEN as KLUISSOORTEN } from "./kluis.js";   // v201: sleutelkluis
 import { appStaat, laadFouten, allesEchtGeladen, alleAgenten, aiSein, seinVastleggen, aiLijstMag, aiGedeeldAan, lijstAlleenFamilie, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieBotsKeuzes, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, losVanHoofd, losVanHoofdMogelijk, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink,
@@ -3109,6 +3109,7 @@ function instRij(r) {
       <label class="veld">Standaardlocatie<select data-veld="locatie">${locOpties(o.locatie, "Geen vaste plek")}</select></label>
       <label class="veld" title="${esc(d().instellingen.agendaDoel === "vast" ? "Staat nu niet aan: alles gaat naar één vaste agenda (Instellingen → Agenda's & accounts)" : d().instellingen.agendaDoel === "taak" ? "Voor taken die niet in een gekoppelde takenlijst staan; taken uit Google Taken of To Do gaan naar de agenda van dat account" : "Hier komen de ingeplande blokken van deze lijst")}">Agenda van deze lijst<select data-veld="doelAgenda">${doelAgendaOpties(o.doelAgenda, { lijst: true })}</select></label>
       ${takenVerbindingen().length ? `<label class="veld">Taken synchroniseren met<select data-tlijstvan="${o.id}">${takenlijstOpties(takenlijstVan(o.id))}</select></label>` : ""}
+      ${!ander ? verhuisLijstBlok(o) : ""}
       ${opslagKeuze(o)}
       ${aiGedeeldKeuze(o)}
       ${ander ? `<span class="hint" style="align-self:center">Verdeling: ${VERDELING[o.verdeling || "samen"][0]} (ingesteld door ${esc(eigenaarNaam(o))})</span>`
@@ -3344,12 +3345,12 @@ function schilBlok() {
         ${stuk("map", ms ? "Map (Apps › Tijdkompas)" : "Map Tijdkompas", ms ? "OneDrive → Apps → Tijdkompas: kopie van je lijsten, taken en instellingen" : "Zichtbare map Tijdkompas in je Google Drive: kopie van je lijsten, taken en instellingen")}
         ${stuk("taken", ms ? "To Do" : "Google Taken", "Je takenlijsten, projecten staan er als taak")}${heeft(v, "taken") ? `<span class="hint">${nLijst} ${nLijst === 1 ? "lijst" : "lijsten"} gekoppeld</span>` : ""}
         ${stuk("agenda", ms ? "Outlook-agenda" : "Google Agenda", "Afspraken lezen en ingeplande blokken in je agenda zetten")}
-      </div>${kaart}${heeft(v, "map") ? volledigRegel(v) : ""}${schil.toestemming[v.id] ? toestemmingPaneel(v, schil.toestemming[v.id]) : ""}${schil.prullenbak[v.id]?.ms ? `<div class="paneel waarschuwing schilprullenbak">⚠️ Je map <b>Apps › Tijdkompas</b> in OneDrive was leeg. Staat hij in de prullenbak van OneDrive?
+      </div>${kaart}${heeft(v, "map") && hoofdGekozen() && !schrijfMappen().some(x => x.id === v.id) ? `<div class="hint schilverhuisd">📦 Niet meer bijgewerkt: je hoofdopslag is ${esc(hoofdopslag()?.email || "")} (${hoofdopslag()?.soort === "ms" ? "OneDrive" : "Google Drive"}). Hier is niets gewist.</div>` : ""}${heeft(v, "map") && schrijfMappen().some(x => x.id === v.id) ? volledigRegel(v) : ""}${schil.toestemming[v.id] ? toestemmingPaneel(v, schil.toestemming[v.id]) : ""}${schil.prullenbak[v.id]?.ms ? `<div class="paneel waarschuwing schilprullenbak">⚠️ Je map <b>Apps › Tijdkompas</b> in OneDrive was leeg. Staat hij in de prullenbak van OneDrive?
         Zet hem daar terug (OneDrive → Prullenbak → selecteer de map Tijdkompas of de bestanden → Terugzetten): je bestanden bij taken staan erin.
         Tijdkompas zet je gegevens intussen opnieuw in de map; de volledigheidscontrole hieronder laat zien wat er nog ontbreekt.</div>`
       : schil.prullenbak[v.id] ? `<div class="paneel waarschuwing schilprullenbak">⚠️ Je map Tijdkompas staat in de prullenbak van Google Drive. Tijdkompas werkt intussen met een nieuwe map,
         maar in de oude staan je bestanden en je kluis. <button class="knop klein" data-actie="schilMapTerug" data-verb="${esc(v.id)}">♻️ Oude map terugzetten</button>
-        <span class="hint">Daarna voegt Tijdkompas de twee mappen vanzelf samen; er gaat niets verloren.</span></div>` : ""}${heeft(v, "map") ? schilLijstDeel(v) : ""}</div>
+        <span class="hint">Daarna voegt Tijdkompas de twee mappen vanzelf samen; er gaat niets verloren.</span></div>` : ""}${heeft(v, "map") && hoofdMap()?.id === v.id ? schilLijstDeel(v) : ""}</div>
     ${heeft(v, "map") ? `<div class="schilknop">${!ms && st.map && st.map !== "approot" ? `<a class="knop klein" href="https://drive.google.com/drive/folders/${encodeURIComponent(st.map)}" target="_blank" rel="noopener">📁 Map openen</a>`
         : ms && /^https:\/\/[^"'<>\s]+$/.test(String(st.web || "")) ? `<a class="knop klein" href="${esc(st.web)}" target="_blank" rel="noopener">📁 Map openen</a>` : ""}
       <button class="knop klein" data-actie="schilNu" ${schil.bezig ? "disabled" : ""}>Nu kopiëren</button>
@@ -3579,6 +3580,9 @@ function kluisBlok() {
 }
 // ---------- v212 koppelen fase 2/3: hoofdopslag van je profiel, toegang tot de opslag van je andere account, wachtrij ----------
 let profielControle = null;
+const VERHUISSTAP = { kopie: "kopie van je gegevens", kluis: "sleutelkluis", lijsten: "schil-lijsten", bron: "je map als bron (test)", overige: "herstelpunten en andere bestanden",
+  bestanden: "bestanden bij je taken", controle: "volledigheidscontrole op de nieuwe plek", klaar: "klaar" };
+const hoofdGekozen = () => { try { return isHoofdHier() && !!hoofdopslag()?.gekozen; } catch { return false; } };
 function profielBlok() {
   if (!profielMag()) return `<h3>🗄️ Hoofdopslag van je profiel</h3><div class="paneel beheerderhint">🏢 ${esc(BEHEERDER_UITLEG)} Werkgegevens gaan niet naar een privé-Drive of -OneDrive.</div>`;
   const h = hoofdopslag(), hoofdHier = isHoofdHier(), opties = opslagOpties(), wie = (uid) => uid === sessie.ik ? "dit account" : emailVan(uid) || "gelinkt account";
@@ -3600,8 +3604,14 @@ function profielBlok() {
   <p class="hint">Je profiel is je hoofdaccount plus je gelinkte accounts (bijv. privé en werk). De <b>hoofdopslag</b> is de map Tijdkompas in één Drive of OneDrive
     waar Tijdkompas de kopie van je hele profiel en de sleutelkluis van je hoofdaccount bewaart. Je gelinkte accounts schrijven daar hun eigen kopie bij
     (eigen bestandsnaam) en lezen er de kluis, zodat ze je AI-agenten kunnen blijven gebruiken. <b>Wisselen</b> kan alleen met je hoofdaccount:
-    Tijdkompas zet eerst alles op de nieuwe plek en controleert het; pas dan wisselt het. Op de oude plek wordt niets gewist (er komt alleen een briefje bij).</p>
+    Tijdkompas zet eerst <b>alles</b> op de nieuwe plek (kopie, kluis, schil-lijsten, bestanden bij je taken, herstelpunten…) en controleert het; pas dan wisselt het.
+    Daarna schrijft Tijdkompas alleen nog in de hoofdopslag, ook van Google Drive naar OneDrive en terug. Op de oude plek wordt niets gewist (er komt alleen een briefje bij).</p>
   <div class="paneel">${h ? `Hoofdopslag nu: <b>${esc(h.email)}</b> (${dienst(h)})${h.gekozen ? ` · gekozen ${esc(tijd(h.sinds))}` : " · standaard: waar de kluis van je hoofdaccount staat"}` : "Nog geen hoofdopslag: zet bij je hoofdaccount eerst 'Je eigen opslag' aan."}</div>
+  ${verhuisStand.bezig ? `<div class="paneel verhuisstand">🔄 <b>Verhuizen naar ${esc(verhuisStand.naar?.email || "")}</b>: ${esc(VERHUISSTAP[verhuisStand.stap] || verhuisStand.stap)}${verhuisStand.n ? ` (${verhuisStand.i}/${verhuisStand.n}${verhuisStand.naam ? `: ${esc(verhuisStand.naam)}` : ""})` : ""}…
+      <div class="hint">Laat dit tabblad open. Op de oude plek verandert niets; pas als alles op de nieuwe plek gecontroleerd is, wisselt Tijdkompas.</div></div>`
+    : verhuisStand.fout ? `<div class="paneel waarschuwing verhuisstand">⚠️ <b>Verhuizen naar ${esc(verhuisStand.naar?.email || "de nieuwe plek")} is niet afgemaakt</b> (${esc(tijd(verhuisStand.t))}): ${esc(verhuisStand.fout)}
+      <div class="hint">Er is niets omgezet: je hoofdopslag is nog ${esc(h?.email || "de oude plek")}. Wat al op de nieuwe plek staat blijft daar; probeer het opnieuw met 'Maak hoofdopslag', dan gaat Tijdkompas verder waar het bleef.</div>
+      <button type="button" class="knop klein" data-actie="profielVerhuisWeg">Melding weghalen</button></div>` : ""}
   ${opties.length ? `<div class="lijst">${opties.map(rij).join("")}</div>` : ""}
   ${!hoofdHier ? `<p class="hint">De hoofdopslag kies je met je hoofdaccount (${esc(emailVan(cloud.hoofdUid) || "")}).</p>` : ""}
   ${nodig.length ? `<div class="paneel"><b>Eén keer toestemming nodig</b> op dit apparaat, voor ${nodig.map(m => esc(m.email)).join(" en ")}:
@@ -3623,14 +3633,15 @@ async function profielActie(a, el) {
   try {
     if (a === "profielToegang" && m) { await geefToegang(m, { blijvend: blijvendKan && m.soort === "google" }); toast(`Toegang tot ${m.email} ✓`); }
     else if (a === "profielKies" && m) {
-      if (!confirm(`${m.email} (${m.soort === "ms" ? "OneDrive" : "Google Drive"}) de hoofdopslag van je profiel maken?\n\nTijdkompas zet eerst een kopie van je profiel en je kluis op die plek en controleert dat. Pas dan wisselt het. Op de oude plek wordt niets gewist.`)) return;
+      if (!confirm(`${m.email} (${m.soort === "ms" ? "OneDrive" : "Google Drive"}) de hoofdopslag van je profiel maken?\n\nTijdkompas zet eerst alles op die plek: de kopie van je gegevens, je sleutelkluis, je schil-lijsten, de bestanden bij je taken, je herstelpunten en de andere bestanden uit je map. Elk stuk wordt teruggelezen en gecontroleerd. Pas dan wisselt het.\n\nOp de oude plek wordt niets gewist; daar komt alleen een briefje Tijdkompas-verhuisd.txt. Mislukt er onderweg iets, dan verandert er niets en kun je het later opnieuw proberen.`)) return;
       el.disabled = true; const r = await kiesHoofdopslag(m); toast("Hoofdopslag gewisseld ✓"); alert(r.map(x => "• " + x).join("\n"));
     }
+    else if (a === "profielVerhuisWeg") verhuisVergeet();
     else if (a === "profielRijNu") await verwerkRij({ nu: true });
     else if (a === "profielRijLeeg") rijOpruimen();
     else if (a === "profielIntrekken" && m) { if (confirm(`Toegang tot ${m.email} op dit apparaat weghalen?`)) trekToegangIn(m.id); }
     else if (a === "profielFamWw") { await famKluisWachtwoord(id, document.querySelector("#famWw")?.value || ""); toast("Kluis open ✓"); }
-  } catch (e) { toast("Hoofdopslag: " + (e.message || e)); }
+  } catch (e) { toast("⚠️ Hoofdopslag: " + (e.message || e)); }
   profielControle = null;
 }
 opProfiel(() => { profielControle = null; if (location.hash.startsWith("#instellingen") && !document.activeElement?.matches?.("input,select,textarea")) render(); });
@@ -3666,23 +3677,25 @@ function kluisAgenten() {
 }
 
 // v194 schil-lijst: per account met map: welke lijsten "in je eigen opslag wonen" en er één bij maken
+// v225: de schil-lijsten staan in je hoofdmap, los van de dienst van de takenlijst (Google Taken of To Do, van welk account ook)
 function schilLijstDeel(v) {
-  const st = schilLijst.stand[v.id] || {}, f = schilLijst.fout[v.id], mijn = schilLijsten().filter(x => x.vId === v.id);
+  const st = schilLijst.stand[v.id] || {}, f = schilLijst.fout[v.id], mijn = schilLijsten();
   const tijd = (t) => new Date(t).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
-  const kan = d().overzichten.filter(o => !mijn.some(x => x.lijstId === o.id) && bronVan(o.id).startsWith(v.id + "|") && !kanSchilLijst(o.id));
+  const kan = d().overzichten.filter(o => !mijn.some(x => x.lijstId === o.id) && bronVan(o.id) && !kanSchilLijst(o.id));
   const rij = (x) => { const o = overzicht(x.lijstId), tl = d().takenlijsten?.[bronVan(x.lijstId)];
     return `<div class="schillijst" data-lijst="${esc(x.lijstId)}">🛡 <b>${esc(o ? `${o.icoon || ""} ${o.naam}` : x.naam)}</b>
-      <span class="hint">↔ ${v.soort === "ms" ? "To Do" : "Google Taken"}${tl?.naam ? ` „${esc(tl.naam)}”` : ""}${!o || !tl ? " · niet actief op dit apparaat" : ""}</span>
+      <span class="hint">${tl ? `↔ ${tl.accountSoort === "ms" ? "To Do" : "Google Taken"}${tl.naam ? ` „${esc(tl.naam)}”` : ""}` : "niet gekoppeld aan een takenlijst"}${!o ? " · niet actief op dit apparaat" : ""}</span>
       <button class="knop klein" data-actie="schilLijstStop" title="Geen schil-lijst meer: haalt de lijst uit het bestand in je map; in Tijdkompas en de cloud verandert niets">Stoppen</button></div>`; };
-  return `<div class="schillijsten"><div class="hint"><b>Schil-lijst</b>: een lijst die in je eigen opslag woont — taken in ${v.soort === "ms" ? "To Do" : "Google Taken"},
-    de rest (matrix, duur, streefdatum, wie, AI…) in je map. Je map is de bron: botst er iets, dan wint je map en bewaart Tijdkompas de andere versie
+  return `<div class="schillijsten"><div class="hint"><b>Schil-lijst</b>: een lijst die in je eigen opslag woont — taken in Google Taken of To Do,
+    de rest (matrix, duur, streefdatum, wie, AI…) in deze map, los van de dienst: verhuist de lijst van Google Taken naar To Do (of andersom), dan gaat er niets verloren.
+    Je map is de bron: botst er iets, dan wint je map en bewaart Tijdkompas de andere versie
     in je map onder „conflicten”. De Tijdkompas-cloud wordt parallel bijgewerkt als reserve; er wordt nooit iets gewist.</div>
     ${mijn.map(rij).join("")}
     ${mijn.length ? `<div class="imeta">${schilLijst.bezig ? "afstemmen…" : f ? `<span style="color:var(--oranje)">⚠️ ${esc(f)}</span>`
       : st.t ? `${st.gecontroleerd === false ? "⚠️ niet gecontroleerd" : "✓ gecontroleerd"} · ${tijd(st.t)} · ${st.tellers?.items ?? 0} taken/projecten in je map · ${st.verschil ? `<span style="color:var(--oranje)">${st.verschil} verschillen met Tijdkompas</span>` : "geen verschil met Tijdkompas"}${st.overgenomen ? ` · ${st.overgenomen} overgenomen uit je map` : ""}${st.conflicten ? ` · <span title="Bij een botsing won je map; de versie van hier staat in tijdkompas-lijsten.json onder conflicten">${st.conflicten} ${st.conflicten === 1 ? "botsing" : "botsingen"} bewaard</span>` : ""}` : "nog niet afgestemd op dit apparaat"}</div>` : ""}
     ${kan.length ? `<div class="schilnieuw"><select aria-label="Lijst die schil-lijst wordt">${kan.map(o => `<option value="${esc(o.id)}">${esc(o.icoon || "")} ${esc(o.naam)}</option>`).join("")}</select>
       <button class="knop klein" data-actie="schilLijstMaak" ${schilLijst.bezig ? "disabled" : ""}>🛡 Maak schil-lijst</button></div>`
-      : mijn.length ? "" : `<div class="hint">Koppel eerst een lijst aan een takenlijst van dit account (Instellingen → Lijsten → Takenlijst), dan kun je hem hier schil-lijst maken.</div>`}
+      : mijn.length ? "" : `<div class="hint">Koppel eerst een lijst aan een takenlijst van Google Taken of To Do (Instellingen → Lijsten → Takenlijst), dan kun je hem hier schil-lijst maken.</div>`}
   </div>`;
 }
 
@@ -4092,6 +4105,43 @@ function maakTakenLijst(naam, soort, email = "") {
   if (actief) { actief = [...actief, o.id]; voorkeur.zet("actief", actief); }
   bewaar();
   return o.id;
+}
+// ---------- v225: een lijst verhuizen naar een andere takenlijst (Google Taken ↔ To Do) ----------
+function verhuisLijstBlok(o) {
+  const huidig = takenlijstVan(o.id), dienst = (s) => s === "ms" ? "To Do" : "Google Taken", opties = [];
+  if (huidig && takenVerbindingen().length) for (const v of takenVerbindingen()) {
+    for (const [k, x] of Object.entries(d().takenlijsten || {})) if (k.startsWith(v.id + "|") && k !== huidig && !x.lijst && !x.verhuisd)
+      opties.push(`<option value="${esc(k)}">${dienst(x.accountSoort)} · ${esc(x.naam)} (${esc(x.account || v.email)})</option>`);
+    opties.push(`<option value="+nieuw:${esc(v.id)}">＋ nieuwe takenlijst „${esc(o.naam)}” in ${dienst(v.soort)} (${esc(v.email)})</option>`);
+  }
+  const oud = verhuisdeLijsten(o.id);
+  return `${opties.length ? `<label class="veld" title="Eerst alle open taken bij de nieuwe takenlijst zetten en teruglezen, dan pas de koppeling omzetten. Bij de oude dienst wordt niets weggehaald.">Verhuizen naar<select data-tverhuis="${esc(o.id)}"><option value="">— kies een takenlijst —</option>${opties.join("")}</select></label>` : ""}
+    ${oud.map(x => `<div class="hint verhuisdoud" style="grid-column:1/-1" data-oudk="${esc(x.k)}">📦 ${x.n} ${x.n === 1 ? "taak staat" : "taken staan"} nog in ${dienst(x.soort)} „${esc(x.naam)}”${x.account ? ` (${esc(x.account)})` : ""}: Tijdkompas haalde daar niets weg.
+      <button type="button" class="knop klein gevaar" data-actie="oudeTakenWeg">Daar weghalen…</button> <button type="button" class="knop klein" data-actie="oudeTakenLaten">Laten staan</button></div>`).join("")}`;
+}
+async function doeLijstVerhuizen(lijstId, w) {
+  const o = overzicht(lijstId); if (!o || !w) return;
+  const naar = w.startsWith("+nieuw:") ? { nieuw: w.slice(7), naam: o.naam } : w;
+  const v = typeof naar === "string" ? takenVerbindingVan(naar) : takenVerbindingen().find(x => x.id === naar.nieuw);
+  const doel = typeof naar === "string" ? d().takenlijsten?.[naar] : null, oud = d().takenlijsten?.[takenlijstVan(lijstId)];
+  const dienst = (s) => s === "ms" ? "To Do" : "Google Taken";
+  if (!v) { toast("Dat account is hier niet gekoppeld"); render(); return; }
+  if (!confirm(`„${o.naam}” verhuizen naar ${dienst(v.soort)}${doel ? ` „${doel.naam}”` : " (een nieuwe takenlijst)"} van ${v.email}?\n\n1. Tijdkompas zet eerst alle open taken en projecten daar.\n2. Dan leest het ze terug en controleert ze.\n3. Pas dan gaat de koppeling om.\n\nAlles wat Tijdkompas extra bewaart (matrix, duur, streefdatum, wie, AI, bestanden) blijft bij de taken.${oud ? `\nIn ${dienst(oud.accountSoort)} „${oud.naam}” wordt niets weggehaald; dat kies je daarna zelf.` : ""}${doel && !doel.verhuis ? "\n\nLet op: taken die al in die takenlijst staan, komen daarna ook in deze lijst. Kies bij voorkeur een nieuwe takenlijst." : ""}`)) { render(); return; }
+  if (doeTakenSync.bezig && Date.now() - (doeTakenSync.sinds || 0) < 120e3) { toast("Taken worden nu gesynchroniseerd; probeer het zo opnieuw"); render(); return; }
+  if (!magAfstemmen()) { toast("Nog niet al je lijsten zijn geladen; probeer het zo opnieuw"); render(); return; }
+  doeTakenSync.bezig = true; doeTakenSync.sinds = Date.now();
+  d().takenSyncSlot = { id: MIJN_TAB, tot: Date.now() + SLOTDUUR }; bewaar({ stil: true });   // geen ander venster dat intussen afstemt
+  toast(`„${o.naam}” verhuist naar ${dienst(v.soort)}…`);
+  try {
+    await maakHerstelpunt(`vóór verhuizen van „${o.naam}” naar ${dienst(v.soort)}`).catch(() => {});
+    const r = await lijstVerhuizen(lijstId, naar);
+    toast(`✓ „${o.naam}” hangt nu aan ${dienst(v.soort)}: ${r.n} ${r.n === 1 ? "taak" : "taken"} gezet en gecontroleerd.${r.oud ? ` In ${dienst(r.oud.soort)} „${r.oud.naam}” is niets weggehaald.` : ""}${r.agenda ? ` Ingeplande blokken gaan voortaan naar ${agendaNaam(r.agenda)}.` : ""}`);
+  } catch (e) { waarschuw(`Verhuizen van „${o.naam}” lukte niet: ${e?.message || e}`, { waar: "koppelingen" }); }
+  finally {
+    doeTakenSync.bezig = false;
+    if (d().takenSyncSlot?.id === MIJN_TAB) { d().takenSyncSlot = { id: MIJN_TAB, tot: 0 }; bewaar({ stil: true }); }
+  }
+  render();
 }
 function takenlijstOpties(gekozen) {
   return `<option value="">— niet koppelen —</option>` + Object.entries(d().takenlijsten || {}).filter(([k]) => takenVerbindingVan(k))
@@ -7301,6 +7351,16 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
       catch (e) { toast("Schil-lijst maken lukte niet: " + (e.message || e)); }
       render();
     }
+    else if (a === "oudeTakenWeg" || a === "oudeTakenLaten") {
+      const k = el.closest("[data-oudk]")?.dataset.oudk, x = verhuisdeLijsten().find(y => y.k === k); if (!x) return;
+      const dienst = x.soort === "ms" ? "To Do" : "Google Taken";
+      if (a === "oudeTakenLaten") { oudeTakenLaten(k); toast(`De taken blijven in ${dienst} „${x.naam}” staan`); render(); return; }
+      if (!confirm(`De ${x.n} verhuisde ${x.n === 1 ? "taak" : "taken"} weghalen uit ${dienst} „${x.naam}”${x.account ? ` (${x.account})` : ""}?\n\nIn Tijdkompas verandert niets: daar staan ze met alles erop en eraan, en ze staan al in de nieuwe takenlijst. Alleen die taken gaan weg in ${dienst}; andere taken in die lijst blijven staan.${x.soort === "ms" ? "" : "\nLet op: Google Taken heeft geen prullenbak."}`)) return;
+      el.disabled = true;
+      try { const r = await oudeTakenWeghalen(k); toast(r.rest ? `${r.n} weggehaald, ${r.rest} nog niet (probeer het straks opnieuw)` : `✓ ${r.n} ${r.n === 1 ? "taak" : "taken"} weggehaald uit ${dienst} „${x.naam}”`); }
+      catch (e) { toast("Weghalen lukte niet: " + (e.message || e)); }
+      render();
+    }
     else if (a === "schilLijstStop") {
       const id = el.closest("[data-lijst]").dataset.lijst;
       if (confirm(`„${overzicht(id)?.naam || "Deze lijst"}” geen schil-lijst meer?\nDe lijst blijft gewoon in Tijdkompas en in de cloud staan, met alle taken. Alleen het bestand in je map wordt bijgewerkt.`)) {
@@ -7486,6 +7546,7 @@ function hoofdWijzig(e) {
     const l = d().agendaLinks.find(x => x.id === e.target.closest("[data-link]").dataset.link);
     l.kleur = e.target.value; if (d().agendas[linkBron(l)]) d().agendas[linkBron(l)].kleur = l.kleur; bewaar(); return;
   }
+  if (e.target.matches?.("[data-tverhuis]")) { doeLijstVerhuizen(e.target.dataset.tverhuis, e.target.value); return; }
   if (e.target.matches?.("[data-tlijst],[data-tlijstvan]")) {
     let k, lijstId;
     if (e.target.dataset.tlijstvan !== undefined) {           // vanuit de lijst: kies de takenlijst
@@ -7737,7 +7798,7 @@ updateHaak.voorBijwerken = async (naar, van) => {
   const hp = await maakHerstelpunt(reden, { update: { van: kortV(van), naar: kortV(naar) } });
   if (!hp && !confirm("Het herstelpunt op dit apparaat lukte niet (staan herstelpunten uit, of is de opslag vol?).\n\nToch bijwerken?")) return { ok: false, uitleg: "Bijwerken gestopt" };
   const fouten = [];
-  if (eigenOpslagMag()) for (const v of schilVerbindingen()) {
+  if (eigenOpslagMag()) for (const v of schrijfMappen()) {   // v225: alleen in je hoofdopslag (niet meer in een map waar je uit verhuisde)
     try {
       const kopie = { ...maakKopie(), soort: "herstelpunt", reden, vanVersie: kortV(van), naarVersie: kortV(naar) };
       await Promise.race([schrijfInMap(v, `tijdkompas-herstelpunt-voor-${kortV(naar)}.json`, JSON.stringify(kopie)), new Promise((_, nee) => setTimeout(() => nee(new Error("duurde te lang")), 30e3))]);

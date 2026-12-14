@@ -47,11 +47,38 @@ const bewaarStand = () => { try {
   localStorage.setItem(OPSLAG, JSON.stringify(schil.stand));
 } catch {} };
 
-/** app.js zet hier of alles geladen is (ingelogd: cloud volledig geladen, zonder laadfouten): nooit een halve stand kopiëren */
-export const schilHaak = { klaar: () => true };
+/** app.js zet hier of alles geladen is (ingelogd: cloud volledig geladen, zonder laadfouten): nooit een halve stand kopiëren.
+ *  v225: hoofd() zet profiel.js: de gekozen hoofdopslag van je profiel ({ id, v }: v = verbinding waarmee dit apparaat erbij kan,
+ *  eigen map of losse toegang) of null (niets gekozen, of je bent een gelinkt account); email() = waarmee je bent ingelogd. */
+export const schilHaak = { klaar: () => true, hoofd: () => null, email: () => "" };
 // v202: in een beheerde omgeving (beleid.eigenOpslag false, bijv. testbv) nooit naar een privé-Drive/OneDrive
 export const eigenOpslagMag = () => beleid.eigenOpslag !== false;
 export const schilVerbindingen = () => eigenOpslagMag() ? verbindingen().filter(v => heeft(v, "map")) : [];
+// ---------- v225: één hoofdopslag ----------
+// Heb je een hoofdopslag gekozen (Instellingen → Hoofdopslag van je profiel), dan schrijft Tijdkompas alleen nog dáár. De andere
+// mappen op dit apparaat blijven zoals ze waren (na een verhuizing staat er alleen een briefje Tijdkompas-verhuisd.txt bij).
+// Niets gekozen: zoals vóór v225 (de kopie naar elke map die aan staat).
+const hoofdNu = () => { try { const h = schilHaak.hoofd?.(); return h?.id ? h : null; } catch { return null; } };
+/** De mappen waar Tijdkompas de kopie (en LEESMIJ, overzicht, gedeelde lijsten, herstelpunten) in zet */
+export function schrijfMappen() {
+  const l = schilVerbindingen(), h = hoofdNu();
+  return h ? l.filter(v => v.id === h.id) : l;
+}
+/** De map voor wat maar op één plek staat (bestanden bij taken, schil-lijsten): de gekozen hoofdopslag (ook via losse toegang),
+ *  anders de map van het account waarmee je bent ingelogd, anders de eerste map */
+export function hoofdMap(email = "") {
+  if (!eigenOpslagMag()) return null;
+  const h = hoofdNu(), l = schilVerbindingen();
+  if (h) return l.find(v => v.id === h.id) || h.v || null;
+  let m = String(email || "").toLowerCase();
+  if (!m) try { m = String(schilHaak.email?.() || "").toLowerCase(); } catch {}
+  return l.find(v => String(v.email || "").toLowerCase() === m) || l[0] || null;
+}
+/** Alle mappen waar dit apparaat bij kan (om te lezen): je eigen mappen, plus de hoofdopslag als die alleen via losse toegang kan */
+export function alleMappen() {
+  const l = schilVerbindingen(), h = hoofdNu();
+  return h?.v && !l.some(v => v.id === h.v.id) && eigenOpslagMag() ? [...l, h.v] : l;
+}
 export const dienstNaam = (v) => v.soort === "ms" ? "OneDrive (Apps › Tijdkompas)" : "Google Drive (map Tijdkompas)";
 
 // ---------- inhoud ----------
@@ -489,6 +516,20 @@ export async function bestandVersie(v, naam) {
     return m ? `${m.modifiedTime || ""}|${m.version || ""}` : "";
   });
 }
+/** v225: de losse bestanden in de map (niet de submappen, zoals Bestanden) → [{ naam, id }], om bij verhuizen alles mee te nemen.
+ *  Google: wat Tijdkompas zelf in de map Tijdkompas zette (drive.file); OneDrive: Apps › Tijdkompas. */
+export async function lijstMap(v) {
+  if (v.soort === "google") return mapSlot(v, async () => (await inhoud(v, await kiesMap(v))).filter(f => f.mimeType !== MAPTYPE && f.name).map(f => ({ naam: String(f.name), id: f.id })));
+  const uit = [];
+  let url = `${MG}/children?$select=id,name,file,folder&$top=999`;
+  while (url) {
+    const r = await api(v, url, { weg: true });
+    if (!r) break;
+    for (const f of r.value || []) if (f?.name && !f.folder) uit.push({ naam: String(f.name), id: String(f.id || "") });
+    url = /^https:\/\/graph\.microsoft\.com\//.test(String(r["@odata.nextLink"] || "")) ? r["@odata.nextLink"] : "";
+  }
+  return uit;
+}
 /** De map Tijdkompas van dit Google-account (zoeken of maken, en zo nodig zelf herstellen); voor tests en de instellingen */
 export const mapVan = (v) => mapSlot(v, () => kiesMap(v));
 /** Vergeet wat dit tabblad over de map weet (zoals na het opnieuw laden van de pagina): de volgende keer alles nalopen */
@@ -704,14 +745,14 @@ let loopt = null, laatsteHash = "";
 /** Kopie naar alle gekoppelde schil-accounts (niet in demo, niet zonder koppeling). Meerdere aanroepen tegelijk worden er één. */
 export function kopieerAlles({ altijd = false } = {}) {
   if (loopt) return loopt;
-  if (modus === "demo" || opslag.d.demo || !schilVerbindingen().length || !schilHaak.klaar()) return Promise.resolve();
-  const h = stabiel(maakKopie(opslag.d, new Date(0))) + stabiel(maakGedeeld(opslag.d, new Date(0)));
+  if (modus === "demo" || opslag.d.demo || !schrijfMappen().length || !schilHaak.klaar()) return Promise.resolve();
+  const h = stabiel(maakKopie(opslag.d, new Date(0))) + stabiel(maakGedeeld(opslag.d, new Date(0))) + schrijfMappen().map(v => v.id).join();
   if (!altijd && h === laatsteHash) return Promise.resolve();
   loopt = (async () => {
     schil.bezig = true; meld();
     try {
       let alles = true;
-      for (const v of schilVerbindingen()) {
+      for (const v of schrijfMappen()) {
         try { await kopieer(v, opslag.d, { altijd }); delete schil.fout[v.id]; delete schil.toestemming[v.id]; }
         catch (e) {
           alles = false;

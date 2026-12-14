@@ -2,7 +2,11 @@
 //
 // Een schil-lijst is een Tijdkompas-lijst die gekoppeld is aan een takenlijst in Google Taken of Microsoft To Do (takensync.js
 // doet titel, notitie, deadline, afgerond en projecten-als-taak), en waarvan ALLES wat Google/Microsoft niet kan bewaren (matrix,
-// duur, streefdatum, wie, wacht op, AI, bestanden-verwijzingen…) in de map van hetzelfde account staat: tijdkompas-lijsten.json.
+// duur, streefdatum, wie, wacht op, AI, bestanden-verwijzingen…) in je map staat: tijdkompas-lijsten.json.
+// v225: los van de dienst. Het bestand staat in je hoofdmap (hoofdMap in schil.js: de gekozen hoofdopslag, anders de map van je
+// login), niet meer in de map van het account van de takenlijst. Zo kan een lijst van Google Taken naar To Do (of andersom)
+// verhuizen zonder dat er iets van de extra's verloren gaat: het register onthoudt de lijst, niet de dienst. Stonden schil-lijsten
+// vóór v225 in de map van een ander account, dan neemt Tijdkompas ze één keer over (overgenomen[map] in het bestand).
 // Welke lijsten schil-lijst zijn, staat ook in dat bestand (het register), niet in de Tijdkompas-cloud: zo ziet live v192 er
 // niets van en behandelt hij de lijst gewoon als cloudlijst. De Tijdkompas-cloud (Firestore) wordt parallel bijgewerkt zoals altijd.
 //
@@ -14,10 +18,10 @@
 //   hier weg, bestand ongewijzigd       → uit het bestand
 //   NOOIT: iets in Tijdkompas weggooien omdat het in het bestand ontbreekt (veiligheid: een leeg of kapot bestand wist niets).
 import { opslag, bewaar } from "./data.js";
-import { verbindingen, heeft, VerlopenFout, isNetwerkFout } from "./koppeling.js";
+import { VerlopenFout, isNetwerkFout } from "./koppeling.js";
 import { vingerafdruk } from "./sync.js";
 import { sfx, modus } from "./toestemming.js";
-import { schrijfInMap, leesUitMap, schilHaak, eigenOpslagMag, samenvoegers } from "./schil.js";
+import { schrijfInMap, leesUitMap, schilHaak, eigenOpslagMag, samenvoegers, hoofdMap, alleMappen } from "./schil.js";
 
 export const LIJSTBESTAND = "tijdkompas-lijsten.json";
 const OPSLAG = "tk_schillijst" + sfx;
@@ -39,11 +43,15 @@ const d = () => opslag.d;
 
 /** Welke takenlijst (sleutel "account|lijst") hoort bij deze Tijdkompas-lijst? */
 export const bronVan = (lijstId, D = d()) => Object.entries(D.takenlijsten || {}).find(([, x]) => x?.lijst === lijstId)?.[0] || "";
-const accountVan = (bron) => verbindingen().find(v => bron.startsWith(v.id + "|"));
-/** Accounts waarvan dit apparaat de map gebruikt */
-export const lijstAccounts = () => eigenOpslagMag() ? verbindingen().filter(v => heeft(v, "map")) : [];
-/** Alle schil-lijsten die dit apparaat kent: [{ lijstId, vId, naam, bron, sinds }] */
-export const schilLijsten = () => Object.entries(schilLijst.stand).flatMap(([vId, st]) => Object.entries(st.lijsten || {}).map(([lijstId, x]) => ({ lijstId, vId, ...x })));
+/** v225: de map waar tijdkompas-lijsten.json staat (één, los van de dienst van de takenlijst) */
+export const lijstAccounts = () => { const h = eigenOpslagMag() ? hoofdMap() : null; return h ? [h] : []; };
+/** Alle schil-lijsten die dit apparaat kent: [{ lijstId, vId, naam, bron, sinds }] (per lijst één: die uit je hoofdmap gaat voor) */
+export const schilLijsten = () => {
+  const h = hoofdMap()?.id || "", per = new Map();
+  for (const [vId, st] of Object.entries(schilLijst.stand).sort(([a], [b]) => (a === h) - (b === h)))
+    for (const [lijstId, x] of Object.entries(st.lijsten || {})) per.set(lijstId, { lijstId, vId, ...x });
+  return [...per.values()];
+};
 export const isSchilLijst = (lijstId) => schilLijsten().some(x => x.lijstId === lijstId);
 
 /** Kan deze lijst een schil-lijst worden? Geeft "" (ja) of de reden. */
@@ -53,9 +61,8 @@ export function kanSchilLijst(lijstId, D = d()) {
   if (o.opslag) return "deze lijst staat al in je Drive/OneDrive (oude manier)";
   const bron = bronVan(lijstId, D);
   if (!bron) return "koppel de lijst eerst aan een takenlijst van Google Taken of To Do";
-  const v = accountVan(bron);
   if (!eigenOpslagMag()) return "in deze beheerde omgeving regelt de beheerder de opslag";
-  if (!v || !heeft(v, "map")) return "zet bij dat account eerst de map aan (Je eigen opslag)";
+  if (!hoofdMap()) return "zet eerst je eigen map aan (Je eigen opslag)";
   return "";
 }
 
@@ -128,6 +135,31 @@ samenvoegers.set(LIJSTBESTAND, async (v, versies) => {
   return uit && { hoofd: versies[0].id, tekst: JSON.stringify(uit) };
 });
 
+/**
+ * v225 (verhuizen van je hoofdopslag): tijdkompas-lijsten.json op de nieuwe plek zetten, samengevoegd uit alle plekken waar het
+ * nu staat (bronnen: je andere mappen; ook wat er op de nieuwe plek al stond), teruggelezen en vergeleken. Verandert niets aan de
+ * oude plekken. → { lijsten, items } of null als er nergens schil-lijsten zijn.
+ */
+export async function lijstbestandNaar(naar, bronnen = []) {
+  const teksten = [], van = [];
+  for (const v of [naar, ...bronnen.filter(b => b.id !== naar.id)]) {
+    const t = await leesUitMap(v, LIJSTBESTAND);
+    if (t != null && t !== "") { teksten.push(t); van.push(v.id); }
+  }
+  if (!teksten.length) return null;
+  const nu = new Date().toISOString();
+  let uit;
+  if (teksten.length === 1) { try { uit = JSON.parse(teksten[0]); } catch { uit = null; } }
+  else uit = voegLijstbestandenSamen(teksten, nu);
+  if (!uit || uit.soort !== "schil-lijsten") throw new Error(`${LIJSTBESTAND} is op een van de plekken beschadigd; herstel of verwijder het daar, dan kan het verhuizen verder (er is niets veranderd)`);
+  uit.overgenomen = { ...(uit.overgenomen || {}), ...Object.fromEntries(van.filter(id => id !== naar.id).map(id => [id, nu])) };
+  const tekst = JSON.stringify(uit);
+  await schrijfInMap(naar, LIJSTBESTAND, tekst);
+  let terug = null; try { terug = JSON.parse(await leesUitMap(naar, LIJSTBESTAND)); } catch {}
+  if (!terug || stabiel(terug) !== stabiel(uit)) throw new Error(`${LIJSTBESTAND} op de nieuwe plek komt niet overeen met wat Tijdkompas schreef; er is niets veranderd`);
+  return { lijsten: Object.keys(uit.lijsten || {}).length, items: Object.keys(uit.items || {}).length };
+}
+
 const itemsVan = (lijstIds, D = d()) => Object.fromEntries([...D.taken, ...D.projecten].filter(x => lijstIds.has(x.overzicht)).map(x => [x.id, kopie(x)]));
 function zetHier(items) {
   const D = d();
@@ -147,24 +179,46 @@ export async function stemAccountAf(v, { nieuw = null, stop = null } = {}) {
   let ver = null;
   if (tekst) { try { ver = JSON.parse(tekst); } catch { throw new Error(`${LIJSTBESTAND} in je map is beschadigd; Tijdkompas schrijft er niet overheen. Gooi het weg of herstel het in je Drive/OneDrive`); } }
   const lijsten = { ...(ver?.lijsten || st.lijsten || {}) };
+  // v225: schil-lijsten die vóór v225 in de map van een ander account stonden (bij dat account van de takenlijst): één keer overnemen
+  const overgenomen = { ...(ver?.overgenomen || {}) }, alleItems = { ...(ver?.items || {}) };
+  let erbij = false;
+  st.gekeken ||= {};
+  for (const a of alleMappen().filter(a => a.id !== v.id && !overgenomen[a.id] && !st.gekeken[a.id])) {
+    let j = null;
+    try { const t = await leesUitMap(a, LIJSTBESTAND); if (t == null) { st.gekeken[a.id] = new Date().toISOString(); continue; } j = JSON.parse(t); }
+    catch { continue; }   // nu niet te lezen: de volgende keer
+    if (j?.soort !== "schil-lijsten" || !j.items || typeof j.items !== "object") continue;
+    for (const [id, info] of Object.entries(j.lijsten || {})) {
+      if (lijsten[id] || id === stop) continue;
+      lijsten[id] = info;
+      for (const [iid, it] of Object.entries(j.items)) if (it?.overzicht === id && !alleItems[iid]) alleItems[iid] = it;
+    }
+    overgenomen[a.id] = new Date().toISOString(); erbij = true;
+  }
   if (nieuw) lijsten[nieuw.lijstId] = { naam: nieuw.naam, bron: nieuw.bron, sinds: new Date().toISOString() };
   if (stop) delete lijsten[stop];
-  // alleen lijsten die hier bestaan en nog aan een takenlijst van dit account hangen; andere blijven in het register staan
-  const actief = new Set(Object.keys(lijsten).filter(id => d().overzichten.some(o => o.id === id) && bronVan(id).startsWith(v.id + "|")));
-  // items van actieve lijsten worden afgestemd; van lijsten die hier niet actief zijn blijven ze ongemoeid staan;
+  // v225: actief = in het register en de lijst bestaat hier, aan welke takenlijst (of dienst) hij nu ook hangt; het register
+  // onthoudt bij elke lijst de huidige takenlijst (bron), zodat een verhuizing naar een andere dienst niets kwijtmaakt
+  const actief = new Set(Object.keys(lijsten).filter(id => d().overzichten.some(o => o.id === id)));
+  for (const id of actief) { const b = bronVan(id); if (b && lijsten[id].bron !== b) lijsten[id] = { ...lijsten[id], bron: b }; }
+  // items van actieve lijsten worden afgestemd; van lijsten die hier niet bestaan blijven ze ongemoeid staan;
   // van een gestopte lijst (of zonder lijst in het register) gaan ze uit het bestand — nooit terug naar Tijdkompas
-  const verItems = Object.fromEntries(Object.entries(ver?.items || {}).filter(([, x]) => actief.has(x.overzicht)));
-  const blijven = Object.fromEntries(Object.entries(ver?.items || {}).filter(([, x]) => lijsten[x.overzicht] && !actief.has(x.overzicht)));
+  const verItems = Object.fromEntries(Object.entries(alleItems).filter(([, x]) => actief.has(x.overzicht)));
+  const blijven = Object.fromEntries(Object.entries(alleItems).filter(([, x]) => lijsten[x.overzicht] && !actief.has(x.overzicht)));
   if (!ver && !Object.keys(lijsten).length) { Object.assign(st, { lijsten: {}, t: new Date().toISOString() }); bewaarStand(); return st; }   // nog niets te doen
-  const r = stemAf(st.basis || null, itemsVan(actief), verItems);
+  // v225: de basis (wat het laatst afgestemd was) van de andere mappen telt mee: na een verhuizing of overname is het hetzelfde item
+  const andere = Object.assign({}, ...Object.entries(schilLijst.stand).filter(([id]) => id !== v.id).map(([, x]) => x.basis || {}));
+  const basis = st.basis ? { ...andere, ...st.basis } : Object.keys(andere).length ? andere : null;
+  const r = stemAf(basis, itemsVan(actief), verItems);
   if (r.naarHier.length) { zetHier(r.naarHier); bewaar(); }
   const uit = { app: "tijdkompas", soort: "schil-lijsten", versie: 1, gewijzigd: new Date().toISOString(),
     uitleg: "Je schil-lijsten: wat Google Taken / To Do niet kan bewaren. Tijdkompas werkt dit bestand zelf bij.",
     lijsten, items: { ...blijven, ...r.bestand },
     // v195: wat bij een botsing van hier werd overschreven door je eigen opslag (de bron); de nieuwste 500
-    conflicten: [...(ver?.conflicten || []), ...r.conflicten].slice(-MAX_CONFLICTEN) };
+    conflicten: [...(ver?.conflicten || []), ...r.conflicten].slice(-MAX_CONFLICTEN),
+    ...(Object.keys(overgenomen).length ? { overgenomen } : {}) };
   const nieuweTekst = JSON.stringify(uit);
-  const veranderd = !ver || stabiel({ l: ver.lijsten, i: ver.items, c: ver.conflicten || [] }) !== stabiel({ l: uit.lijsten, i: uit.items, c: uit.conflicten });
+  const veranderd = erbij || !ver || stabiel({ l: ver.lijsten, i: ver.items, c: ver.conflicten || [] }) !== stabiel({ l: uit.lijsten, i: uit.items, c: uit.conflicten });
   let gecontroleerd = st.gecontroleerd ?? true;
   if (veranderd) {
     await schrijfInMap(v, LIJSTBESTAND, nieuweTekst);
@@ -205,15 +259,16 @@ export function stemAllesAf(opties = {}) {
 /** Maak van een lijst een schil-lijst (eerste keer: alles van hier naar het bestand, gecontroleerd) */
 export async function maakSchilLijst(lijstId) {
   const reden = kanSchilLijst(lijstId); if (reden) throw new Error(reden);
-  const bron = bronVan(lijstId), v = accountVan(bron), o = d().overzichten.find(x => x.id === lijstId);
+  const bron = bronVan(lijstId), v = hoofdMap(), o = d().overzichten.find(x => x.id === lijstId);
   for (const [vId, st] of Object.entries(schilLijst.stand)) if (vId !== v.id && st.lijsten?.[lijstId]) delete st.lijsten[lijstId];
   return stemAllesAf({ v, nieuw: { lijstId, naam: o.naam || "", bron } });
 }
 /** Stoppen: uit het register en de items uit het bestand. In Tijdkompas en de cloud verandert niets. */
 export async function stopSchilLijst(lijstId) {
   const x = schilLijsten().find(y => y.lijstId === lijstId); if (!x) return;
-  const v = lijstAccounts().find(y => y.id === x.vId);
-  if (!v) { delete schilLijst.stand[x.vId].lijsten[lijstId]; bewaarStand(); meld(); return; }
+  const v = lijstAccounts()[0];
+  if (!v) { for (const st of Object.values(schilLijst.stand)) delete st.lijsten?.[lijstId]; bewaarStand(); meld(); return; }
+  for (const [vId, st] of Object.entries(schilLijst.stand)) if (vId !== v.id) delete st.lijsten?.[lijstId];   // oude stand (vóór v225) op dit apparaat
   return stemAllesAf({ v, stop: lijstId });
 }
 

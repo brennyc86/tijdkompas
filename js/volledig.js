@@ -8,7 +8,7 @@
 // Meldt precies wat ontbreekt of verouderd is. Alles gaat vanzelf: na het laden zorgt startVolledig() voor een kopie, en na elke
 // kopie of bestandenronde (hooguit eens per 10 minuten, of meteen als er iets veranderde) voor een nieuwe controle. Leest alleen.
 import { opslag } from "./data.js";
-import { schil, schilHaak, schilVerbindingen, kopieerAlles, leesUitMap, maakKopie, maakGedeeld, stabiel, KOPIE, GEDEELD, bestandIdsInMap, dienstNaam } from "./schil.js";
+import { schil, schilHaak, schrijfMappen, kopieerAlles, leesUitMap, maakKopie, maakGedeeld, stabiel, KOPIE, GEDEELD, bestandIdsInMap, dienstNaam } from "./schil.js";
 import { bestandStand, mapVoorBestanden, telBestanden, bestandenHerstel } from "./bestanden.js";
 import { cloud } from "./cloud.js";
 import { VerlopenFout, isNetwerkFout, isToestemmingFout } from "./koppeling.js";
@@ -30,8 +30,9 @@ const naamVan = (k) => NAAM[k] || k;
 const titel = (x) => String(x?.titel || x?.naam || x?.email || x?.id || "").slice(0, 60);
 const bestandItems = () => [...opslag.d.taken, ...opslag.d.projecten].filter(x => (x.bestanden || []).length && !opslag.d.overzichten.find(o => o.id === x.overzicht)?.opslag);
 
-/** Vergelijkt de app (d) met de map van verbinding v → stand (ook in volledig.stand[v.id]) */
-export async function controleer(v, d = opslag.d) {
+/** Vergelijkt de app (d) met de map van verbinding v → stand (ook in volledig.stand[v.id]).
+ *  v225: bestanden = true controleert de bestanden ook als v (nog) niet de map voor bestanden is (bij verhuizen: de nieuwe plek). */
+export async function controleer(v, d = opslag.d, { bestanden = false } = {}) {
   const st = (volledig.stand[v.id] ||= {});
   st.bezig = true; meld();
   try {
@@ -73,7 +74,7 @@ export async function controleer(v, d = opslag.d) {
     }
     // bestanden (alleen als bestanden in je map horen: de map van dit apparaat voor bestanden)
     let nBestanden = 0;
-    if (mapVoorBestanden()?.id === v.id) {
+    if (bestanden || mapVoorBestanden()?.id === v.id) {
       const ids = await bestandIdsInMap(v), weg = [];
       for (const x of bestandItems()) for (const b of x.bestanden) { nBestanden++; if (!ids.has(b.id)) weg.push({ titel: b.naam, wacht: !b.map, id: b.id, map: !!b.map }); }
       st.weg = new Set(weg.filter(w => w.map).map(w => w.id));   // stonden al in je map, nu niet meer: opnieuw erin zetten
@@ -119,7 +120,7 @@ export function controleerAlles() {
     try {
       if (modus === "demo" || opslag.d.demo || !schilHaak.klaar()) return;
       await kopieerAlles().catch(() => {});
-      for (const v of schilVerbindingen()) {
+      for (const v of schrijfMappen()) {
         if (schil.toestemming[v.id] === "map") { volledig.stand[v.id] = { t: Date.now(), goed: false, fout: schil.fout[v.id] || "geen toestemming voor je map", ontbreekt: [], verouderd: [] }; continue; }
         let st = await controleer(v);
         if (st.fout || st.goed) continue;
@@ -142,7 +143,7 @@ export function startVolledig({ kijk = 30e3, rust = 20e3, elke = 10 * 60e3 } = {
   const kenmerk = () => JSON.stringify([Object.values(schil.stand).map(x => x?.t || ""), bestandStand.laatst, telBestanden().inMap]);
   const straks = (ms) => { clearTimeout(timer); timer = setTimeout(() => { laatst = Date.now(); gezien = kenmerk(); controleerAlles().catch(() => {}); }, ms); };
   const hartslag = setInterval(() => {
-    if (!schilVerbindingen().length || !schilHaak.klaar() || !cloud.gebruiker && modus === "cloud" || schil.bezig || bestandStand.bezig || loopt) return;
+    if (!schrijfMappen().length || !schilHaak.klaar() || !cloud.gebruiker && modus === "cloud" || schil.bezig || bestandStand.bezig || loopt) return;
     const nu = Date.now();
     if (!laatst) { straks(1e3); laatst = nu; return; }                                 // net alles geladen: meteen een kopie + controle
     if (kenmerk() !== gezien && nu - laatst >= rust) { straks(rust); laatst = nu; return; }   // een nieuwe kopie of bestanden: controleren

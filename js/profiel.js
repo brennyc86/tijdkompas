@@ -14,13 +14,16 @@
 //     kluis + hash van de verwijzingen, geen waarden) komt in je eigen document: kluisLeest[uid]. Daarop controleert geheimen.js
 //     vóór het wissen uit de cloud (familieControle).
 // Fase 3: de hoofdopslag van het profiel kiezen (één scherm in Instellingen). Wisselen = eerst alles naar de nieuwe plek kopiëren en
-//   teruglezen (kopie + kluis), dan pas de wijzer (gebruikers/<hoofd>.hoofdopslag) omzetten. De oude plek blijft ongewijzigd staan,
-//   met een bestand Tijdkompas-verhuisd.txt.
+//   teruglezen, dan pas de wijzer (gebruikers/<hoofd>.hoofdopslag) omzetten. De oude plek blijft ongewijzigd staan, met een bestand
+//   Tijdkompas-verhuisd.txt. v225: écht alles (zie js/verhuis.js): kopie, kluis, schil-lijsten, map-bron, herstelpunten en andere
+//   bestanden, de submap Bestanden, en de volledigheidscontrole op de nieuwe plek; pas daarna de wijzer. Daarna schrijft Tijdkompas
+//   alleen nog in de hoofdopslag (schrijfMappen/hoofdMap in schil.js), ook van Google Drive naar OneDrive en terug.
 // Niet in een beheerde omgeving (testbv: beleid.eigenOpslag false): geen privé-Drive, dus geen toegang, wachtrij of hoofdopslag.
 import { opslag } from "./data.js";
 import { verbindingen, heeft, losVerbinding, vraagToegang, toegangWeg, VerlopenFout, isNetwerkFout } from "./koppeling.js";
-import { kopieer, schrijfInMap, leesUitMap, schilVerbindingen } from "./schil.js";
-import { kluis, kluisHaak, leesKluisVan, kluisKenmerk, kluisVerhuis, kluisStart, opKluis } from "./kluis.js";
+import { kopieer, schrijfInMap, leesUitMap, schilVerbindingen, schilHaak, schrijfMappen, alleMappen } from "./schil.js";
+import { kluis, kluisHaak, leesKluisVan, kluisKenmerk, kluisStart, opKluis } from "./kluis.js";
+import { verhuisNaar, briefje, VERHUISD } from "./verhuis.js";
 import { geheimHaak, zetFamilieBevestigd, vergeetFamilieGeheim, leesBewijs } from "./geheimen.js";
 import { sfx, modus } from "./toestemming.js";
 import { beleid } from "./omgeving.js";
@@ -32,7 +35,7 @@ export const profielHaak = {
   klaar: () => { try { return cloudGeladen() && allesEchtGeladen(); } catch { return false; } },
   nu: () => Date.now(),
 };
-export const VERHUISD = "Tijdkompas-verhuisd.txt";
+export { VERHUISD };
 const luisteraars = new Set();
 export const opProfiel = (f) => luisteraars.add(f);
 const meld = () => luisteraars.forEach(f => { try { f(); } catch {} });
@@ -243,36 +246,60 @@ async function publiceerPlek() {
 }
 
 // ---------- fase 3: de hoofdopslag kiezen ----------
+/** v225: voortgang van een verhuizing (voor het scherm); fout blijft op dit apparaat bewaard (tk_verhuis) tot het wel lukt */
+const VERHUIS = "tk_verhuis" + sfx;
+export const verhuisStand = { bezig: false, stap: "", i: 0, n: 0, naam: "", naar: null, fout: "", t: "" };
+try { const x = JSON.parse(localStorage.getItem(VERHUIS) || "null"); if (x?.fout) Object.assign(verhuisStand, { naar: x.naar || null, fout: String(x.fout), t: String(x.t || "") }); } catch {}
+const bewaarVerhuis = () => { try { verhuisStand.fout ? localStorage.setItem(VERHUIS, JSON.stringify({ naar: verhuisStand.naar, fout: verhuisStand.fout, t: verhuisStand.t })) : localStorage.removeItem(VERHUIS); } catch {} };
 /**
  * Maak m (een van opslagOpties) de hoofdopslag van je profiel. Alleen met het hoofdaccount. Volgorde, zodat er niets kwijtraakt:
- *  1. kopie van je profiel op de nieuwe plek, teruggelezen;  2. je kluis erheen (samengevoegd als daar al een staat), teruggelezen;
- *  3. een briefje Tijdkompas-verhuisd.txt op de oude plek (die verder ongewijzigd blijft);  4. pas dan de wijzer omzetten.
+ *  1. alles naar de nieuwe plek kopiëren en controleren (js/verhuis.js: kopie, kluis, schil-lijsten, map-bron, herstelpunten en
+ *     andere bestanden, de bestanden bij je taken, en de volledigheidscontrole op de nieuwe plek). Mislukt iets: fout, niets omgezet;
+ *     de volgende poging gaat verder waar het bleef;
+ *  2. de wijzer omzetten (hoofdopslag + plek van de kluis, in één keer in je gebruikersdocument);
+ *  3. dit apparaat gebruikt de nieuwe plek (kluis, bestanden, map-bron);
+ *  4. een briefje Tijdkompas-verhuisd.txt op de oude plek(ken), die verder ongewijzigd blijven.
  * → [regels voor de gebruiker]
  */
-export async function kiesHoofdopslag(m) {
+export async function kiesHoofdopslag(m, { voortgang = () => {} } = {}) {
   if (!profielMag()) throw new Error("in deze beheerde omgeving regelt de beheerder de opslag");
   if (!isHoofdHier()) throw new Error(`de hoofdopslag kies je met je hoofdaccount (${profielHaak.emailVan(profielHaak.profiel().hoofd) || "het hoofd"})`);
   if (!profielHaak.klaar()) throw new Error("nog niet al je gegevens zijn geladen; probeer het zo opnieuw");
+  if (verhuisStand.bezig) throw new Error("er loopt al een verhuizing");
   const naar = meta(m), v = verbindingVoor(naar);
   if (!v) throw new Error(`geef eerst toestemming voor ${naar.email}`);
   if (["dicht", "sleutelWeg", "toestemming", "onbekend"].includes(kluis.status)) throw new Error("open eerst je kluis (Sleutelkluis hieronder), dan verhuist hij mee");
-  const oud = hoofdopslag(), verslag = [];
-  await kopieer(v, opslag.d, { altijd: true }); verslag.push(`Kopie van je profiel staat in ${naar.email} (gecontroleerd)`);
-  if (kluis.status === "open" && kluis.v?.id !== v.id) {
-    const r = await kluisVerhuis(v);
-    await profielHaak.zetEigenVelden({ kluisPlek: { ...naar, vast: true } });
-    verslag.push(`Je kluis staat nu in ${naar.email} (${r.items} ${r.items === 1 ? "item" : "items"}, gecontroleerd); de oude kluis in ${r.van?.email || "de oude map"} blijft als reserve staan`);
-  } else if (kluis.status === "open") await profielHaak.zetEigenVelden({ kluisPlek: { ...naar, vast: true } });
-  if (oud && oud.id !== naar.id) {
-    const ov = verbindingVoor(oud);
-    if (ov) await schrijfInMap(ov, VERHUISD, `Tijdkompas — verhuisd\n\nSinds ${new Date(profielHaak.nu()).toLocaleString("nl-NL")} is de hoofdopslag van je Tijdkompas: ${naar.email} (${naar.soort === "ms" ? "OneDrive" : "Google Drive"}).\nDeze map is niet gewist en wordt niet meer bijgewerkt. Je kunt hem bewaren als reserve of zelf weggooien.\n`, "text/plain; charset=UTF-8")
-      .then(() => verslag.push(`Op de oude plek (${oud.email}) staat ${VERHUISD}; daar is niets gewist`)).catch(() => verslag.push(`Oude plek (${oud.email}) niet bereikbaar voor een briefje; daar is niets gewist`));
+  const oud = hoofdopslag();
+  // waar je gegevens nu staan: de oude hoofdopslag en de mappen waar dit apparaat tot nu toe in schreef
+  const ov = oud && oud.id !== naar.id ? verbindingVoor(oud) : null;
+  const bronnen = [...(ov ? [ov] : []), ...alleMappen(), ...schrijfMappen()].filter((x, i, l) => x.id !== naar.id && l.findIndex(y => y.id === x.id) === i);
+  Object.assign(verhuisStand, { bezig: true, stap: "kopie", i: 0, n: 0, naam: "", naar, fout: "", t: new Date(profielHaak.nu()).toISOString() }); meld();
+  let r;
+  try {
+    r = await verhuisNaar(v, { bronnen, uid: ik(), voortgang: (x) => { Object.assign(verhuisStand, { stap: x.stap || verhuisStand.stap, i: x.i || 0, n: x.n || 0, naam: x.naam || "" }); voortgang(x); meld(); } });
+    // 2. de wijzer (één keer schrijven: hoofdopslag en kluisplek tegelijk)
+    const sinds = new Date(profielHaak.nu()).toISOString();
+    await profielHaak.zetEigenVelden({ hoofdopslag: { ...naar, sinds, vorige: oud && oud.id !== naar.id ? meta(oud) : null },
+      ...(kluis.status === "open" ? { kluisPlek: { ...naar, vast: true } } : {}) });
+  } catch (e) {
+    Object.assign(verhuisStand, { bezig: false, fout: String(e?.message || e) }); bewaarVerhuis(); meld();
+    throw e;
   }
-  await profielHaak.zetEigenVelden({ hoofdopslag: { ...naar, sinds: new Date(profielHaak.nu()).toISOString(), vorige: oud && oud.id !== naar.id ? meta(oud) : null } });
-  verslag.push("De hoofdopslag is omgezet");
+  const verslag = [...r.verslag];
+  // 3. dit apparaat
+  try { verslag.push(...await r.wissel()); } catch (e) { verslag.push(`Let op: ${e?.message || e} (de wijzer staat al op de nieuwe plek; herlaad de pagina)`); }
+  verslag.push(`De hoofdopslag is omgezet naar ${naar.email} (${naar.soort === "ms" ? "OneDrive" : "Google Drive"})`);
+  // 4. briefje op de oude plek(ken) (verder niets)
+  for (const b of bronnen.filter(b => schilVerbindingen().some(x => x.id === b.id) || b.id === ov?.id)) {
+    await schrijfInMap(b, VERHUISD, briefje(naar, new Date(profielHaak.nu())), "text/plain; charset=UTF-8")
+      .then(() => verslag.push(`Op de oude plek (${b.email}) staat ${VERHUISD}; daar is niets gewist`)).catch(() => verslag.push(`Oude plek (${b.email}) niet bereikbaar voor een briefje; daar is niets gewist`));
+  }
+  Object.assign(verhuisStand, { bezig: false, fout: "", stap: "klaar" }); bewaarVerhuis();
   meld();
   return verslag;
 }
+/** Een vorige verhuizing die niet afkwam: melding wegklikken (er was niets omgezet) */
+export function verhuisVergeet() { Object.assign(verhuisStand, { fout: "", naar: null }); bewaarVerhuis(); meld(); }
 
 // ---------- automatisch ----------
 let gestart = false, kopieTimer = null;
@@ -300,3 +327,10 @@ export function startProfiel() {
   if (typeof document !== "undefined") document.addEventListener("pointerup", () => { if (toegangNodig().some(m => m.soort === "google" && belangrijk(m) && !toegangStaat.geprobeerd.has(m.id + ":klik"))) probeerStil(true); }, true);
 }
 geheimHaak.kluisKenmerk = kluisKenmerk;
+// v225: schil.js schrijft alleen nog in de gekozen hoofdopslag (en bestanden en schil-lijsten komen daar); alleen voor het hoofd(account)
+schilHaak.hoofd = () => {
+  if (!profielMag() || !isHoofdHier()) return null;
+  const h = hoofdopslag();
+  return h?.gekozen ? { id: h.id, v: verbindingVoor(h) } : null;
+};
+schilHaak.email = () => String(profielHaak.emailVan(profielHaak.profiel().ik) || "");

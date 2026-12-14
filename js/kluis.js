@@ -253,7 +253,9 @@ export async function kluisDicht(vergeet = false) {
 export const kluisOnthouden = async () => !!(await idbPak(idbSleutel(kluis.v)))?.key;
 
 /** Wegschrijven: eerst de versie in de map lezen en samenvoegen (ander apparaat kan tussendoor iets gewijzigd hebben), per item de nieuwste */
-async function bewaarKluis() {
+// alleenLezen (v225, verhuizen): wel de nieuwste stand van de map ophalen en samenvoegen, maar alleen terugschrijven als hier iets
+// gewijzigd is dat daar nog niet staat; zo blijft de oude plek bij een verhuizing zoals hij was
+async function bewaarKluis({ alleenLezen = false } = {}) {
   if (kluis.status !== "open" || !sleutel) throw new Error("de kluis is dicht");
   const v = kluis.v;
   const b0 = await leesBestand(v).catch(() => undefined);
@@ -273,6 +275,7 @@ async function bewaarKluis() {
       kluis.weg = weg; kluis.items = [...per.values()].filter(i => !weg[i.id]);
     }
   } catch {}
+  if (alleenLezen && b0 && !vuil.size) { meld(); return; }
   await kluisHaak.schrijf(v, KLUISBESTAND, JSON.stringify(await sluitMet(sleutel, kdf, { items: kluis.items, weg: kluis.weg })));
   vuil.clear(); meld();
 }
@@ -444,11 +447,14 @@ async function openVan(v, wachtwoord = "") {
  *  2. wegschrijven en teruglezen: elk item (en elk geheim met zijn waarde) moet er daarna staan,
  *  3. pas dan wisselt deze kluis van plek. De oude kluis blijft ongewijzigd staan (reserve).
  * Lukt iets niet, dan gooit het een fout en blijft alles zoals het was.
+ * v225: in twee stappen, zodat een verhuizing van je hele hoofdopslag eerst ALLES kan kopiëren en controleren en pas daarna
+ * omzet: kluisNaar (stap 1 en 2: kopiëren en controleren, deze kluis blijft waar hij is) en kluisWissel (stap 3).
  */
-export async function kluisVerhuis(naar) {
+const afdrukItems = () => JSON.stringify([kluis.items.map(i => [i.id, i.waarde, i.gewijzigd || ""]), kluis.weg]);
+export async function kluisNaar(naar) {
   if (kluis.status !== "open" || !sleutel) throw new Error("open eerst de kluis");
-  if (!naar || naar.id === kluis.v?.id) return { verhuisd: false };
-  await bewaarKluis();   // eerst de nieuwste stand van de oude plek
+  if (!naar || naar.id === kluis.v?.id) return null;
+  await bewaarKluis({ alleenLezen: true });   // eerst de nieuwste stand van de oude plek (daar alleen schrijven als hier iets nieuw is)
   const items = kluis.items.map(i => ({ ...i })), weg = { ...kluis.weg };
   let key, k, items2 = items;
   const daar = await leesBestand(naar);
@@ -469,9 +475,21 @@ export async function kluisVerhuis(naar) {
   const daarIds = new Map((x?.items || []).map(i => [i.id, i]));
   const mist = kluis.items.filter(i => daarIds.get(i.id)?.waarde !== i.waarde);
   if (!x || mist.length) throw new Error(`de kluis op de nieuwe plek is niet compleet (${mist.length} ${mist.length === 1 ? "item ontbreekt" : "items ontbreken"}); er is niets veranderd`);
-  const van = kluis.v;
-  sleutel = key; kdf = k; kluis.v = naar; zetInhoud(x);
-  await idbZet(idbSleutel(naar), { key, zout: kenmerk(k) });
+  return { naar, key, k, x, items: daarIds.size, van: kluis.v, afdruk: afdrukItems() };
+}
+/** Stap 3: deze kluis gebruikt voortaan de plek uit kluisNaar. Veranderde de kluis intussen (item erbij in een ander tabblad of
+ *  hier), dan eerst nog een keer kopiëren, zodat er niets achterblijft op de oude plek. */
+export async function kluisWissel(r) {
+  if (!r) return null;
+  if (kluis.status === "open" && kluis.v?.id !== r.naar.id && afdrukItems() !== r.afdruk) r = await kluisNaar(r.naar) || r;
+  sleutel = r.key; kdf = r.k; kluis.v = r.naar; kluis.modus = r.k?.alg === "accountsleutel" ? "account" : "wachtwoord"; zetInhoud(r.x);
+  await idbZet(idbSleutel(r.naar), { key: r.key, zout: kenmerk(r.k) });
   meld();
-  return { verhuisd: true, van, naar, items: daarIds.size };
+  return r;
+}
+export async function kluisVerhuis(naar) {
+  const r = await kluisNaar(naar);
+  if (!r) return { verhuisd: false };
+  await kluisWissel(r);
+  return { verhuisd: true, van: r.van, naar, items: r.items };
 }

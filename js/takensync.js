@@ -8,7 +8,7 @@
 // Per externe lijst onthouden we welke taken we al kenden ("bekend"): staat een taak daar wel en hier niet meer,
 // dan is hij hier weggegooid; kenden we hem nog niet, dan is hij nieuw en halen we hem binnen.
 import { opslag, bewaar, overzicht, project, nieuweTaak, nieuwProject, verwijder, rondAf, mijnId, isMijn, afstemmen } from "./data.js";
-import { verbindingen as alleVerbindingen, heeft, VerlopenFout, isNetwerkFout, takenlijsten, haalTaken, zetTaak, verwijderTaak, verplaatsTaak } from "./koppeling.js";
+import { verbindingen as alleVerbindingen, heeft, VerlopenFout, isNetwerkFout, takenlijsten, haalTaken, zetTaak, verwijderTaak, verplaatsTaak, maakTakenlijst } from "./koppeling.js";
 import { vingerafdruk } from "./sync.js";
 
 const d = () => opslag.d;
@@ -155,7 +155,9 @@ async function syncTakenNu({ maakLijst, herstel = false } = {}) {
         const standaardNaam = l.standaard && /^(my tasks|mijn taken|tasks|taken|to ?do|takenlijst)$/i.test(String(l.naam || "").trim());
         if (nieuw && maakLijst && !l.gemarkeerd) D.takenlijsten[k].lijst = maakLijst(standaardNaam ? v.email.split("@")[0] : l.naam, v.soort, v.email) || "";
       }
-      for (const k of Object.keys(D.takenlijsten)) if (k.startsWith(v.id + "|") && !lijsten.some(l => takenSleutel(v, l.id) === k)) delete D.takenlijsten[k];
+      // (v225: een takenlijst waar een lijst naartoe verhuist niet vergeten, ook al ziet de dienst hem nog niet: anders maakt de
+      //  volgende ronde er een nieuwe Tijdkompas-lijst bij, met de al gezette taken dubbel)
+      for (const k of Object.keys(D.takenlijsten)) if (k.startsWith(v.id + "|") && !lijsten.some(l => takenSleutel(v, l.id) === k) && !D.takenlijsten[k].verhuis) delete D.takenlijsten[k];
 
       for (const [k, info] of Object.entries(D.takenlijsten)) {
         if (!k.startsWith(v.id + "|") || !info.lijst || !overzicht(info.lijst) || overzicht(info.lijst).slot) continue;
@@ -344,3 +346,126 @@ export async function dubbelDaarUitvoeren(plan) {
   }
   return n;
 }
+
+// ---------- v225: een lijst verhuizen naar een andere takenlijst (Google Taken ↔ Microsoft To Do, of een ander account) ----------
+/**
+ * Brendan (14 dec 2026): een lijst moet van Google Taken naar To Do (of andersom) kunnen zonder dat er iets verloren gaat.
+ * Alles wat Tijdkompas extra bewaart (matrix, duur, streefdatum, wie, wacht op, AI, bestanden…) staat bij de taak in Tijdkompas,
+ * en bij een schil-lijst ook in tijdkompas-lijsten.json in je map (sinds v225 los van de dienst): dat gaat dus vanzelf mee.
+ * Deze stap verhuist de koppeling, veilig:
+ *  1. eerst elke open taak (van jou) en elk open project bij de nieuwe dienst aanmaken (Google Taken: taken onder hun project;
+ *     To Do: ⭐ belangrijk = matrix „Nu doen”, geen subtaken);
+ *  2. dan teruglezen: elke taak moet daar staan zoals Tijdkompas hem schreef;
+ *  3. pas dan de koppeling omzetten: de lijst hangt aan de nieuwe takenlijst; de oude takenlijst los (bekend leeg, zodat afstemmen
+ *     daar nooit iets weghaalt). Hing de lijst aan een agenda van het oude account, dan voortaan aan de hoofdagenda van het nieuwe.
+ * Bij de oude dienst wordt NIETS weggehaald; dat kan daarna alleen met jouw akkoord (oudeTakenWeghalen). Mislukt stap 1 of 2, dan
+ * verandert er niets aan de koppeling; wat al aangemaakt was, wordt bij de volgende poging hergebruikt (verhuis.ids bij de takenlijst).
+ * naar = sleutel "account|lijst" van een bestaande takenlijst, of { nieuw: verbinding-id, naam } voor een nieuwe takenlijst.
+ * → { naarK, n, oud: { k, naam, soort, n } | null, agenda }
+ */
+const hoofdAgendaVan = (accId) => {
+  const al = Object.entries(d().agendas || {}).filter(([k, a]) => k.startsWith(accId + "|") && a.schrijf);
+  return (al.find(([, a]) => a.primair) || al[0])?.[0] || "";
+};
+const dienstVan = (soort) => soort === "ms" ? "To Do" : "Google Taken";
+export async function lijstVerhuizen(lijstId, naar) {
+  afstemmen.tot = Date.now() + 90e3;
+  try { return await lijstVerhuizenNu(lijstId, naar); } finally { afstemmen.tot = 0; }
+}
+async function lijstVerhuizenNu(lijstId, naar) {
+  const D = d(); D.takenlijsten ||= {};
+  const o = overzicht(lijstId); if (!o) throw new Error("deze lijst bestaat niet");
+  if (o.opslag) throw new Error("deze lijst staat in je Drive/OneDrive (oude manier); verhuizen kan alleen bij lijsten in Tijdkompas");
+  const oudK = takenlijstVan(lijstId);
+  let naarK = typeof naar === "string" ? naar : "";
+  const v = naarK ? takenVerbindingVan(naarK) : takenVerbindingen().find(x => x.id === naar?.nieuw);
+  if (!v) throw new Error("die takenlijst hoort bij een account dat hier niet (meer) gekoppeld is");
+  if (naarK && naarK === oudK) throw new Error("de lijst hangt al aan die takenlijst");
+  // een vorige poging naar een nieuwe takenlijst: die hergebruiken (geen tweede lijst maken), als hij er bij de dienst nog is
+  if (!naarK) {
+    const vorige = Object.entries(D.takenlijsten).filter(([k, x]) => k.startsWith(v.id + "|") && x.verhuis?.lijst === lijstId && x.verhuis?.nieuw && !x.lijst).map(([k]) => k);
+    if (vorige.length) {
+      const er = new Set((await takenlijsten(v)).map(l => takenSleutel(v, l.id)));
+      naarK = vorige.find(k => er.has(k)) || "";
+      for (const k of vorige) if (!er.has(k)) delete D.takenlijsten[k];   // bij de dienst weggehaald: vergeten (er hing nog niets aan)
+    }
+  }
+  if (!naarK) {
+    const naam = String(naar?.naam || o.naam || "Tijdkompas");
+    naarK = takenSleutel(v, await maakTakenlijst(v, naam));
+    D.takenlijsten[naarK] = { lijst: "", bekend: [], naam, standaard: false, account: v.email, accountSoort: v.soort, verhuis: { lijst: lijstId, nieuw: true, ids: {} } };
+    bewaar();
+  }
+  const info = D.takenlijsten[naarK]; if (!info) throw new Error("die takenlijst is (nog) niet bekend; synchroniseer eerst je taken");
+  if (info.lijst && info.lijst !== lijstId) throw new Error(`die takenlijst hoort al bij „${overzicht(info.lijst)?.naam || "een andere lijst"}”`);
+  const tlId = idVan(naarK), soort = v.soort;
+  info.verhuis = { ...(info.verhuis || {}), lijst: lijstId, ids: { ...(info.verhuis?.lijst === lijstId ? info.verhuis.ids || {} : {}) }, t: new Date().toISOString() };
+  const ids = info.verhuis.ids, verwacht = new Map();
+  try {
+    // 1. aanmaken (of, na een vorige poging, bijwerken wat er al staat)
+    const daar = new Map((await haalTaken(v, tlId)).map(e => [e.id, extVan(e, soort)]));
+    for (const x of Object.keys(ids)) if (!daar.has(ids[x])) delete ids[x];
+    // (een taak die een gelinkt account met zíjn takenlijst bijhoudt, blijft van hem)
+    const vanAnder = (x) => x.ext && x.ext.bron !== oudK && x.ext.bron !== naarK && !takenVerbindingen().some(w => x.ext.bron.startsWith(w.id + "|"));
+    const projecten = D.projecten.filter(p => p.overzicht === lijstId && p.status !== "klaar" && !vanAnder(p));
+    // wat nu in de oude takenlijst staat (ook een taak voor de AI die daar al stond), plus je eigen open taken
+    const taken = D.taken.filter(t => t.overzicht === lijstId && t.status !== "klaar" && !vanAnder(t) && (isMijn(t) || (oudK && t.ext?.bron === oudK)));
+    for (const x of [...projecten, ...taken]) {
+      const h = { titel: x.titel || "(zonder titel)", notitie: x.notitie || "", deadline: x.deadline || "", klaar: false };
+      if (soort === "google" && x.type === "taak" && x.project && ids[x.project]) h.parent = ids[x.project];
+      if (soort === "ms") h.ster = !!(x.urgent && x.belangrijk);
+      verwacht.set(x.id, h);
+      const e = ids[x.id] ? daar.get(ids[x.id]) : null;
+      if (e && staat(e) === staat(h)) continue;
+      ids[x.id] = await zetTaak(v, tlId, h, ids[x.id]);
+      if (soort === "google" && e && (h.parent || "") !== (e.parent || "")) await verplaatsTaak(v, tlId, ids[x.id], h.parent || "");
+    }
+    // 2. teruglezen: alles moet er staan zoals Tijdkompas het schreef
+    const terug = new Map((await haalTaken(v, tlId)).map(e => [e.id, extVan(e, soort)]));
+    const mis = [...verwacht].filter(([x, h]) => { const e = terug.get(ids[x]); return !e || staat(e) !== staat(h); });
+    if (mis.length) {
+      for (const [x] of mis) if (!terug.has(ids[x])) delete ids[x];
+      const namen = mis.slice(0, 3).map(([x]) => `„${alles().find(y => y.id === x)?.titel || x}”`).join(", ");
+      throw new Error(`${mis.length} ${mis.length === 1 ? "taak staat" : "taken staan"} (nog) niet goed in ${dienstVan(soort)} (${namen}${mis.length > 3 ? ", …" : ""}); er is niets omgezet. Probeer het opnieuw`);
+    }
+  } catch (e) {
+    if (/er is niets omgezet/.test(e?.message || "")) throw e;
+    const f = new Error(`${e instanceof VerlopenFout ? `de verbinding met ${v.email} is verlopen (opnieuw verbinden in Instellingen)` : isNetwerkFout(e) ? "geen verbinding" : e?.message || e}; er is niets omgezet. Wat al in ${dienstVan(soort)} staat, gebruikt Tijdkompas bij de volgende poging opnieuw`);
+    f.cause = e; throw f;
+  } finally { bewaar(); }
+  // 3. omzetten
+  const nu = new Date().toISOString(), oud = oudK ? D.takenlijsten[oudK] : null;
+  const oudIds = alles().filter(x => x.overzicht === lijstId && x.ext?.bron === oudK).map(x => x.ext.id);
+  if (oud) { oud.lijst = ""; oud.uit = true; oud.bekend = []; oud.verhuisd = { naar: naarK, lijst: lijstId, ids: oudIds, t: nu }; }
+  for (const x of alles().filter(x => x.overzicht === lijstId)) {
+    if (verwacht.has(x.id)) x.ext = { bron: naarK, id: ids[x.id], h: staat(verwacht.get(x.id)) };
+    else if (x.ext && oudK && x.ext.bron === oudK) delete x.ext;   // afgerond of niet van jou: niet bij de nieuwe dienst (zoals bij afstemmen);
+  }                                                                // een koppeling van een gelinkt account (zijn takenlijst) blijft van hem
+  Object.assign(info, { lijst: lijstId, uit: false, bekend: [...verwacht.keys()].map(x => ids[x]), herstelV: HERSTELV });
+  delete info.verhuis;
+  let agenda = "";
+  const oudAcc = oudK ? oudK.slice(0, oudK.indexOf("|")) : "";
+  if (oudAcc && oudAcc !== v.id && String(o.doelAgenda || "").startsWith(oudAcc + "|")) { agenda = hoofdAgendaVan(v.id); if (agenda) o.doelAgenda = agenda; }
+  bewaar();
+  return { naarK, n: verwacht.size, oud: oud ? { k: oudK, naam: oud.naam || "", soort: oud.accountSoort || "", n: oudIds.length } : null, agenda };
+}
+/** Takenlijsten waar na een verhuizing nog de oude taken staan (niets weggehaald): [{ k, naam, soort, account, n, naar, t }] */
+export const verhuisdeLijsten = (lijstId) => Object.entries(d().takenlijsten || {}).filter(([, x]) => x?.verhuisd && (!lijstId || x.verhuisd.lijst === lijstId))
+  .map(([k, x]) => ({ k, naam: x.naam || "", soort: x.accountSoort || "", account: x.account || "", n: (x.verhuisd.ids || []).length, naar: x.verhuisd.naar, t: x.verhuisd.t }));
+/** Na akkoord van de gebruiker: de verhuisde taken bij de oude dienst weghalen (alleen díe taken, alleen als de oude lijst los is) */
+export async function oudeTakenWeghalen(oudK) {
+  const info = d().takenlijsten?.[oudK];
+  if (!info?.verhuisd) throw new Error("er is daar niets meer om weg te halen");
+  if (info.lijst) throw new Error("die takenlijst hangt weer aan een lijst; weghalen kan dan niet");
+  const v = takenVerbindingVan(oudK); if (!v) throw new Error("dat account is hier niet gekoppeld (Instellingen → Agenda's & accounts)");
+  let n = 0; const rest = [];
+  for (const id of info.verhuisd.ids || []) {
+    try { await verwijderTaak(v, idVan(oudK), id); n++; }
+    catch (e) { rest.push(id); if (e instanceof VerlopenFout || isNetwerkFout(e)) { rest.push(...info.verhuisd.ids.slice(info.verhuisd.ids.indexOf(id) + 1)); break; } }
+  }
+  if (rest.length) info.verhuisd.ids = rest; else delete info.verhuisd;
+  bewaar();
+  return { n, rest: rest.length };
+}
+/** De oude taken laten staan en de melding weghalen */
+export function oudeTakenLaten(oudK) { const info = d().takenlijsten?.[oudK]; if (info?.verhuisd) { delete info.verhuisd; bewaar(); } }

@@ -120,6 +120,12 @@ jobs:
       - name: Alles in je eigen map + volledigheidscontrole, Google Drive en OneDrive (v221/v222)
         working-directory: tests
         run: node volledig.mjs
+      - name: Hoofdopslag verhuizen Google Drive ↔ OneDrive met alles erin (v225; Graph en MSAL nagebootst)
+        working-directory: tests
+        run: node verhuizen.mjs
+      - name: Lijst verhuizen Google Taken ↔ To Do, agenda mee (v225; diensten nagebootst)
+        working-directory: tests
+        run: node lijst-verhuizen.mjs
       - name: Je eigen map als enige bron (testversie, v218)
         working-directory: tests
         run: node mapbron.mjs

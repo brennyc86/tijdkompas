@@ -2,7 +2,7 @@
 // tests (v222: OneDrive gelijk aan Google Drive). Geen echte diensten.
 //   inhoud: Map pad → string | Uint8Array, bijv. "tijdkompas-kopie.json" of "Bestanden/b123/foto.jpg" (mappen volgen uit de paden)
 //   Ondersteund: PUT …approot:/<pad>:/content, POST …:/createUploadSession (+ delen naar uploadUrl), GET …approot:/<pad> (met
-//   @microsoft.graph.downloadUrl, eTag), GET …:/children, GET/PATCH(naam)/DELETE items/<id>; DELETE = naar de prullenbak.
+//   @microsoft.graph.downloadUrl, eTag), GET …:/children, GET …approot/children (v225), GET/PATCH(naam)/DELETE items/<id>; DELETE = naar de prullenbak.
 import { pathToFileURL } from "url";
 
 export function nepOneDrive({ inhoud = new Map(), token = "ms-tok" } = {}) {
@@ -47,6 +47,7 @@ export function nepOneDrive({ inhoud = new Map(), token = "ms-tok" } = {}) {
     log.push(`${m} ${decodeURIComponent(u.pathname)}`);
     if (stand.kapot) return antw({ error: { code: "serviceNotAvailable" } }, 503);
     const AR = "/v1.0/me/drive/special/approot", IT = "/v1.0/me/drive/items/";
+    if (u.pathname === AR + "/children" && m === "GET") return antw({ value: kinderen("").map(item) });   // v225: wat er in de app-map staat
     if (u.pathname.startsWith(AR)) {
       const { pad, actie } = ontleed(u.pathname.slice(AR.length));
       if (m === "PUT" && actie === "content") { inhoud.set(pad, await lijf(o.body)); return antw(item(pad), 201); }
