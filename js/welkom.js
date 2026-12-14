@@ -64,6 +64,7 @@ function plek() {
 }
 export function toonWelkom() {
   const w = plek(), nodig = welkomNodig() || open;
+  if (nodig && app?.cloud?.welkomMelding) { melding = esc(app.cloud.welkomMelding); app.cloud.welkomMelding = ""; }   // v229: uitleg na "Ik heb er al een"
   if (nodig) { w.innerHTML = welkomHtml(); w.hidden = false; document.body.classList.add("welkomopen"); }
   else if (!w.hidden) { w.hidden = true; w.innerHTML = ""; document.body.classList.remove("welkomopen"); }
   cookieBalk();
@@ -115,6 +116,13 @@ export function inlogMelding(e, soort) {
   if (c.includes("account-exists-with-different-credential")) {
     const email = String(e?.customData?.email || "").toLowerCase();
     const ander = soort === "google" ? "Microsoft" : "Google";
+    // v229: Tijdkompas onthoudt deze inlog (alleen in dit tabblad) en koppelt hem na de inlog met de andere manier (zelfde, bevestigde adres)
+    const w = app?.wachtendBewijs?.();
+    if (w && w.doel === "inlog" && w.email === email && w.soort === soort) {
+      const knop = `<button type="button" class="linkknop" data-welkom="${ander === "Google" ? "google" : "microsoft"}">Inloggen met ${ander}</button>`;
+      return `Met <b>${esc(email)}</b> heb je al een Tijdkompas, met ${ander}. ${knop}: daar staat je planning, en daarna kun je je ${NAAM[soort]}-inlog meteen koppelen, `
+        + `zodat je voortaan ook met ${NAAM[soort]} kunt inloggen. Er is niets aangemaakt of veranderd.`;
+    }
     return `${email ? `Met <b>${esc(email)}</b> heb je` : "Met dit e-mailadres heb je"} al een Tijdkompas, maar met een andere manier van inloggen (meestal ${ander}). `
       + `Klik op <b>Inloggen met ${ander}</b> (of je andere manier van inloggen): daar staat je planning. Er is niets aangemaakt of veranderd.`;
   }
@@ -292,6 +300,42 @@ export async function slaOp(nieuw, { melding: klaarMelding = "" } = {}) {
   if (uit.includes("inlog.sessie") && c?.gebruiker) { setTimeout(() => location.reload(), 700); return true; }
   toonWelkom(); app?.render?.();
   return true;
+}
+
+// ---------- v229: nieuw Microsoft-account ----------
+/** "Nieuw Tijdkompas, of heb je er al een?" (cloud.js: inlogHaak.nieuwAccount) -> "nieuw" | "bestaand". Sluiten (Esc, ×) = niets aanmaken. */
+export function nieuwAccountVraag({ email = "" } = {}) {
+  return keuzeVenster("nieuwvraag", "Nieuw Tijdkompas, of heb je er al een?", `
+      <p style="margin-top:0">Je logt voor het eerst in met dit Microsoft-account${email ? ` (<b>${esc(email)}</b>)` : ""}.</p>
+      <p><b>Gebruik je Tijdkompas al met een ander account</b> (bijvoorbeeld Google)? Kies dan <b>Ik heb er al een</b>: je wordt weer uitgelogd en er wordt niets aangemaakt.
+        Log daarna in met dat account en koppel dit Microsoft-account via Je account → Gelinkte accounts → ＋ Microsoft-account toevoegen. Dan kom je met allebei in hetzelfde Tijdkompas.</p>
+      <p class="hint">Nieuw hier? Kies <b>Nieuw Tijdkompas beginnen</b>.</p>`,
+    [["bestaand", "Ik heb er al een"], ["nieuw", "Nieuw Tijdkompas beginnen"]], "bestaand");
+}
+/** Na inloggen: een inlog van zonet (andere manier, zelfde adres) koppelen? (cloud.js: inlogHaak.koppelInlog) → true | false.
+ *  Nooit stil: wie het niet zelf was (bijv. een gedeelde computer), kiest Niet koppelen. */
+export async function koppelInlogVraag({ email = "", soort = "microsoft" } = {}) {
+  const naam = NAAM[soort] || "Microsoft";
+  return await keuzeVenster("koppelinlog", `Ook met ${naam} inloggen?`, `
+      <p style="margin-top:0">Net probeerde iemand in dit tabblad in te loggen met ${naam} (<b>${esc(email)}</b>). Dat adres hoort bij dit Tijdkompas.</p>
+      <p>Koppel je die ${naam}-inlog, dan kom je voortaan ook met ${naam} in dit Tijdkompas. <b>Was jij dat niet</b>, kies dan Niet koppelen.</p>`,
+    [["nee", "Niet koppelen"], ["ja", `${naam} koppelen`]], "nee") === "ja";
+}
+/** Een klein venster met een vraag en knoppen ([[antwoord, tekst], …]; de laatste is de hoofdknop). Sluiten (Esc, ×) = standaard. */
+function keuzeVenster(id, titel, inhoud, knoppen, standaard) {
+  return new Promise((klaar) => {
+    let d = document.getElementById(id);
+    if (!d) { d = document.createElement("dialog"); d.id = id; d.className = "cookiedlg cookievraag"; d.setAttribute("aria-labelledby", id + "Titel"); document.body.appendChild(d); }
+    let antwoord = standaard;
+    d.innerHTML = `<form method="dialog"><div class="dkop"><h2 id="${id}Titel">${esc(titel)}</h2><button type="button" class="sluit" data-keuze="${esc(standaard)}" aria-label="Sluiten">×</button></div>
+    <div class="dlijf">${inhoud}
+      <div class="ckknoppen">${knoppen.map(([a, t], i) => `<button type="button" class="knop${i === knoppen.length - 1 ? " prim" : ""}" data-keuze="${esc(a)}">${esc(t)}</button>`).join("")}</div>
+    </div></form>`;
+    const klik = (e) => { const b = e.target.closest("[data-keuze]"); if (!b) return; e.preventDefault(); antwoord = b.dataset.keuze; d.close(); };
+    const dicht = () => { d.removeEventListener("click", klik); d.removeEventListener("close", dicht); klaar(antwoord); };
+    d.addEventListener("click", klik); d.addEventListener("close", dicht);
+    if (!d.open) d.showModal?.();
+  });
 }
 
 // ---------- starten ----------

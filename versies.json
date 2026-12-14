@@ -1,6 +1,12 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 229, "datum": "2026-12-14", "wijzigingen": [
+      "Log je voor het eerst in met een Microsoft-account, dan vraagt Tijdkompas eerst: nieuw Tijdkompas, of heb je er al een? Heb je er al een (bijvoorbeeld met Google), dan word je weer uitgelogd zonder dat er iets is aangemaakt, met uitleg hoe je het Microsoft-account koppelt via Je account → Gelinkte accounts.",
+      "Heb je met hetzelfde e-mailadres al een Tijdkompas met Google en probeer je in te loggen met Microsoft, dan onthoudt Tijdkompas die inlog even (alleen in dit tabblad). Log je daarna in met Google, dan wordt Microsoft er meteen aan gekoppeld: voortaan kun je met allebei inloggen.",
+      "Bij Gelinkte accounts → ＋ Microsoft-account toevoegen met hetzelfde e-mailadres als je account: dat wordt nu een extra manier van inloggen op hetzelfde account, in plaats van een foutmelding.",
+      "Na inloggen met Microsoft staat bij Je account uitgelegd waarom Tijdkompas één keer om een bevestigingsmail vraagt."
+    ] },
     { "v": 228, "datum": "2026-12-14", "wijzigingen": [
       "Zolang je Google Drive of OneDrive niet (goed) gekoppeld is, staat er bovenin een melding: nog niet alles wordt in je eigen opslag bewaard. Tijdkompas bewaart je gegevens voor je privacy en controleerbaarheid in je eigen Google Drive of OneDrive. Met een knop koppel je hem meteen, of je gaat naar Instellingen → Agenda's & accounts → Je eigen opslag. Werkt je opslag, dan verdwijnt de melding vanzelf.",
       "Wil je iets gebruiken waarvoor je cookie-instellingen iets uit hebben staan (inloggen met Google of Microsoft, je eigen opslag, koppelingen, herstelpunten), dan zegt Tijdkompas dat nu met een venster: 'Dit kan nu niet door je cookie-instellingen', met Naar cookie-instellingen of Annuleren.",

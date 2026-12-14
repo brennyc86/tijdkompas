@@ -120,7 +120,61 @@ export function foutTekst(e) {
 export function login(soort) {
   if (gesloten) { herstelPagina(); return Promise.reject(new Error("Even geduld, Tijdkompas wordt opnieuw geladen…")); }
   if (!auth) return Promise.reject(new Error(cloudIngesteld() ? "Even geduld, inloggen wordt nog geladen…" : "Inloggen is nog niet geactiveerd"));
-  return A.signInWithPopup(auth, aanbieder(soort));
+  // v229: bestaat dit e-mailadres al met een andere manier van inloggen, dan het inlogbewijs onthouden: na de inlog met die andere
+  // manier (zelfde, bevestigde adres) koppelt Tijdkompas het eraan (koppelWachtendBewijs in aangemeld)
+  return A.signInWithPopup(auth, aanbieder(soort)).catch(e => { onthoudBewijs(e, soort, "inlog"); throw e; });
+}
+
+// ---------- v229: Microsoft-inlog netjes ----------
+/** app.js zet hier het venster "Nieuw Tijdkompas, of heb je er al een?" → "nieuw" | "bestaand" (tests vervangen dit) */
+export const inlogHaak = { nieuwAccount: async () => "nieuw", koppelInlog: async () => false };
+// Inlogbewijs van een poging met een e-mailadres dat al een Tijdkompas heeft met een andere manier van inloggen (auth/account-exists-
+// with-different-credential). Alleen in het geheugen van dit tabblad, hooguit 10 minuten, en maar één keer te gebruiken.
+// doel "inlog": na de inlog met de andere manier; "toevoegen": bij Gelinkte accounts → ＋ …-account toevoegen.
+let wachtBewijs = null;
+const BEWIJS_MAX = 10 * 60e3;
+const NAAM = { google: "Google", microsoft: "Microsoft" };
+function onthoudBewijs(e, soort, doel) {
+  if (!String(e?.code || "").includes("account-exists-with-different-credential")) return null;
+  let cred = null;
+  try { cred = (soort === "google" ? A.GoogleAuthProvider : A.OAuthProvider)?.credentialFromError?.(e) || null; } catch {}
+  const email = String(e?.customData?.email || "").toLowerCase();
+  wachtBewijs = cred && email ? { cred, email, soort, doel, t: Date.now() } : null;
+  return wachtBewijs;
+}
+/** Het wachtende bewijs (zonder het bewijs zelf), voor de uitleg op de welkomstpagina */
+export const wachtendBewijs = () => wachtBewijs && Date.now() - wachtBewijs.t < BEWIJS_MAX ? { email: wachtBewijs.email, soort: wachtBewijs.soort, doel: wachtBewijs.doel } : null;
+/** Pak het bewijs voor dit doel (en vergeet het: één keer). Alleen voor dezelfde, door de andere aanbieder bevestigde gebruiker. */
+function pakBewijs(doel, u) {
+  const w = wachtBewijs; if (!w || w.doel !== doel) return null;
+  wachtBewijs = null;
+  const email = String(u?.email || u?.providerData?.find(p => p.email)?.email || "").toLowerCase();
+  if (Date.now() - w.t > BEWIJS_MAX || !u?.emailVerified || email !== w.email) return null;
+  if ((u.providerData || []).some(p => p.providerId === (w.soort === "google" ? "google.com" : "microsoft.com"))) return null;   // heeft die al
+  return w;
+}
+/** Na inloggen: wacht er een inlogbewijs van hetzelfde adres (andere manier van inloggen), dan na een ja koppelen (linkWithCredential).
+ *  Altijd eerst vragen: wie op een gedeelde computer net vóór jou met een (werk)account met jouw adres probeerde in te loggen, mag er niet
+ *  stil bij komen. Loopt naast het laden (wacht niet op het antwoord). */
+async function koppelWachtendBewijs(u) {
+  const w = pakBewijs("inlog", u); if (!w) return;
+  let ja = false;
+  try { ja = await inlogHaak.koppelInlog({ email: w.email, soort: w.soort }); } catch {}
+  if (!ja || auth.currentUser?.uid !== u.uid) return;
+  try {
+    await A.linkWithCredential(u, w.cred);
+    cloud.gebruiker?.aanbieders?.push({ soort: w.soort, email: w.email });
+    cloud.inlogBericht = `Je ${NAAM[w.soort]}-inlog (${w.email}) is nu gekoppeld: je kunt voortaan ook met ${NAAM[w.soort]} inloggen.`;
+    meld();
+  } catch (e) {
+    cloud.inlogBericht = `${NAAM[w.soort]} koppelen lukte niet (${foutTekst(e) || e?.message || e}). Probeer het later bij Je account → Gelinkte accounts.`;
+    meld();
+  }
+}
+/** Uitloggen zonder Firestore af te sluiten (er is nog niets geladen), zodat je in dezelfde pagina opnieuw kunt inloggen */
+async function afmeldenZonderHerladen(uitleg) {
+  cloud.welkomMelding = uitleg;
+  await A.signOut(auth);
 }
 /** Het Firebase-ID-token van wie nu is ingelogd (voor het doorgeefluik), of null */
 export const idToken = () => auth?.currentUser ? auth.currentUser.getIdToken().catch(() => null) : Promise.resolve(null);
@@ -267,6 +321,7 @@ async function aangemeld(u) {
     foto: u.photoURL || "", geverifieerd: !!u.emailVerified, aanbieders: u.providerData.map(p => ({ soort: p.providerId === "google.com" ? "google" : p.providerId === "microsoft.com" ? "microsoft" : "email", email: p.email || "" })),
   };
   sessie.ik = u.uid; sessie.familie = [u.uid]; cloud.familie = [u.uid]; cloud.hoofdUid = null; sessie.email = cloud.gebruiker.email;
+  koppelWachtendBewijs(u).catch(() => {});   // v229: Microsoft-inlog (zelfde adres) die wachtte op deze inlog: vragen en koppelen
   meld();
   // v218: staat de bron op dit apparaat op "je map" (testversie), dan eerst het bestand uit je map lezen. Lukt dat niet, dan
   // stopt het hier: niets lezen of schrijven in Firestore voor je eigen gegevens, en zeker geen nieuw account beginnen.
@@ -302,7 +357,20 @@ async function aangemeld(u) {
       console.warn("Hoofd-Tijdkompas niet leesbaar", e);
     }
   }
-  if (!eigen.exists()) await eersteKeer();
+  if (!eigen.exists()) {
+    // v229: een nieuw Microsoft-account maakt niet stil een Tijdkompas aan: eerst vragen of je er al een hebt (bijv. met Google)
+    if (u.providerData.length && u.providerData.every(p => p.providerId === "microsoft.com")) {
+      let keuze = "nieuw";
+      try { keuze = await inlogHaak.nieuwAccount({ email: cloud.gebruiker.email }); } catch { keuze = "bestaand"; }
+      if (cloud.gebruiker?.uid !== u.uid || (auth.currentUser && auth.currentUser.uid !== u.uid)) return;   // intussen uitgelogd of met een ander account ingelogd
+      if (keuze !== "nieuw") {
+        await afmeldenZonderHerladen(`Je bent weer uitgelogd; er is niets aangemaakt. Log in met het account waarmee je Tijdkompas al gebruikt (bijvoorbeeld Inloggen met Google). `
+          + `Koppel daarna dit Microsoft-account (${cloud.gebruiker.email}) via Je account (rechtsboven) → Gelinkte accounts → ＋ Microsoft-account toevoegen: dan kom je met allebei in hetzelfde Tijdkompas.`);
+        return;
+      }
+    }
+    await eersteKeer();
+  }
   abonneer();
 }
 function afgemeld() {
@@ -580,8 +648,27 @@ export const isHoofd = () => !!cloud.gebruiker && !cloud.hoofdUid;
 export async function voegInlogToe(soort) {
   if (!tweede) throw new Error("Even geduld, inloggen wordt nog geladen…");
   if (!isHoofd()) throw new Error("Accounts toevoegen kan alleen als je inlogt met het hoofdaccount.");
-  const r = await A.signInWithPopup(tweede.auth, aanbieder(soort));
-  return koppelUitvoeren(r.user);
+  let r;
+  try { r = await A.signInWithPopup(tweede.auth, aanbieder(soort)); }
+  catch (e) {
+    // v229: dit e-mailadres heeft al een Tijdkompas met een andere manier van inloggen
+    const w = onthoudBewijs(e, soort, "toevoegen"); if (!w) throw e;
+    const ander = soort === "google" ? "Microsoft" : "Google";
+    if (w.email === cloud.gebruiker?.email && cloud.gebruiker?.geverifieerd && auth.currentUser) {
+      // dat ben jij zelf (zelfde, bevestigde adres als je account): dan is dit een extra manier van inloggen op je eigen account, geen tweede account
+      wachtBewijs = null;
+      await A.linkWithCredential(auth.currentUser, w.cred);
+      cloud.gebruiker.aanbieders.push({ soort, email: w.email });
+      return { email: w.email, lijsten: 0, methode: true, soort };
+    }
+    throw new Error(`${w.email} heeft al een Tijdkompas met ${ander}. Voeg dat account toe met ＋ ${ander}-account toevoegen (log in met ${ander}); de ${NAAM[soort]}-inlog komt er dan meteen bij.`);
+  }
+  // wachtte er een bewijs van een eerdere poging met hetzelfde adres (andere manier), dan dat er nu bij koppelen
+  const w = pakBewijs("toevoegen", r.user);
+  let extra = "";
+  if (w) { try { await A.linkWithCredential(r.user, w.cred); extra = w.soort; } catch (e) { console.warn("Inlogbewijs koppelen lukte niet", e); } }
+  const uit = await koppelUitvoeren(r.user);
+  return extra ? { ...uit, [extra]: true } : uit;
 }
 // b = het andere account, aangemeld in de tweede app (via popup of via een e-maillink)
 async function koppelUitvoeren(b) {

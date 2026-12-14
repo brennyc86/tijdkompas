@@ -153,6 +153,9 @@ jobs:
       - name: Test lokale gegevens overzetten naar je account (samenvoegen zonder dubbele, via de synchronisatie)
         working-directory: tests
         run: node overzetten.mjs
+      - name: Test inloggen met Microsoft (eerst vragen bij een nieuw account, zelfde e-mailadres koppelen)
+        working-directory: tests
+        run: node microsoft-inlog.mjs
   regels:
     # firestore.rules echt uitvoeren in de Firestore-emulator (Java) en controleren wie wat mag (tests/regels.mjs)
     runs-on: ubuntu-latest

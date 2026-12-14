@@ -2,7 +2,7 @@
 import "./kader.js";   // eerst: niet starten in een frame van een andere site (clickjacking)
 import { isTest, beleid, BEHEERDER_UITLEG } from "./omgeving.js";   // v192: test/testbv: balk bovenin, titel en manifest met de naam van de omgeving
 import { modus, mag, functieMag } from "./toestemming.js";   // v182: modus (cloud/lokaal/demo) en wat er bewaard mag worden; bewaakt de opslag vanaf het begin
-import { startWelkom, modusBalk, openWelkom, cookieVenster, toonWelkom, vraagCookies } from "./welkom.js";
+import { startWelkom, modusBalk, openWelkom, cookieVenster, toonWelkom, vraagCookies, nieuwAccountVraag, koppelInlogVraag } from "./welkom.js";
 import { opslag, bewaar, bewaarStil, KWADRANTEN, kwadrant, IMPACTVAKKEN, impactVak, isAi, aiStatus, AISTATUS, aiProject, aiAgent, agentNaam, HANDMATIG, HANDNAAM, isHandmatig, afwijkendVan, overzicht, project, taak, takenVan, projectVoortgang, isLang, deelprojecten, ouderVan, projectIcoon, zelfInTePlannen, allesVan,
          nieuweTaak, nieuwProject, werkBij, verwijder, koppel, rondAf, heropen, voorAfVan, linkInfo, kalibratie, uid, locatie, effectieveLocatie, sessie,
          map, submappen, lijstenIn, lijstenOnder, mappenOnder, mapPad, boom, lijstVolgorde, idsVan,
@@ -36,7 +36,7 @@ import { geheimStaat, opGeheimen, startGeheimen, kopieerNaarKluis, wissenMag, wi
 import { profielMag, isHoofdHier, opslagOpties, hoofdopslag, verbindingVoor, toegangStand, toegangNodig, toegangStaat, geefToegang, trekToegangIn, wachtrij, verwerkRij, rijOpruimen, famKluis, famKluisWachtwoord, kiesHoofdopslag, startProfiel, opProfiel, verhuisStand, verhuisVergeet } from "./profiel.js";   // v212: koppelen fase 2/3 (hoofdopslag, toegang, wachtrij)
 import { familieControle } from "./geheimen.js";
 import { kluis, kluisStart, kluisMaak, kluisOpen, kluisDicht, kluisVernieuw, kluisWachtwoordZet, kluisZonderWachtwoord, kluisOpnieuw, itemErbij, itemWeg, itemWaarde, neemOver, opKluis, SOORTEN as KLUISSOORTEN } from "./kluis.js";   // v201: sleutelkluis
-import { appStaat, laadFouten, allesEchtGeladen, alleAgenten, aiSein, seinVastleggen, aiLijstMag, aiGedeeldAan, lijstAlleenFamilie, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieBotsKeuzes, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, losVanHoofd, losVanHoofdMogelijk, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink,
+import { appStaat, laadFouten, allesEchtGeladen, alleAgenten, aiSein, seinVastleggen, aiLijstMag, aiGedeeldAan, lijstAlleenFamilie, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieBotsKeuzes, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, losVanHoofd, losVanHoofdMogelijk, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink, inlogHaak, wachtendBewijs,
          koppel as koppelStaat, vraagKoppelcode, gebruikKoppelcode, beantwoordKoppel, stopKoppelcode, stuurBevestiging, controleerBevestiging } from "./cloud.js";
 familieHaak.agenda = familieAgenda;
 familieHaak.instVan = (o) => (ingelogd() && gelinkteInfo(o)?.inst) || null;
@@ -809,6 +809,8 @@ function famAgendaLater() {
 document.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.matches?.(".afrij[data-id], .afdag .groepkop[data-id]")) { e.preventDefault(); e.target.click(); } });
 document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.id === "inlogMail") { e.preventDefault(); e.target.closest("div").parentElement.querySelector("[data-actie=mailLink]")?.click(); } }, true);
 opCloud(() => {
+  // v229: Microsoft-inlog (zelfde e-mailadres) gekoppeld na de inlog met Google, of dat lukte niet
+  if (cloud.inlogBericht) { const t = cloud.inlogBericht; cloud.inlogBericht = ""; setTimeout(() => toast(t), 300); }
   if (cloud.koppelResultaat) { const r = cloud.koppelResultaat; cloud.koppelResultaat = null;
     setTimeout(() => toast(r.geweigerd ? `${r.email} heeft het linken geweigerd` : `${r.email} is nu gelinkt`), 300); }
   // niet hertekenen terwijl je een koppelcode intypt
@@ -4244,6 +4246,7 @@ function accountBlok() {
       <button type="button" class="knop klein" data-actie="uitloggen">Uitloggen</button></div>
     ${g.geverifieerd ? "" : `<div class="paneel" data-familie style="margin-top:10px">✉️ Je e-mailadres <b>${esc(g.email)}</b> is nog niet bevestigd.
       Dat is nodig om uitnodigingen te zien en accounts te linken (zo kan niemand zich als jou voordoen).
+      ${(g.aanbieders || []).some(a => a.soort === "microsoft") && !(g.aanbieders || []).some(a => a.soort === "google") ? `<div class="hint" style="margin-top:6px">Waarom bij Microsoft? Microsoft geeft bij het inloggen niet door dat je e-mailadres gecontroleerd is (bij een werk- of schoolaccount kan de beheerder elk adres invullen). Daarom vraagt Tijdkompas één keer om een bevestigingsmail. Je eigen planning werkt ook zonder.</div>` : ""}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button type="button" class="knop klein prim" data-actie="mailBevestig">Bevestigingsmail sturen</button>
       <button type="button" class="knop klein" data-actie="mailBevestigd">Ik heb op de link geklikt</button></div></div>`}
     ${familieBlok()}`;
@@ -4425,8 +4428,11 @@ function accountActie(a, w, klaar) {
       .then(m => toast(`Link gestuurd naar ${m}. Open die mail in deze browser, dan wordt het account gekoppeld.`)).catch(e => toast(foutTekst(e)));
   } else if (a === "inlogBij") {
     voegInlogToe(w).then(r => {
+      // v229: zelfde e-mailadres als je account: geen tweede account, maar een extra manier van inloggen
+      if (r.methode) { toast(`Je kunt nu ook met ${r.soort === "google" ? "Google" : "Microsoft"} inloggen (${r.email}) — hetzelfde account, niets dubbel.`); render(); if (dlg.open) $("#accountKnop").click(); return; }
       const mee = [r.lijsten ? `${r.lijsten} lijsten` : "", r.extra ? "agenda's, takenlijsten en koppelingen" : ""].filter(Boolean).join(" en ");
-      toast(`${r.email} is nu gelinkt${mee ? ` — ${mee} zijn meegekomen` : ""}. Geef dat account bij Instellingen → Overig eigen kleuren.`);
+      const ook = r.microsoft || r.google ? ` Je ${r.microsoft ? "Microsoft" : "Google"}-inlog met dat adres hoort er nu ook bij.` : "";
+      toast(`${r.email} is nu gelinkt${mee ? ` — ${mee} zijn meegekomen` : ""}.${ook} Geef dat account bij Instellingen → Overig eigen kleuren.`);
       render(); if (dlg.open) $("#accountKnop").click();
     }).catch(e => toast(foutTekst(e)));
   } else if (a === "inlogWeg") {
@@ -7810,7 +7816,8 @@ startGeheimen();
 if (modus === "cloud") startProfiel();   // v212: hoofdopslag, toegang tot de opslag van je andere account, wachtrij (koppelen fase 2/3)
 { let t = null; opslag.luister(() => { clearTimeout(t); t = setTimeout(() => kopieerNaarKluis(), 60e3); }); }
 startWelkom({ cloud, opCloud, cloudStart, login, foutTekst, uitloggen, toast, render, verbindingen: alleVerbindingen, voorbereiden, koppelingenWeg: vergeetSleutels,
-  accountVenster: () => $("#accountKnop").click() });
+  accountVenster: () => $("#accountKnop").click(), wachtendBewijs });
+inlogHaak.nieuwAccount = nieuwAccountVraag; inlogHaak.koppelInlog = koppelInlogVraag;   // v229: nieuw Microsoft-account -> eerst vragen of je al een Tijdkompas hebt
 verbindingen().filter(isVerlopen).forEach(v => verlopenSessies.set(v.id, v));
 // Google geeft een toegangssleutel die een uur geldig is, en een nieuwe vragen mag alleen tijdens een klik (pop-upregels).
 // Daarom: bij je eerstvolgende klik of toets, als een Google-koppeling (bijna) verlopen is, ongemerkt een nieuwe sleutel vragen.
