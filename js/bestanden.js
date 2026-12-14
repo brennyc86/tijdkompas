@@ -12,13 +12,15 @@
 // KV worden vanzelf naar je map gekopieerd (teruggelezen en gecontroleerd); weghalen uit KV doe je zelf, na akkoord.
 // v223: zolang er een kopie bij Tijdkompas staat, leest en opent Tijdkompas die (de oude bron); je map is dan de terugval.
 // Weghalen uit KV kan op live nog niet (opruimenMag).
+// v224 (testversie, beleid.bestandenAlleenMap: alleen op test.tijdkompas.nl): bestanden alleen uit je eigen map lezen en openen;
+// de kopie bij Tijdkompas alleen nog om naar je map te kopiëren (alleenUitMap, bestandInJeMap). Live blijft v223.
 // Toegang tot de kopie bij Tijdkompas regelt Firebase: het doorgeefluik leest de taak met jouw inlog.
 import { CONFIG } from "./config.js";
 import { idToken, lijstAlleenFamilie, opAiLink, workerKan, cloud } from "./cloud.js";
 import { GRENS, veiligBestandId } from "./veilig.js";
 import { actueel, bewaar, opslag } from "./data.js";
-import { schil, schilVerbindingen, eigenOpslagMag, bestandNaarMap, bestandUitMap, bestandUitMapWeg, zoekBestandInMap, bestandIdInMap, schilHaak, dienstNaam } from "./schil.js";
-import { isTest } from "./omgeving.js";
+import { schil, schilVerbindingen, eigenOpslagMag, bestandNaarMap, bestandUitMap, bestandUitMapWeg, zoekBestandInMap, bestandIdInMap, bestandOpFid, schilHaak, dienstNaam } from "./schil.js";
+import { isTest, beleid } from "./omgeving.js";
 import { VerlopenFout, isNetwerkFout, isToestemmingFout, verbindingen } from "./koppeling.js";
 
 export const BESTAND_MAX = 20 * 1000 * 1000;   // KV: hooguit 25 MiB per waarde; wij houden marge (ook voor je map: zelfde grens)
@@ -71,6 +73,8 @@ export function bestandenKunnen(x, { ingelogd, lijst }) {
   if (!lijst || lijst.opslag) return "Deze lijst staat in je eigen Drive/OneDrive; bestanden kunnen alleen bij lijsten in je Tijdkompas.";
   if ((x?.bestanden || []).length >= GRENS.bestanden) return `Hooguit ${GRENS.bestanden} bestanden per taak.`;
   const map = mapVoorBestanden(), kv = kopieBijTijdkompasNodig({ ...x, overzicht: lijst.id });
+  // v224: opent Tijdkompas bestanden alleen uit je map, dan zonder map ook geen nieuwe bestanden (die zou je niet kunnen openen)
+  if (!map && alleenUitMap()) return "Bestanden staan alleen in je eigen map. Zet eerst 'Je eigen opslag' aan (Instellingen → Agenda's & accounts → Je eigen opslag).";
   if (!CONFIG.icsProxy && (kv || !map)) return "Bestanden werken hier alleen met je eigen map (Instellingen → Je eigen opslag).";
   return "";
 }
@@ -250,8 +254,20 @@ async function uitTijdkompas(x, b) {
   if (!CONFIG.icsProxy) throw new Error("het doorgeefluik (Worker tijdkompas-agenda) staat hier niet aan");
   if (!(await workerKan("bestand-cors"))) throw new Error("het doorgeefluik (Worker tijdkompas-agenda) is nog niet bijgewerkt om bestanden aan de app te geven");
   const r = await fetch(await bestandLink(x, b.id) + "&dl=1");
-  if (!r.ok) throw new Error(`„${b.naam}” kon niet worden opgehaald (${r.status})`);
+  if (!r.ok) { const e = new Error(`„${b.naam}” kon niet worden opgehaald (${r.status})`); e.status = r.status; throw e; }
   return new Uint8Array(await r.arrayBuffer());
+}
+/** v224: link om de kopie bij Tijdkompas te openen (live, volgorde van v223). De Worker ondertekent ook een link naar een kopie die
+ *  al weg is; tot v223 kwam dan pas in het nieuwe tabblad "Bestand bestaat niet (meer)", zonder terugval op je map. Kan de Worker
+ *  bestanden aan de app geven (bestand-cors), dan eerst kijken of de kopie er nog is (HEAD, zonder de inhoud); weg → fout, zodat de
+ *  app je map opent (wijze.terug). Lukt dat kijken niet (oude Worker, netwerk), dan de link zoals in v223. */
+export async function kvOpenLink(x, b, { dl = false } = {}) {
+  const url = await bestandLink(x, b.id);
+  if (await workerKan("bestand-cors").catch(() => false)) {
+    const r = await fetch(url, { method: "HEAD" }).catch(() => null);
+    if (r && (r.status === 404 || r.status === 410)) { const e = new Error(`„${b.naam}” staat niet (meer) bij Tijdkompas`); e.status = r.status; throw e; }
+  }
+  return url + (dl ? "&dl=1" : "");
 }
 /** Het bestand uit je map lezen (op fid, anders zoeken op bestand-id; ook uit de prullenbak) → Uint8Array of null */
 async function uitMap(v, b) {
@@ -259,8 +275,9 @@ async function uitMap(v, b) {
   if (!u) { fid = (await zoekBestandInMap(v, b.id))?.fid; u = fid ? await bestandUitMap(v, fid) : null; }
   return u;
 }
-/** Inhoud van een bestand → Uint8Array. v223: eerst de kopie bij Tijdkompas (als die er is), dan je map als terugval. */
-export async function bestandBytes(x, b) {
+/** Inhoud om te kopiëren (en op live ook om te tonen) → Uint8Array. v223: eerst de kopie bij Tijdkompas (als die er is), dan je
+ *  map als terugval. v224: met alleenUitMap alleen nog om naar (of van) je map te kopiëren; tonen gaat dan via bestandBytes. */
+async function leesVoorKopie(x, b) {
   const v = verbindingVan(b);
   let kvFout = null;
   if (staatBijTijdkompas(b)) {
@@ -275,6 +292,17 @@ export async function bestandBytes(x, b) {
   }
   throw new Error(`„${b.naam}” staat in de map van ${String(b.map || "").replace(/^\w+:/, "")}; koppel die map op dit apparaat (Instellingen → Je eigen opslag)`);
 }
+/** Inhoud van een bestand om te tonen of te downloaden → Uint8Array.
+ *  v224 (alleenUitMap, testversie): alleen uit je eigen map; staat het er nog niet, dan eerst erheen kopiëren (bestandInJeMap).
+ *  Anders (live): v223, eerst de kopie bij Tijdkompas (als die er is), dan je map als terugval. */
+export async function bestandBytes(x, b) {
+  if (!alleenUitMap()) return leesVoorKopie(x, b);
+  const p = await bestandInJeMap(x, b);
+  let u;
+  try { u = await bestandUitMap(p.v, p.fid); } catch (e) { throw alsMapFout(e, b, p.v); }
+  if (!u) throw prullenbakFout(b, p.v);
+  return u;
+}
 /** Hoe open je dit bestand in je map? → { via: "web" | "map", v?, url? } of null */
 function mapWijze(b) {
   const v = verbindingVan(b);
@@ -284,12 +312,118 @@ function mapWijze(b) {
   return null;
 }
 /** Hoe open je dit bestand? → { via: "kv", terug? } | { via: "map" | "web", v?, url? } | { via: "", reden }.
- *  v223: staat er een kopie bij Tijdkompas, dan die (via "kv"); terug = de plek in je map, voor als de kopie niet te openen is. */
-export function bestandOpenWijze(b) {
+ *  v223: staat er een kopie bij Tijdkompas, dan die (via "kv"); terug = de plek in je map, voor als de kopie niet te openen is.
+ *  v224 (alleenUitMap): { via: "jemap", v } (open met bestandInJeMap(x, b): eerst naar je map als het er nog niet staat) of
+ *  { via: "", reden, actie }; nooit "kv". x = de taak (eigen lijst of een lijst die iemand met je deelt). */
+export function bestandOpenWijze(b, x = null) {
+  if (alleenUitMap()) return mapOpenWijze(b, x);
   const m = mapWijze(b);
   if (staatBijTijdkompas(b)) return m ? { via: "kv", terug: m } : { via: "kv" };
   if (m) return m;
   return { via: "", reden: `„${b?.naam || "bestand"}” staat in de map van ${String(b?.map || "").replace(/^\w+:/, "") || "een ander account"}; koppel die map op dit apparaat (Instellingen → Je eigen opslag)` };
+}
+
+// ---------- v224: alleen uit je eigen map (testversie) ----------
+/**
+ * v224 (Brendan, 14 dec 2026: een testversie die bestanden niet meer uit de oude bron leest). Staat beleid.bestandenAlleenMap aan
+ * (js/omgeving.js: test aan, live uit), dan leest en opent Tijdkompas een bestand alleen uit je eigen map (Google Drive: Tijdkompas ›
+ * Bestanden; OneDrive: Apps › Tijdkompas › Bestanden). De kopie bij Tijdkompas (Workers KV) wordt dan alleen nog gelezen om een
+ * bestand naar je map te kopiëren, nooit om het te tonen. Een kopie bij Tijdkompas blijft waar een ander erbij moet (gedeelde lijst,
+ * taak op de AI-link); jij opent ook die uit je map. In een beheerde omgeving (geen eigen opslag) nooit.
+ */
+export const alleenUitMap = () => !!beleid.bestandenAlleenMap && eigenOpslagMag();
+/** v224: een bestand is niet uit je map te openen. actie = wat je kunt doen: "toestemming" (Google: één keer opnieuw toestemming
+ *  geven; verbinding + doel), "koppelen" (Instellingen → Je eigen opslag), "prullenbak" (zelf terugzetten; prullenbak = link als
+ *  die er is), "" (straks opnieuw proberen) */
+export class MapBestandFout extends Error {
+  constructor(tekst, { actie = "", v = null, doel = "map", prullenbak = "" } = {}) {
+    super(tekst); this.name = "MapBestandFout"; this.actie = actie; this.verbinding = v; this.doel = doel; this.prullenbak = prullenbak;
+  }
+}
+const PRULLENBAK = { google: "https://drive.google.com/drive/trash" };
+const korteDienst = (v) => v?.soort === "ms" ? "OneDrive" : "Google Drive";
+const plekNaam = (v) => v?.soort === "ms" ? "OneDrive (Apps › Tijdkompas › Bestanden)" : "Google Drive (map Tijdkompas › Bestanden)";
+const prullenbakFout = (b, v) => new MapBestandFout(`„${b?.naam || "bestand"}” staat niet (meer) in je ${plekNaam(v)}, en er is geen kopie om het terug te zetten. Kijk in de prullenbak van ${korteDienst(v)}, zet het daar terug en open het opnieuw.`,
+  { actie: "prullenbak", v, prullenbak: PRULLENBAK[v?.soort] || "" });
+/** Een fout bij je map → MapBestandFout met wat er mis is en wat je kunt doen */
+function alsMapFout(e, b, v) {
+  if (e instanceof MapBestandFout) return e;
+  const naam = `„${b?.naam || "bestand"}”`;
+  if (isToestemmingFout(e) && v?.id) schil.toestemming[v.id] = e.doel || "map";   // dan staat de knop ook in Instellingen → Je eigen opslag
+  if (isToestemmingFout(e)) return new MapBestandFout(`${naam} kan niet uit je map worden geopend: Google gaf Tijdkompas geen toegang (meer) tot je map Tijdkompas van ${v?.email || "dit account"}. Geef één keer opnieuw toestemming (Instellingen → Agenda's & accounts → Je eigen opslag → Toestemming geven).`,
+    { actie: "toestemming", v, doel: e.doel || "map" });
+  if (e instanceof VerlopenFout) return new MapBestandFout(`${naam} kan niet uit je map worden geopend: de koppeling met je ${korteDienst(v)}${v?.email ? ` (${v.email})` : ""} is verlopen. Koppel hem opnieuw: Instellingen → Agenda's & accounts → Je eigen opslag.`, { actie: "koppelen", v });
+  if (isNetwerkFout(e)) return new MapBestandFout(`${naam} kan nu niet uit je map worden geopend: ${korteDienst(v)} is even niet bereikbaar (geen internet?). Probeer het zo opnieuw.`, { v });
+  return new MapBestandFout(`${naam} kan niet uit je map worden geopend: ${kort(e)}`, { v });
+}
+const eigenLijst = (x) => !x || lijstAlleenFamilie(lijstVan(x));
+/** v224: uit welke map open je dit bestand? → { via: "jemap", v } of { via: "", reden, actie } */
+function mapOpenWijze(b, x) {
+  const naam = `„${b?.naam || "bestand"}”`, vb = verbindingVan(b);
+  if (vb) return { via: "jemap", v: vb };
+  // in de map van een ander account van jezelf (bijv. een werkaccount) dat hier niet gekoppeld is: niet naar deze map kopiëren
+  if (b?.map && eigenLijst(x)) return { via: "", actie: "koppelen", reden: `${naam} staat in de map van ${String(b.map).replace(/^\w+:/, "")}; koppel die map op dit apparaat (Instellingen → Agenda's & accounts → Je eigen opslag)` };
+  const v = mapVoorBestanden();
+  if (!v) return { via: "", actie: "koppelen", reden: `${naam} opent alleen uit je eigen map, en op dit apparaat is nog geen map gekoppeld. Zet 'Je eigen opslag' aan (Instellingen → Agenda's & accounts → Je eigen opslag); daarna zet Tijdkompas het bestand erin.` };
+  return { via: "jemap", v };   // nog niet in je map (alleen bij Tijdkompas, of uit een lijst van een ander): eerst erheen kopiëren
+}
+const inMapMemo = new Map();   // "verbinding|bestand-id" → fid in die map (deze sessie; zoeken op bestand-id loopt bij Google even achter)
+const bezigMet = new Map();    // "verbinding|bestand-id" → Promise: nooit twee kopieën tegelijk van hetzelfde bestand naar dezelfde map
+function eenKeer(sleutel, f) {
+  if (bezigMet.has(sleutel)) return bezigMet.get(sleutel);
+  const p = (async () => f())().finally(() => bezigMet.delete(sleutel));
+  bezigMet.set(sleutel, p);
+  return p;
+}
+/**
+ * v224: zorg dat dit bestand in je eigen map staat en geef de plek → { v, fid, web, gekopieerd, bron } (bron: "kv" | "prullenbak").
+ *  1. de map: waar het bestand volgens de taak staat (als die hier gekoppeld is), anders je eigen map (bestand dat nog alleen bij
+ *     Tijdkompas staat, of uit een lijst die iemand met je deelt);
+ *  2. staat het daar (op fid: direct; anders op bestand-id), niet in de prullenbak → klaar; er wordt niets gekopieerd of uit de
+ *     kopie bij Tijdkompas gelezen;
+ *  3. anders eerst erheen kopiëren: uit de kopie bij Tijdkompas (alleen om te kopiëren), of uit de prullenbak van je map (Google;
+ *     het staat daarna weer gewoon in je map), teruggelezen en vergeleken. In je eigen lijsten komt de plek in de taak; bij een
+ *     lijst van een ander verandert er aan de taak niets (zoals bij het kopiëren van gedeelde lijsten, v217);
+ *  4. lukt het niet → MapBestandFout met wat er mis is en wat je kunt doen.
+ */
+export async function bestandInJeMap(x, b) {
+  const w = mapOpenWijze(b, x);
+  if (!w.via) throw new MapBestandFout(w.reden, { actie: w.actie });
+  const v = w.v, sleutel = v.id + "|" + b.id, eigen = eigenLijst(x) && (!b.map || b.map === v.id);
+  try {
+    let er = null, weg = null;
+    const fid = (b.map === v.id && b.fid) || inMapMemo.get(sleutel);
+    if (fid) { const f = await bestandOpFid(v, fid); if (f && !f.trashed) er = f; else if (f) weg = f; }
+    if (!er) { const z = await zoekBestandInMap(v, b.id); if (z && !z.trashed) er = z; else if (z && !weg) weg = z; }
+    if (er) {
+      inMapMemo.set(sleutel, er.fid);
+      if (eigen && b.map === v.id && b.fid !== er.fid && zetBij(x, b.id, { fid: er.fid, ...(er.web ? { web: er.web } : {}) })) bewaar();
+      return { v, fid: er.fid, web: er.web || (b.map === v.id ? b.web || "" : ""), gekopieerd: false, bron: "" };
+    }
+    // de hele map Tijdkompas staat in de prullenbak (Google): niet losse bestanden eruit halen, eerst de map terug
+    if (weg && v.soort === "google" && schil.prullenbak[v.id])
+      throw new MapBestandFout(`„${b.naam}” staat in je oude map Tijdkompas, en die staat in de prullenbak van Google Drive. Zet de map terug: Instellingen → Agenda's & accounts → Je eigen opslag → Oude map terugzetten.`, { actie: "koppelen", v });
+    // niet (meer) in je map: eerst erheen kopiëren
+    const m = await eenKeer(sleutel, async () => {
+      let bytes = null, bron = "", kvFout = null;
+      if (staatBijTijdkompas(b) && CONFIG.icsProxy) {
+        try {
+          bytes = await uitTijdkompas(x, b); bron = "kv";
+          if (b.grootte && bytes.length !== b.grootte) throw new Error(`„${b.naam}” kwam niet compleet binnen`);
+        } catch (e) { bytes = null; kvFout = e; }
+      }
+      if (!bytes && weg) { bytes = await bestandUitMap(v, weg.fid); bron = "prullenbak"; }
+      if (!bytes) {
+        if (kvFout && kvFout.status !== 404 && kvFout.status !== 410)
+          throw new MapBestandFout(`„${b.naam}” staat nog niet in je ${plekNaam(v)}, en kopiëren lukte nu niet: ${kort(kvFout)}. Tijdkompas probeert het vanzelf opnieuw; probeer het straks nog eens.`, { v });
+        throw prullenbakFout(b, v);
+      }
+      return { ...(await naarMapGecontroleerd(v, b.id, b.naam, bytes, b.type)), bron };
+    });
+    inMapMemo.set(sleutel, m.fid);
+    if (eigen && zetBij(x, b.id, { map: m.map, fid: m.fid, ...(m.web ? { web: m.web } : {}), h: m.h, ...(b.map ? {} : { kv: true }) })) bewaar();
+    return { v, fid: m.fid, web: m.web || "", gekopieerd: true, bron: m.bron || "kv" };
+  } catch (e) { throw alsMapFout(e, b, v); }
 }
 
 // ---------- v216: bestaande bestanden naar je map, en de kopieën bij Tijdkompas opruimen ----------
@@ -354,14 +488,18 @@ export function bestandenBijwerken({ handmatig = false } = {}) {
       for (const x of eigenItems()) for (const b of [...x.bestanden]) {
         if (geweigerd) break;
         try {
-          if (!b.map && kanCors) {                             // 1. van Tijdkompas naar je map
-            const bytes = await bestandBytes(x, b);
-            if (b.grootte && bytes.length !== b.grootte) throw new Error(`„${b.naam}” kwam niet compleet binnen`);
-            const m = await naarMapGecontroleerd(v, b.id, b.naam, bytes, b.type);
-            if (zetBij(x, b.id, { ...m, kv: true })) { bewaar(); gekopieerd++; }
+          const nu = (actueel(x)?.bestanden || []).find(y => y.id === b.id) || b;   // v224: misschien net bij het openen gekopieerd
+          if (!nu.map && kanCors) {                            // 1. van Tijdkompas naar je map
+            const m = await eenKeer(v.id + "|" + b.id, async () => {
+              const bytes = await leesVoorKopie(x, b);
+              if (b.grootte && bytes.length !== b.grootte) throw new Error(`„${b.naam}” kwam niet compleet binnen`);
+              return naarMapGecontroleerd(v, b.id, b.naam, bytes, b.type);
+            });
+            inMapMemo.set(v.id + "|" + b.id, m.fid);
+            if (zetBij(x, b.id, { map: m.map, fid: m.fid, ...(m.web ? { web: m.web } : {}), h: m.h, kv: true })) { bewaar(); gekopieerd++; }
           } else if (b.map && !staatBijTijdkompas(b) && kopieBijTijdkompasNodig(x) === "AI-agent" && CONFIG.icsProxy) {   // 2. de agent moet erbij
             const bv = verbindingVan(b); if (!bv) continue;
-            const bytes = await bestandBytes(x, b);
+            const bytes = await leesVoorKopie(x, b);
             const file = typeof File !== "undefined" ? new File([bytes], b.naam, { type: b.type }) : new Blob([bytes], { type: b.type });
             const nieuw = await naarTijdkompas(actueel(x), file, b.naam);
             if (zetBij(x, b.id, { id: nieuw.id, kv: true })) { bewaar(); await bestandIdInMap(bv, b.fid, nieuw.id).catch(() => {}); }
@@ -378,7 +516,11 @@ export function bestandenBijwerken({ handmatig = false } = {}) {
       if (kanCors && !geweigerd) for (const x of gedeeldeItems()) for (const b of x.bestanden) {
         if (gedeeldKlaar.has(b.id) || geweigerd) continue;
         try {
-          if (!(await zoekBestandInMap(v, b.id))) { await naarMapGecontroleerd(v, b.id, b.naam, await bestandBytes(x, b), b.type); gekopieerd++; }
+          const sl = v.id + "|" + b.id;
+          if (!inMapMemo.has(sl) && !(await zoekBestandInMap(v, b.id))) {
+            const m = await eenKeer(sl, async () => naarMapGecontroleerd(v, b.id, b.naam, await leesVoorKopie(x, b), b.type));
+            inMapMemo.set(sl, m.fid); gekopieerd++;
+          }
           gedeeldKlaar.add(b.id);
         } catch (e) { if (e instanceof VerlopenFout) throw e; if (isToestemmingFout(e)) { geweigerd = e; break; } fout(b, e, " (gedeelde lijst)"); }
       }
@@ -406,8 +548,9 @@ export async function bestandenHerstel(ids) {
   for (const x of [...eigenItems(), ...gedeeldeItems()]) for (const b of [...x.bestanden]) {
     if (!ids.has(b.id) || !b.map) continue;
     try {
-      const bytes = await bestandBytes(x, b);
-      const m = await naarMapGecontroleerd(v, b.id, b.naam, bytes, b.type);
+      // om te kopiëren: ook uit de kopie bij Tijdkompas (v224: ook met alleenUitMap); nooit tegelijk met openen hetzelfde bestand
+      const m = await eenKeer(v.id + "|" + b.id, async () => naarMapGecontroleerd(v, b.id, b.naam, await leesVoorKopie(x, b), b.type));
+      inMapMemo.set(v.id + "|" + b.id, m.fid);
       if (lijstAlleenFamilie(lijstVan(x)) && zetBij(x, b.id, { map: m.map, fid: m.fid, ...(m.web ? { web: m.web } : {}), h: m.h })) bewaar();
       gelukt.push(b.naam);
     } catch (e) {

@@ -284,8 +284,10 @@ console.log("V5 nieuw bestand bij een eigen taak: alleen in je map (in delen), e
     await S.bestandNaarMap(v, b.id, "tekening-nieuw.pdf", groot.slice(0, 1000), "application/pdf");
     const n = MS ? [...od.inhoud.keys()].filter(p => p.startsWith(`Bestanden/${b.id}/`)).length : [...drive.values()].filter(f => !f.trashed && f.appProperties?.bestand === b.id).length;
     if (n !== 1) fout(`V5: ${n} bestanden met hetzelfde id in je map`);
-    const w = B.bestandOpenWijze(T("t2").bestanden.find(x => x.id === b.id));
-    if (w.via !== "web" || !/^https:\/\/(drive\.google\.com|onedrive\.live\.com)\//.test(w.url || "")) fout("V5: openen niet via je " + (MS ? "OneDrive" : "Drive") + ": " + JSON.stringify(w));
+    // v224: dit is test.tijdkompas.nl: openen alleen uit je map (bestandInJeMap geeft de plek in je Drive/OneDrive)
+    const bb = T("t2").bestanden.find(x => x.id === b.id), w = B.bestandOpenWijze(bb, T("t2"));
+    const p = w.via === "jemap" ? await B.bestandInJeMap(T("t2"), bb) : null;
+    if (!p || p.gekopieerd || !/^https:\/\/(drive\.google\.com|onedrive\.live\.com)\//.test(p.web || "")) fout("V5: openen niet via je " + (MS ? "OneDrive" : "Drive") + ": " + JSON.stringify([w, p]));
   }
   if (fouten.length === f0) ok("5 MB in delen naar je map, teruggelezen; opnieuw met een andere naam = hetzelfde bestand; openen in je " + (MS ? "OneDrive" : "Drive"));
 

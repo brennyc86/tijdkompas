@@ -210,6 +210,8 @@ dialog form{display:flex;flex-direction:column;max-height:calc(100vh - 40px)}
 .linkrij input{flex:1;padding:4px 8px}
 .bestandrij .linkknop{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;background:none;border:0;padding:6px 0;min-height:32px;color:var(--accent,inherit);font:inherit;cursor:pointer;text-decoration:underline}
 .bestandrij .hint{white-space:nowrap}
+.bestandrij{flex-wrap:wrap}   /* v224: op een smal scherm schuift de rest naar een tweede regel (de bestandsnaam werd anders 0 px breed); de regel 'waar staat dit bestand' (metplek) staat eronder */
+.bestandrij .bestandplek{flex:1 0 100%;white-space:normal;font-size:12px;padding-left:26px;margin-top:-4px}
 .bestandkies{flex-wrap:wrap;background:none;padding:6px 0}
 .bestandkies label.knop{cursor:pointer}
 .x{background:none;border:0;color:var(--zacht);cursor:pointer;font-size:16px;padding:0 4px}

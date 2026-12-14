@@ -41,8 +41,12 @@ async function doe(actie, tekst = "") {
   if (!tabs.length) return null;
   const tab = (tabs.find(t => t.zichtbaar) || tabs[0]).tab, vraag = nieuweVraag();
   return new Promise((klaarMet) => {
-    const luister = (e) => { const m = e.data; if (m?.soort === "gedaan" && m.vraag === vraag) { kanaal.removeEventListener("message", luister); clearTimeout(h); klaarMet({ ok: !!m.ok, tekst: String(m.tekst || "") }); } };
-    const h = setTimeout(() => { kanaal.removeEventListener("message", luister); klaarMet(null); }, 6000);
+    const stop = () => { kanaal.removeEventListener("message", luister); klaarMet(null); };
+    // v224: "bezig" = het Tijdkompas-tabblad werkt eraan (bijv. een bestand eerst naar je map kopiëren); dan langer wachten
+    const luister = (e) => { const m = e.data; if (m?.vraag !== vraag) return;
+      if (m.soort === "bezig") { clearTimeout(h); h = setTimeout(stop, 120e3); return; }
+      if (m.soort === "gedaan") { kanaal.removeEventListener("message", luister); clearTimeout(h); klaarMet({ ok: !!m.ok, tekst: String(m.tekst || "") }); } };
+    let h = setTimeout(stop, 6000);
     kanaal.addEventListener("message", luister);
     kanaal.postMessage({ soort: "doe", aan: tab, id, vraag, actie, tekst });
   });
@@ -56,6 +60,8 @@ async function bestandOpenen(bid, naam, tonen) {
   const url = r?.ok && (/^https:\/\/[^/]+\/bestand\/[A-Za-z0-9_-]+\/b[a-z0-9]+\?/.test(r.tekst) || veiligeMapLink(r.tekst)) ? r.tekst : "";
   if (!url) { w?.close(); if (!r) geenTijdkompas(); else meld(r.tekst || "Het bestand kon niet worden geopend.", "fout"); return; }
   if (w) { w.opener = null; w.location.replace(url); }
+  // v224: een link naar je eigen map (Drive/OneDrive) is geen download: niet dit tabblad erheen sturen, maar een knop om hem te openen
+  else if (veiligeMapLink(url)) { const m = meld(`„${naam}” staat in je eigen map. `); m.append(link(/\.google\.com$/.test(new URL(url).hostname) ? "Openen in Google Drive ↗" : "Openen in OneDrive ↗", url)); }
   else { const a = document.createElement("a"); a.href = url; a.rel = "noopener"; a.target = tonen ? "_blank" : ""; document.body.append(a); a.click(); a.remove(); }
 }
 function geenTijdkompas() {

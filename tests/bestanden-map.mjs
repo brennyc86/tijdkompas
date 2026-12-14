@@ -306,11 +306,14 @@ await naCloud();
 console.log("H  openen, downloaden en weghalen");
 {
   const x = T("t2"), b = x.bestanden[0];
-  // v223: staat er (ook) een kopie bij Tijdkompas (hier: AI-taak), dan die openen; je Drive is de terugval
-  const w = B.bestandOpenWijze(b);
-  if (w.via !== "kv" || w.terug?.via !== "web" || !/^https:\/\/drive\.google\.com\//.test(w.terug?.url)) fout("H: kopie bij Tijdkompas niet eerst, of geen terugval naar je Drive: " + JSON.stringify(w));
-  const wm = B.bestandOpenWijze({ ...b, kv: false });
-  if (wm.via !== "web" || !/^https:\/\/drive\.google\.com\//.test(wm.url)) fout("H: alleen in je map: openen niet via je Drive: " + JSON.stringify(wm));
+  // v224: deze test draait als test.tijdkompas.nl, en daar opent Tijdkompas alleen uit je map (ook met een kopie bij Tijdkompas,
+  // hier een AI-taak). De volgorde van live (v223: kopie bij Tijdkompas eerst, je Drive als terugval) test bestanden-bron.mjs.
+  const w = B.bestandOpenWijze(b, x);
+  if (w.via !== "jemap" || w.v?.id !== b.map) fout("H: kopie bij Tijdkompas + je map: niet uit je map: " + JSON.stringify(w));
+  const wm = B.bestandOpenWijze({ ...b, kv: false }, x);
+  if (wm.via !== "jemap" || wm.v?.id !== b.map) fout("H: alleen in je map: niet uit je map: " + JSON.stringify(wm));
+  const p = await B.bestandInJeMap(x, b);
+  if (p.fid !== b.fid || !/^https:\/\/drive\.google\.com\//.test(p.web) || p.gekopieerd) fout("H: plek in je map klopt niet: " + JSON.stringify(p));
   const u = await B.bestandBytes(x, b);
   if (await sha(u) !== b.h) fout("H: downloaden (kopie bij Tijdkompas) geeft andere inhoud");
   const um = await B.bestandBytes(x, { ...b, kv: false });
@@ -326,7 +329,7 @@ console.log("H  openen, downloaden en weghalen");
   await naCloud();
   opslag.d.taken = opslag.d.taken.filter(t => t.id !== "t4"); bewaar(); await naCloud(); await wacht(300);
   if (!tb?.fid || !drive.get(tb.fid).trashed) fout("H: weggegooide taak: bestand niet naar de prullenbak van je map");
-  ok("kopie bij Tijdkompas eerst (Drive als terugval), alleen in je map → openen in je Drive en downloaden uit je map, weghalen = prullenbak (nooit definitief)");
+  ok("openen in je Drive en downloaden uit je map (op test ook met een kopie bij Tijdkompas), weghalen = prullenbak (nooit definitief)");
 }
 
 // ---------- I: map in de prullenbak ----------

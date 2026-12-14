@@ -541,6 +541,19 @@ export async function zoekBestandInMap(v, bid) {
   const f = (r?.value || []).find(x => MSID.test(String(x.id)));
   return f ? { fid: String(f.id), web: String(f.webUrl || ""), trashed: false } : null;
 }
+/** v224: een bestand in je map op zijn id in Drive/OneDrive (fid) → { fid, web, trashed } of null als het er niet (meer) is.
+ *  Direct op id: loopt niet achter zoals zoeken (een net gezet bestand is meteen te vinden). OneDrive: weggegooid = weg (het staat
+ *  dan in de prullenbak van OneDrive, daar kan Tijdkompas niet bij). */
+export async function bestandOpFid(v, fid) {
+  if (v.soort === "google") {
+    if (!isId(fid)) return null;
+    const f = await api(v, `${GD}/${fid}?fields=id,trashed,webViewLink`, { weg: true });
+    return f && isId(f.id) ? { fid: f.id, web: String(f.webViewLink || webGoogle(f.id)), trashed: !!f.trashed } : null;
+  }
+  if (!MSID.test(String(fid))) return null;
+  const f = await api(v, MI + encodeURIComponent(fid) + "?$select=id,webUrl,deleted", { weg: true });
+  return f && MSID.test(String(f.id || "")) && !f.deleted ? { fid: String(f.id), web: String(f.webUrl || ""), trashed: false } : null;
+}
 /** Zet een bestand in de submap Bestanden → { fid, web, grootte }. Staat er al een bestand met dit bestand-id, dan krijgt dat
  *  de nieuwe inhoud (nooit twee). naam: zoals het in je Drive/OneDrive komt te staan. */
 export async function bestandNaarMap(v, bid, naam, bytes, type = "application/octet-stream") {

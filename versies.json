@@ -1,6 +1,12 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 224, "datum": "2026-12-14", "wijzigingen": [
+      "Alleen op de testomgeving (test.tijdkompas.nl): Tijdkompas opent en leest bestanden bij je taken alleen nog uit je eigen map (Google Drive: Tijdkompas › Bestanden; OneDrive: Apps › Tijdkompas › Bestanden), niet meer uit de kopie bij Tijdkompas.",
+      "Staat een bestand nog niet in je map, dan zet Tijdkompas het er eerst in en opent het daarna. Lukt dat niet, dan zie je wat er mis is en wat je kunt doen: toestemming geven, je map koppelen of in de prullenbak kijken.",
+      "Bij een bestand in een gedeelde lijst of bij een taak voor een AI-agent blijft er een kopie bij Tijdkompas, zodat de ander of de agent erbij kan. Een korte regel bij het bestand zegt waarom. Jij opent het ook dan uit je map.",
+      "Op tijdkompas.nl blijven bestanden komen waar ze vandaan kwamen. Wel nieuw: is de kopie bij Tijdkompas al weg, dan opent Tijdkompas meteen je map in plaats van een foutpagina. En op een smal scherm is de naam van een bestand weer te zien."
+    ] },
     { "v": 223, "datum": "2026-12-14", "wijzigingen": [
       "Bestanden bij je taken worden weer eerst uit de vertrouwde kopie bij Tijdkompas geopend, zolang die er is. Je map (Drive of OneDrive) is dan de reserve: lukt de kopie bij Tijdkompas niet, dan opent Tijdkompas het bestand uit je map.",
       "Nieuwe bestanden die alleen in je map staan openen gewoon uit je map. Het kopiëren naar je map en de controle of alles in je map staat werken zoals in versie 222.",
