@@ -12,7 +12,7 @@ import { familieHaak, planAutomatisch, werkGeplandBij, doelDatum, harde, priorit
   AFWIJKING, aftrekken, maakRuimte, magWijkenVoor, wijkbaar, plekGebonden, plaatsMetWijken, telt, isHerinnering, buitenBeschikbaarheid, regelVoor, rolKeuze, afspraakSleutel, standaardTijden, afwijkingOp, afwijkingDatums, zetAfwijking, dagTijden, tijdenZonder, tijdenMet, effLijst, rolBotsingen, planStatus, grootsteGat, voorstellen as planVoorstellen, botsingen, raster, metVoorrang, plaatsVanaf, vrijkomend, vrijeTijd, trekAllesNaarVoren, nogNodig, plaatsBlok, haalBlokWeg, plekVan, doorGelinktIngepland, reisRond, plaatsVan, herkenLocatie } from "./plan.js";
 import { ids, verbindingen as alleVerbindingen, heeft, isVerlopen, voorbereiden, koppelGoogle, koppelMs, vernieuw, ontkoppel, zonderDoel, koppelHaak, neemGedeeldeOver, blijvendHaak, maakBlijvend, blijvendMogelijk, vernieuwStil, vergeetSleutels, klaarVoorKoppelen, toestemmingOpnieuw } from "./koppeling.js";
 import { schijf, opSchijf, startSchijf, schijfVerbindingen, verplaats, synchroniseerAlles, naamVan, lijstWeg } from "./schijf.js";
-import { schil, opSchil, schilHaak, startSchil, kopieerAlles, eigenOpslagMag, schilVerbindingen, schrijfInMap, maakKopie, dienstNaam, mapTerugUitPrullenbak, schrijfMappen, hoofdMap } from "./schil.js";   // v193: kopie in je eigen Drive/OneDrive (schil fase 1)
+import { schil, opSchil, schilHaak, startSchil, kopieerAlles, eigenOpslagMag, schilVerbindingen, schrijfInMap, maakKopie, dienstNaam, mapTerugUitPrullenbak, schrijfMappen, hoofdMap, mapKlaar, mapBevestigd, mapPlek } from "./schil.js";   // v193: kopie in je eigen Drive/OneDrive (schil fase 1)
 import { beheerd, kanaal as updateKanaal, kanaalUitleg, updateHaak, updateStaat, controleerUpdate, bijwerken as updateBijwerken, swStand, kortV, leesVersies, wijzigingenTussen, wijzigingenHtml } from "./update.js";   // v210: updatekanaal per omgeving
 import { schilLijst, opSchilLijst, startSchilLijst, stemAllesAf, maakSchilLijst, stopSchilLijst, schilLijsten, kanSchilLijst, bronVan } from "./schillijst.js";   // v194: schil-lijst (fase 2)
 import { verversAgendas, zetNaarAgendas, verversLinks, linkBron, doelAgendaVan, standaardAgenda, agendaNaam, AGENDA_STANDAARD, eigenAgenda, viaEigenaar, vingerafdruk, kanVerplaatsen, verplaatsAgendaAfspraak, schrijfAgendas, maakAfspraak, verwijderAgendaAfspraak, kanVerwijderen, wijzigAgendaAfspraak, zetReisNaarAgendas, reisNaarAgendaAan, haalReisUitAgendas, reisStand, reisSleutel, reisDoel } from "./sync.js";
@@ -3342,7 +3342,8 @@ function schilBlok() {
     const stuk = (doel, naam, uitleg) => heeft(v, doel) ? `<span class="tag" title="${esc(uitleg)}">✓ ${naam}</span>`
       : `<button type="button" class="knop klein" data-actie="${act}" data-w="${doel}" data-email="${esc(v.email)}" title="${esc(uitleg)}">＋ ${naam}</button>`;
     const kaart = heeft(v, "map") ? `<div class="imeta schilstand">${schil.bezig ? "kopie wordt gemaakt…" : f ? `<span style="color:var(--oranje)">⚠️ ${esc(f)}</span>`
-        : st.t ? `${st.gecontroleerd ? "✓ gecontroleerd" : "⚠️ niet gecontroleerd"} · ${tijd(st.t)} · ${st.tellers?.lijsten ?? 0} lijsten, ${st.tellers?.projecten ?? 0} projecten, ${st.tellers?.taken ?? 0} taken` : "nog geen kopie op dit apparaat"}</div>` : "";
+        : st.t ? `${st.gecontroleerd ? "✓ gecontroleerd" : "⚠️ niet gecontroleerd"} · ${tijd(st.t)} · ${st.tellers?.lijsten ?? 0} lijsten, ${st.tellers?.projecten ?? 0} projecten, ${st.tellers?.taken ?? 0} taken` : st.klaar ? "✓ map staat klaar (met LEESMIJ.txt) · nog geen kopie van je gegevens" : "map wordt aangemaakt…"}</div>
+        <div class="imeta schilplek">📍 ${esc(mapPlek(v))}</div>` : "";
     return `<div class="accrij schilrij" data-verb="${esc(v.id)}">
     ${v.foto ? `<img class="avatar" src="${esc(v.foto)}" alt="" referrerpolicy="no-referrer">` : `<span class="avatar">${esc((v.naam || v.email)[0].toUpperCase())}</span>`}
     <div class="ibody"><div class="ititel">${esc(v.email)} <span class="hint">${ms ? "Microsoft" : "Google"}</span></div>
@@ -3368,7 +3369,7 @@ function schilBlok() {
       ${kid.google ? `<button type="button" class="knop" data-actie="opslagKoppel" data-soort="google" data-email="${esc(hint("google"))}">${googleLogo} Google Drive koppelen</button>` : ""}
       ${kid.microsoft ? `<button type="button" class="knop" data-actie="opslagKoppel" data-soort="ms" data-email="${esc(hint("ms"))}">${msLogo} OneDrive koppelen</button>` : ""}</div></div>`;
   return `<h3 id="eigenOpslag">Je eigen opslag <span class="tag">nieuw · test</span></h3>
-  <p class="hint">Je gegevens ook in je eigen Google Drive of OneDrive, zichtbaar en van jou: een map <b>Tijdkompas</b> met een LEESMIJ, een leesbaar overzicht
+  <p class="hint">Je gegevens ook in je eigen Google Drive of OneDrive, zichtbaar en van jou: een map <b>Tijdkompas</b> (Google Drive: Mijn Drive › Tijdkompas; OneDrive: Mijn bestanden › Apps › Tijdkompas). Tijdkompas maakt hem meteen bij het aanzetten, met een LEESMIJ; daarna komen er een leesbaar overzicht
     en een kopie van je eigen lijsten, projecten, taken, koers en instellingen, en van de lijsten die anderen met je delen (tijdkompas-gedeeld.json). Tijdkompas ziet alleen die map, niet je andere bestanden.
     Taken staan in Google Taken / To Do (projecten als taak), afspraken in je agenda.
     <b>Alleen kopiëren en parallel:</b> de Tijdkompas-cloud blijft gewoon bijgewerkt en er wordt niets gewist; na elke kopie leest Tijdkompas het bestand terug ter controle.
@@ -4336,6 +4337,8 @@ function mapReden(v) {
   if (!functieMag(opslagFunctie(v.soort))) return "cookies";
   if (schil.toestemming[v.id]) return "toestemming";
   if (verlopenSessies.has(v.id) || schijf.verlopen.has(v.id) || schil.fout[v.id] === "verbinding verlopen") return "verlopen";
+  // v230: je eigen map telt pas als hij er echt staat (LEESMIJ.txt geschreven en teruggelezen, of een gecontroleerde kopie)
+  if (!v.los && heeft(v, "map") && !mapBevestigd(v)) return schil.fout[v.id] && schil.fout[v.id] !== "even geen verbinding" ? "mislukt" : "bezig";
   return "";
 }
 /** null = je eigen opslag werkt (of de melding hoort hier niet); anders { reden, soort, email, v } */
@@ -4363,8 +4366,11 @@ function opslagBanner() {
   const dienst = st.soort === "ms" ? "OneDrive" : st.soort === "google" ? "Google Drive" : "Google Drive of OneDrive";
   const waarom = { nooit: `je ${dienst} is${st.soort ? "" : " hier"} nog niet gekoppeld`, cookies: `je ${dienst} koppelen kan nu niet door je cookie-instellingen`,
     toestemming: `Tijdkompas mist toestemming voor je map in ${dienst}`, verlopen: `de verbinding met je ${dienst} is verlopen`,
-    toegang: `dit apparaat kan nog niet bij je hoofdopslag (${dienst})` }[st.reden];
+    toegang: `dit apparaat kan nog niet bij je hoofdopslag (${dienst})`,
+    bezig: `je map Tijdkompas in je ${dienst} wordt aangemaakt…`, mislukt: `de map Tijdkompas in je ${dienst} kon niet worden aangemaakt (${schil.fout[st.v?.id] || "onbekende fout"})` }[st.reden];
   const knop = st.reden === "verlopen" ? `<button type="button" class="knop klein prim" data-actie="vernieuw" data-verbid="${esc(st.v.id)}">Opnieuw verbinden</button>`
+    : st.reden === "mislukt" ? `<button type="button" class="knop klein prim" data-actie="opslagKlaar" data-verbid="${esc(st.v.id)}">Opnieuw proberen</button>`
+    : st.reden === "bezig" ? ""
     : st.reden === "toestemming" ? `<button type="button" class="knop klein prim" data-actie="schilToestemming" data-verb="${esc(st.v.id)}" data-w="${esc(schil.toestemming[st.v.id] || "map")}">Toestemming geven</button>`
     : st.reden !== "toegang" && st.soort ? `<button type="button" class="knop klein prim" data-actie="opslagKoppel" data-soort="${st.soort}" data-email="${esc(st.email)}">${st.soort === "ms" ? "OneDrive" : "Google Drive"} koppelen</button>`
     : st.reden === "cookies" ? `<button type="button" class="knop klein prim" data-actie="opslagCookies">Cookies activeren</button>` : "";
@@ -4373,7 +4379,7 @@ function opslagBanner() {
     ${knop}<button type="button" class="knop klein" data-actie="naarEigenOpslag">Instellen</button></div>`;
 }
 /** Sleutel van de stand van de melding: verandert hij (bijv. na de eerste kopie of een verlopen verbinding), dan opnieuw tekenen */
-const opslagSleutel = () => { try { const st = opslagStand(); return st ? st.reden + "|" + st.soort + "|" + (st.v?.id || "") : ""; } catch { return ""; } };
+const opslagSleutel = () => { try { const st = opslagStand(); return st ? st.reden + "|" + st.soort + "|" + (st.v?.id || "") + "|" + (st.reden === "mislukt" ? schil.fout[st.v.id] : "") : ""; } catch { return ""; } };
 function koppelBanner() {
   const kb = koppelStaat.b; if (kb?.status !== "verzocht") return "";
   return `<div class="banner">🔗 <span><b>${esc(kb.van?.email || "")}</b> wil dit account linken aan het Tijdkompas van dat account. Herken je dat adres niet? Weiger dan.</span>
@@ -4517,16 +4523,22 @@ async function doeKoppel(soort, doel = "agenda+taken", lijstId = null, email = "
       const wel = doelen.filter(x => heeft(v, x)), niet = doelen.filter(x => !heeft(v, x)), nm = (x) => x === "agenda" ? "agenda" : "takenlijsten";
       toast(`${wel.map(nm).join(" en ").replace(/^./, c => c.toUpperCase())} van ${v.email} gekoppeld${niet.length ? ` (zonder ${niet.map(nm).join(" en ")}; dat kan later met ＋)` : ""}`);
       // v202: in één keer ook de eigen map (en de app-opslag voor de kluissleutel): map, kopie, schil-lijsten en kluis gaan vanzelf
-      if (doelen.includes("map") && heeft(v, "map")) { startSchil(); startSchilLijst(); kopieerAlles({ altijd: true }).catch(() => {}); }
+      // v230: de map meteen met LEESMIJ.txt (ook als er nog niets in hoeft), daarna pas de kopie
+      if (doelen.includes("map") && heeft(v, "map")) {
+        startSchil(); startSchilLijst(); render();
+        if (await mapAanmaken(v)) kopieerAlles({ altijd: true }).catch(() => {});
+      }
       if (doelen.includes("map") || doelen.includes("schijf")) kluisStart();
     }
     else if (doelen.includes("map")) {
       if (!heeft(v, "map")) throw new Error("Geen toestemming voor de map Tijdkompas gekregen; probeer opnieuw en vink het aan");
-      toast(`Map Tijdkompas in ${soort === "ms" ? "OneDrive" : "Google Drive"} van ${v.email} aan — eerste kopie wordt gemaakt…`);
-      startSchil(); startSchilLijst(); kluisStart(); render();
+      toast(`Map Tijdkompas in je ${soort === "ms" ? "OneDrive" : "Google Drive"} (${v.email}) wordt aangemaakt…`);
+      startSchil(); startSchilLijst(); render();
+      if (!await mapAanmaken(v)) return;   // v230: eerst de map met LEESMIJ.txt; lukt dat niet, dan de fout (en de melding bovenin blijft)
+      kluisStart();
+      const voor = schil.stand[v.id]?.t || "";
       await kopieerAlles({ altijd: true });
-      const f = schil.fout[v.id];
-      toast(f ? `Kopie naar ${v.email} niet gelukt: ${f}` : `Kopie in je ${soort === "ms" ? "OneDrive" : "Google Drive"} gemaakt en gecontroleerd ✓`);
+      toast(kopieUitslag(v, voor));
     }
     else {
       toast(`${soort === "ms" ? "OneDrive" : "Google Drive"} van ${v.email} gekoppeld`);
@@ -4535,6 +4547,24 @@ async function doeKoppel(soort, doel = "agenda+taken", lijstId = null, email = "
     }
   } catch (e) { if (!cookieFout(e, soort, opnieuw)) toast(e.message || String(e)); }
   render();
+}
+/** v230: de map Tijdkompas meteen aanmaken met LEESMIJ.txt en controleren. → gelukt? (bij een fout: toast met de fout van Google/Microsoft) */
+async function mapAanmaken(v) {
+  const dienst = v.soort === "ms" ? "OneDrive" : "Google Drive";
+  try { await mapKlaar(v); toast(`Map Tijdkompas staat in je ${dienst} ✓ (${mapPlek(v)}, met LEESMIJ.txt)`); render(); return true; }
+  catch (e) {
+    if (!cookieFout(e, v.soort, () => doeKoppel(v.soort, "map", null, v.email)))
+      toast(`De map Tijdkompas in je ${dienst} kon niet worden aangemaakt: ${schil.fout[v.id] || e.message || e}`);
+    render(); return false;
+  }
+}
+/** Wat er na de eerste kopie echt is gebeurd (geen "gelukt" als de kopie stil oversloeg) */
+function kopieUitslag(v, voor) {
+  const dienst = v.soort === "ms" ? "OneDrive" : "Google Drive", st = schil.stand[v.id] || {}, f = schil.fout[v.id];
+  if (f) return `Map Tijdkompas staat klaar in je ${dienst}, maar de kopie lukte niet: ${f}`;
+  if (!schrijfMappen().some(x => x.id === v.id)) return `Map Tijdkompas staat klaar in je ${dienst} (met LEESMIJ.txt). Je gegevens zelf gaan naar je hoofdopslag (${hoofdopslag()?.email || "een ander account"}).`;
+  if (st.gecontroleerd && st.t && st.t !== voor) return `Map Tijdkompas staat in je ${dienst}, met je gegevens erin (gecontroleerd ✓)`;
+  return `Map Tijdkompas staat klaar in je ${dienst} (met LEESMIJ.txt). Je gegevens komen erin zodra alles geladen is.`;
 }
 async function doeVerplaats(lijstId, vId) {
   const o = overzicht(lijstId); if (!o) return;
@@ -7490,7 +7520,22 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
       catch (e) { toast(`⚠️ ${e.message || e}`); }
       render();
     }
-    else if (a === "schilNu") { el.disabled = true; await kopieerAlles({ altijd: true }); await stemAllesAf(); const f = Object.values(schil.fout)[0] || Object.values(schilLijst.fout)[0]; toast(f ? `Kopie niet (helemaal) gelukt: ${f}` : "Kopie gemaakt en gecontroleerd ✓"); render(); }
+    else if (a === "opslagKlaar") {   // v230: map aanmaken opnieuw proberen (melding bovenin)
+      const v = alleVerbindingen().find(x => x.id === el.dataset.verbid);
+      if (v && await mapAanmaken(v)) kopieerAlles({ altijd: true }).catch(() => {});
+    }
+    else if (a === "schilNu") {
+      el.disabled = true;
+      const voor = Object.fromEntries(schrijfMappen().map(v => [v.id, schil.stand[v.id]?.t || ""]));
+      await kopieerAlles({ altijd: true }); await stemAllesAf();
+      const f = Object.values(schil.fout)[0] || Object.values(schilLijst.fout)[0];
+      // v230: geen "gelukt" als de kopie stil oversloeg (nog niet alles geladen, een laadfout, of geen map om naar te schrijven)
+      const nieuw = schrijfMappen().some(v => schil.stand[v.id]?.t && schil.stand[v.id].t !== voor[v.id]);
+      toast(f ? `Kopie niet (helemaal) gelukt: ${f}` : nieuw ? "Kopie gemaakt en gecontroleerd ✓"
+        : !schrijfMappen().length ? "Er is op dit apparaat geen map om naar te kopiëren (staat je hoofdopslag bij een ander account?)"
+        : "Nog niet gekopieerd: Tijdkompas wacht tot al je lijsten zonder fouten geladen zijn; daarna gaat het vanzelf.");
+      render();
+    }
     else if (a === "schilUit") {
       const v = alleVerbindingen().find(x => x.id === el.closest("[data-verb]").dataset.verb);
       if (v && confirm(`Stoppen met kopiëren naar ${v.email}?\nDe map Tijdkompas en de bestanden erin blijven gewoon staan; je kunt ze zelf weggooien.`)) { await zonderDoel(v, "map"); toast("Kopiëren gestopt"); render(); }

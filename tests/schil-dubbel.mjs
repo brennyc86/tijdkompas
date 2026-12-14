@@ -14,6 +14,10 @@
 //  E  twee kluizen in dezelfde map, één met een kluiswachtwoord (niet te openen): niet samenvoegen, de andere bewaard
 //  F  twee keer tijdkompas-lijsten.json: samengevoegd, afwijkende versie in 'conflicten'
 //  G  twee tabbladen die tegelijk de eerste kluis maken (itemErbij): één kluis met beide items
+//  H  v230 (Brendan: geen map in OneDrive te zien): de map komt meteen, met LEESMIJ.txt, ook zonder gegevens en ook als de kopie nog
+//     niet mag (niet alles geladen) of je hoofdopslag bij een ander account staat; Google: tegelijk met kopie en kluis nog steeds één map;
+//     OneDrive (nep-onedrive.mjs): een echte PUT van LEESMIJ.txt in special/approot, teruggelezen, webUrl van de map onthouden;
+//     een Graph-fout (403 accessDenied) wordt de fout bij dat account (met de tekst van Microsoft) en de map telt dan niet als klaar
 import path from "path";
 import { fileURLToPath } from "url";
 
@@ -54,6 +58,9 @@ const locks = { request(naam, opties, cb) {
   });
 } };
 zet("navigator", { onLine: true, locks });
+// v230: OneDrive (Microsoft Graph) nagebootst voor H
+const { nepOneDrive, nepMsal } = await import("./nep-onedrive.mjs");
+const od = nepOneDrive({ token: "ms-tok" });
 
 // ---------- nagebootste Google Drive ----------
 const MAPTYPE = "application/vnd.google-apps.folder";
@@ -70,6 +77,7 @@ const antw = (x, status = 200) => new Response(typeof x === "string" ? x : JSON.
 zet("fetch", async (url, opties = {}) => {
   const u = new URL(String(url)), m = (opties.method || "GET").toUpperCase();
   await wacht(TRAAG.ms);
+  const odAntw = await od.fetchDeel(url, opties); if (odAntw) return odAntw;   // v230: OneDrive (H)
   if (u.host !== "www.googleapis.com") { fout("onverwachte dienst: " + u.host); return antw({}, 500); }
   if (opties.headers?.Authorization !== "Bearer nep") return antw({ error: "geen toegang" }, 401);
   log.push(`${m} ${u.pathname}${u.search}`);
@@ -302,6 +310,73 @@ console.log("G  twee tabbladen maken tegelijk de eerste kluis");
   const ws = K.kluis.items.map(i => i.waarde).sort();
   if (ws.join("|") !== "SLEUTEL-G1|SLEUTEL-G2") fout("G: niet beide items in de kluis: " + ws);
   if (!fouten.some(x => x.startsWith("G:"))) ok("één kluis met beide items");
+}
+
+// ---------- H: de map meteen, met LEESMIJ.txt (v230) ----------
+console.log("H  de map komt meteen, met LEESMIJ.txt, ook zonder gegevens (Google Drive en OneDrive)");
+{
+  const echtKlaar = S.schilHaak.klaar;
+  d.overzichten = []; d.projecten = []; d.taken = [];
+  // H1 Google, geen gegevens, de kopie mag nog niet (niet alles geladen): toch meteen de map met LEESMIJ.txt
+  leegDrive(); LAG.ms = 400; delete S.schil.fout[G.id];
+  for (const k of Object.keys(S.schil.stand)) delete S.schil.stand[k];
+  S.schilHaak.klaar = () => false;
+  await S.kopieerAlles({ altijd: true });
+  if (levend().length) fout("H1: opzet: de kopie schreef terwijl niet alles geladen was");
+  if (S.mapBevestigd(v())) fout("H1: map telt als bevestigd zonder dat er iets staat");
+  await S.mappenKlaarzetten();
+  const m1 = levend();
+  if (m1.length !== 1 || namen(m1[0].id).join("|") !== "LEESMIJ.txt") fout(`H1: ${m1.length} mappen, bestanden: ${m1.map(m => namen(m.id)).join(" / ")}`);
+  else if (!/Mijn Drive › Tijdkompas/.test(inMap(m1[0].id)[0].inhoud) || !/privacy/.test(inMap(m1[0].id)[0].inhoud) || !/weggooit|Gooi je/.test(inMap(m1[0].id)[0].inhoud)) fout("H1: LEESMIJ zegt niet waar de map staat, waarom, of wat er gebeurt als je hem weggooit");
+  if (!S.mapBevestigd(v()) || S.schil.stand[G.id]?.map !== m1[0]?.id || !S.schil.stand[G.id]?.klaar) fout("H1: stand na klaarzetten klopt niet: " + JSON.stringify(S.schil.stand[G.id]));
+  const voorLog = log.length;
+  await S.mappenKlaarzetten();
+  if (log.length !== voorLog) fout("H1: een bevestigde map wordt bij elke start opnieuw geschreven");
+  if (!fouten.some(x => x.startsWith("H1:"))) ok("Google: één map met alleen LEESMIJ.txt, ook zonder gegevens en terwijl de kopie nog wacht");
+  // H2 Google: klaarzetten, kopie en kluis tegelijk → één map
+  leegDrive(); LAG.ms = 400;
+  for (const k of Object.keys(S.schil.stand)) delete S.schil.stand[k];
+  S.schilHaak.klaar = echtKlaar;
+  await Promise.all([S.mapKlaar(v()), S.kopieerAlles({ altijd: true }), K.kluisStart()]);
+  if (levend().length !== 1) fout(`H2: ${levend().length} mappen Tijdkompas`);
+  else if (!namen(levend()[0].id).includes("LEESMIJ.txt") || namen(levend()[0].id).filter(n => n === "LEESMIJ.txt").length !== 1) fout("H2: LEESMIJ.txt ontbreekt of staat er dubbel: " + namen(levend()[0].id));
+  if (!fouten.some(x => x.startsWith("H2:"))) ok("Google: klaarzetten, kopie en kluis tegelijk → één map, één LEESMIJ.txt");
+  // H3 OneDrive: alleen ingelogd/gekoppeld voor de map, geen gegevens → een echte PUT van LEESMIJ.txt, teruggelezen, webUrl bewaard
+  const M = { id: "ms:ik@outlook.com", soort: "ms", email: "ik@outlook.com", naam: "Ik", doelen: [], homeAccountId: "h1" };
+  nepMsal(ROOT, { username: M.email });
+  mem.tk_verbindingen = JSON.stringify([G, M]); mem.tk_schilacc = JSON.stringify([M.id]);
+  od.inhoud.clear(); od.log.length = 0; od.stand.aangemaakt = false;
+  S.schilHaak.klaar = () => false;
+  await S.mappenKlaarzetten();
+  const sm = S.schil.stand[M.id] || {};
+  if ([...od.inhoud.keys()].join("|") !== "LEESMIJ.txt") fout("H3: in Apps › Tijdkompas staat: " + [...od.inhoud.keys()].join(", "));
+  else if (!/Mijn bestanden › Apps › Tijdkompas/.test(String(od.inhoud.get("LEESMIJ.txt")))) fout("H3: LEESMIJ zegt niet waar de map in OneDrive staat");
+  if (!od.log.includes("PUT /v1.0/me/drive/special/approot:/LEESMIJ.txt:/content")) fout("H3: geen echte schrijfactie in special/approot: " + od.log.join(", "));
+  if (!od.stand.aangemaakt) fout("H3: de app-map is niet aangemaakt");
+  if (!/^https:\/\/onedrive\.live\.com\//.test(sm.web || "") || sm.map !== "approot" || !sm.klaar || S.schil.fout[M.id]) fout("H3: stand na klaarzetten klopt niet: " + JSON.stringify(sm) + " " + (S.schil.fout[M.id] || ""));
+  if (!fouten.some(x => x.startsWith("H3:"))) ok("OneDrive: PUT van LEESMIJ.txt in Apps › Tijdkompas, teruggelezen, webUrl voor 'Map openen'");
+  // H4 OneDrive weigert (Graph 403): de fout van Microsoft bij dat account, niet klaar, niets "gelukt"
+  od.inhoud.clear(); od.log.length = 0; delete S.schil.stand[M.id];
+  od.stand.weiger = { status: 403, code: "accessDenied", message: "Access denied by tenant policy" };
+  let gegooid = null;
+  await S.mapKlaar(S.schilVerbindingen().find(x => x.id === M.id)).catch(e => { gegooid = e; });
+  if (!gegooid || !/Microsoft 403/.test(S.schil.fout[M.id] || "") || !/accessDenied/.test(S.schil.fout[M.id] || "")) fout("H4: Graph-fout niet bij het account: " + (S.schil.fout[M.id] || gegooid?.message || "geen fout"));
+  if (S.mapBevestigd(M) || od.inhoud.size) fout("H4: map telt als klaar na een geweigerde schrijfactie");
+  od.stand.weiger = null;
+  await S.mappenKlaarzetten();
+  if (!S.mapBevestigd(M) || S.schil.fout[M.id]) fout("H4: na een nieuwe poging niet hersteld: " + (S.schil.fout[M.id] || ""));
+  if (!fouten.some(x => x.startsWith("H4:"))) ok("OneDrive: geweigerd → de fout van Microsoft bij dat account; volgende poging lukt");
+  // H5 hoofdopslag bij een ander account: de nieuwe map komt er toch (als bevestiging), de kopie gaat naar de hoofdopslag
+  od.inhoud.clear(); delete S.schil.stand[M.id];
+  mem.tk_schilacc = JSON.stringify([G.id, M.id]);
+  const echtHoofd = S.schilHaak.hoofd;
+  S.schilHaak.hoofd = () => ({ id: G.id, v: G });
+  if (S.schrijfMappen().some(x => x.id === M.id)) fout("H5: opzet: OneDrive hoort niet bij de schrijfmappen");
+  await S.mappenKlaarzetten();
+  if (!od.inhoud.has("LEESMIJ.txt") || !S.mapBevestigd(M)) fout("H5: geen map in OneDrive omdat de hoofdopslag bij Google staat");
+  if (!fouten.some(x => x.startsWith("H5:"))) ok("hoofdopslag bij Google: de map in OneDrive komt er toch (met LEESMIJ.txt)");
+  S.schilHaak.hoofd = echtHoofd; S.schilHaak.klaar = echtKlaar;
+  mem.tk_verbindingen = JSON.stringify([G]); mem.tk_schilacc = JSON.stringify([G.id]);
 }
 
 if (log.some(r => r.startsWith("DELETE"))) fout("er is iets definitief gewist");

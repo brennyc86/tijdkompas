@@ -3,10 +3,12 @@
 //   inhoud: Map pad → string | Uint8Array, bijv. "tijdkompas-kopie.json" of "Bestanden/b123/foto.jpg" (mappen volgen uit de paden)
 //   Ondersteund: PUT …approot:/<pad>:/content, POST …:/createUploadSession (+ delen naar uploadUrl), GET …approot:/<pad> (met
 //   @microsoft.graph.downloadUrl, eTag), GET …:/children, GET …approot/children (v225), GET/PATCH(naam)/DELETE items/<id>; DELETE = naar de prullenbak.
+//   v230: stand.weiger = { status, code, message } → elke schrijfactie (PUT/POST/PATCH/DELETE) krijgt die Graph-fout (zoals een werkaccount
+//   waar de beheerder de app-map niet toestaat); stand.aangemaakt = de app-map bestaat pas na de eerste schrijfactie (webUrl, children).
 import { pathToFileURL } from "url";
 
 export function nepOneDrive({ inhoud = new Map(), token = "ms-tok" } = {}) {
-  const ids = new Map(), paden = new Map(), sessies = new Map(), prullenbak = [], log = [], stand = { kapot: false, t: 0 };
+  const ids = new Map(), paden = new Map(), sessies = new Map(), prullenbak = [], log = [], stand = { kapot: false, t: 0, weiger: null, aangemaakt: inhoud.size > 0 };
   let nr = 0;
   const idVan = (p) => { if (!ids.has(p)) { const id = "OD" + String(++nr).padStart(4, "0"); ids.set(p, id); paden.set(id, p); } return ids.get(p); };
   const ouder = (p) => p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
@@ -46,6 +48,8 @@ export function nepOneDrive({ inhoud = new Map(), token = "ms-tok" } = {}) {
     if (o.headers?.Authorization !== "Bearer " + token) return antw({ error: { code: "InvalidAuthenticationToken" } }, 401);
     log.push(`${m} ${decodeURIComponent(u.pathname)}`);
     if (stand.kapot) return antw({ error: { code: "serviceNotAvailable" } }, 503);
+    if (stand.weiger && m !== "GET") return antw({ error: { code: stand.weiger.code || "accessDenied", message: stand.weiger.message || "Access denied" } }, stand.weiger.status || 403);
+    if (m !== "GET") stand.aangemaakt = true;
     const AR = "/v1.0/me/drive/special/approot", IT = "/v1.0/me/drive/items/";
     if (u.pathname === AR + "/children" && m === "GET") return antw({ value: kinderen("").map(item) });   // v225: wat er in de app-map staat
     if (u.pathname.startsWith(AR)) {

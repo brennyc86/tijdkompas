@@ -80,6 +80,8 @@ export function alleMappen() {
   return h?.v && !l.some(v => v.id === h.v.id) && eigenOpslagMag() ? [...l, h.v] : l;
 }
 export const dienstNaam = (v) => v.soort === "ms" ? "OneDrive (Apps › Tijdkompas)" : "Google Drive (map Tijdkompas)";
+/** v230: waar je de map vindt, in gewone taal */
+export const mapPlek = (v) => v.soort === "ms" ? "OneDrive › Mijn bestanden › Apps › Tijdkompas" : "Google Drive › Mijn Drive › Tijdkompas";
 
 // ---------- inhoud ----------
 export function stabiel(x) {
@@ -156,9 +158,14 @@ export function leesmij(v) {
   return `Tijdkompas — deze map is van jou
 =================================
 
-Deze map maakte Tijdkompas (https://tijdkompas.nl) in ${g ? "je Google Drive" : "je OneDrive (Apps › Tijdkompas)"}.
+Deze map maakte Tijdkompas (https://tijdkompas.nl) in ${g ? "je Google Drive (Mijn Drive › Tijdkompas)" : "je OneDrive (Mijn bestanden › Apps › Tijdkompas)"}.
+Tijdkompas bewaart je gegevens hier, in je eigen opslag, voor je privacy en zodat je zelf kunt zien en controleren
+wat er wordt bewaard. Tijdkompas wil zo min mogelijk zelf opslaan.
 Hij is van jou: je kunt hem bekijken, downloaden of weggooien. Gooi je hem weg, dan maakt Tijdkompas hem
 bij de volgende keer opnieuw aan (zolang deze koppeling aan staat).
+
+Staat hier alleen dit bestand? Dan is de map net aangemaakt: Tijdkompas zette hem meteen klaar, als bevestiging dat
+het koppelen gelukt is. Je gegevens komen erin bij de eerste kopie (meestal binnen een paar minuten).
 
 Wat staat erin?
 - ${KOPIE}: een volledige kopie van al je eigen gegevens: lijsten, projecten, taken (met de gesprekken met je AI-agenten),
@@ -741,6 +748,55 @@ export async function kopieer(v, d = opslag.d, { altijd = false, achter = "" } =
   return st;
 }
 
+// ---------- v230: de map meteen aanmaken (Brendan: "altijd wel die map aangemaakt hebben, ook als bevestiging dat het is gelukt") ----------
+// Tot v229 kwam de map pas bij de eerste kopie, en die kon stil overslaan (alles nog niet geladen, een laadfout, of je hoofdopslag
+// staat bij een ander account): dan stond er niets in je OneDrive terwijl Tijdkompas "gelukt" zei. Nu: meteen de map met LEESMIJ.txt,
+// teruglezen ter controle, en pas dan "gelukt". OneDrive: een echte schrijfactie (PUT van LEESMIJ.txt in special/approot), want pas
+// dan staat Apps › Tijdkompas er zeker; daarna de webUrl van de map (knop Map openen).
+/** Is de map van dit account bevestigd (ooit klaargezet of een gecontroleerde kopie)? */
+export const mapBevestigd = (v) => { const st = schil.stand[v?.id] || {}; return !!(st.klaar || st.gecontroleerd); };
+/** Zet de map met LEESMIJ.txt klaar en controleert die. Gooit een fout (met de melding van Google of Microsoft) als het niet lukt. */
+export async function mapKlaarzetten(v) {
+  const st = (schil.stand[v.id] ||= {}), tekst = leesmij(v);
+  let terug = null;
+  if (v.soort === "google") {
+    terug = await mapSlot(v, async () => {
+      const map = await kiesMap(v); st.map = map;
+      return googleLees(v, await googleZet(v, map, LEESMIJ, tekst, "text/plain; charset=UTF-8"));
+    });
+  } else {
+    st.map = "approot";
+    const r = await api(v, `${MG}:/${encodeURIComponent(LEESMIJ)}:/content`, { method: "PUT", body: tekst, headers: { "Content-Type": "text/plain" } });
+    if (!r?.id) throw new Error("OneDrive gaf geen bestand terug voor LEESMIJ.txt");
+    terug = await msLees(v, LEESMIJ);
+    const m = await api(v, `${MG}?$select=webUrl`, { weg: true });
+    if (/^https:\/\//.test(String(m?.webUrl || ""))) st.web = String(m.webUrl);
+  }
+  if (terug !== tekst) throw new Error(`LEESMIJ.txt in je ${dienstNaam(v)} komt niet overeen met wat Tijdkompas schreef; probeer het opnieuw`);
+  st.klaar = Date.now();
+  bewaarStand(); delete schil.fout[v.id]; delete schil.toestemming[v.id]; meld();
+  return st;
+}
+/** Een fout bij de map of de kopie bij dit account onthouden (zoals de kopie dat al deed) */
+export function noteerFout(v, e) {
+  if (isToestemmingFout(e)) schil.toestemming[v.id] = e.doel;   // v220: geen onleesbare "Google 403", maar een knop
+  schil.fout[v.id] = e instanceof VerlopenFout ? "verbinding verlopen" : isNetwerkFout(e) ? "even geen verbinding" : e?.message || String(e);
+  meld();
+}
+const klaarBezig = new Map();
+/** Map klaarzetten, maar nooit twee keer tegelijk voor hetzelfde account; een fout wordt onthouden (schil.fout) en doorgegeven */
+export function mapKlaar(v) {
+  if (klaarBezig.has(v.id)) return klaarBezig.get(v.id);
+  const p = mapKlaarzetten(v).catch(e => { noteerFout(v, e); throw e; }).finally(() => klaarBezig.delete(v.id));
+  klaarBezig.set(v.id, p);
+  return p;
+}
+/** Elke map die op dit apparaat aan staat maar nog nooit bevestigd is: nu klaarzetten (bijv. na de update, of op een nieuw apparaat) */
+export async function mappenKlaarzetten() {
+  if (modus === "demo") return;
+  for (const v of schilVerbindingen()) if (!mapBevestigd(v)) await mapKlaar(v).catch(() => {});
+}
+
 let loopt = null, laatsteHash = "";
 /** Kopie naar alle gekoppelde schil-accounts (niet in demo, niet zonder koppeling). Meerdere aanroepen tegelijk worden er één. */
 export function kopieerAlles({ altijd = false } = {}) {
@@ -754,11 +810,7 @@ export function kopieerAlles({ altijd = false } = {}) {
       let alles = true;
       for (const v of schrijfMappen()) {
         try { await kopieer(v, opslag.d, { altijd }); delete schil.fout[v.id]; delete schil.toestemming[v.id]; }
-        catch (e) {
-          alles = false;
-          if (isToestemmingFout(e)) schil.toestemming[v.id] = e.doel;   // v220: geen onleesbare "Google 403", maar een knop
-          schil.fout[v.id] = e instanceof VerlopenFout ? "verbinding verlopen" : isNetwerkFout(e) ? "even geen verbinding" : e.message || String(e);
-        }
+        catch (e) { alles = false; noteerFout(v, e); }
       }
       if (alles) laatsteHash = h;
     } finally { schil.bezig = false; loopt = null; meld(); }
@@ -778,4 +830,5 @@ export function startSchil() {
   gestart = true;
   opslag.luister(() => plan());
   setTimeout(() => { laatst = Date.now(); kopieerAlles(); }, 8e3);   // na het laden van de cloud
+  setTimeout(() => { mappenKlaarzetten(); }, 3e3);                    // v230: een map die nog nooit bevestigd is meteen klaarzetten
 }

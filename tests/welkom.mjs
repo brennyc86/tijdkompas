@@ -265,9 +265,19 @@ if (ROL === "lokaal") {
   const kop = main.querySelector("#eigenOpslag");
   if (!kop) fout("opslag: Instellen gaat niet naar Je eigen opslag");
   if (!main.querySelector('.opslagnieuw [data-actie="opslagKoppel"][data-soort="ms"]')) fout("opslag: in Je eigen opslag geen knop 'OneDrive koppelen'");
-  // 3. map werkt → melding weg (vanzelf, op elke pagina)
+  // 3. v230: map aan maar nog niet bevestigd → 'wordt aangemaakt'; mislukt → de fout van Microsoft en 'Opnieuw proberen'; bevestigd → weg
   localStorage.setItem("tk_verbindingen", JSON.stringify([{ id: "ms:ik@outlook.com", soort: "ms", email: "ik@outlook.com", doelen: ["agenda", "taken"] }]));
   localStorage.setItem("tk_schilacc", JSON.stringify(["ms:ik@outlook.com"]));
+  delete S.schil.stand["ms:ik@outlook.com"]; await herteken();
+  if (balk()?.dataset.opslag !== "bezig" || !/wordt aangemaakt/.test(balk().textContent)) fout("opslag: map aan maar nog niet aangemaakt → geen 'wordt aangemaakt' (" + balk()?.dataset.opslag + ")");
+  S.schil.fout["ms:ik@outlook.com"] = "Microsoft 403: {\"error\":{\"code\":\"accessDenied\"}}"; await herteken();
+  if (balk()?.dataset.opslag !== "mislukt" || !/kon niet worden aangemaakt/.test(balk().textContent) || !/accessDenied/.test(balk().textContent) || !balk().querySelector('[data-actie="opslagKlaar"][data-verbid="ms:ik@outlook.com"]'))
+    fout("opslag: mislukte map zonder de fout van Microsoft of zonder 'Opnieuw proberen' (" + balk()?.dataset.opslag + ")");
+  S.schil.fout["ms:ik@outlook.com"] = "even geen verbinding"; await herteken();
+  if (balk()?.dataset.opslag !== "bezig") fout("opslag: even geen verbinding telt als mislukt");
+  delete S.schil.fout["ms:ik@outlook.com"];
+  // map werkt (LEESMIJ.txt geschreven en teruggelezen) → melding weg (vanzelf, op elke pagina)
+  S.schil.stand["ms:ik@outlook.com"] = { klaar: Date.now(), map: "approot", web: "https://onedrive.live.com/?id=X" };
   await herteken();
   if (balk()) fout("opslag: melding blijft terwijl de map werkt (" + balk().dataset.opslag + ")");
   // 4. toestemming ontbreekt → melding met 'Toestemming geven'; weer goed → weg

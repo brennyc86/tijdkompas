@@ -168,7 +168,31 @@ for (const breed of [1280, 390]) {
     await app.evaluate((g) => { localStorage.setItem("tk_verbindingen", JSON.stringify([{ ...g, token: "tok", verloopt: Date.now() + 24 * 3600e3 }]));
       localStorage.setItem("tk_schilacc", JSON.stringify([g.id])); location.hash = "#vandaag"; }, G);
     await app.waitForTimeout(400);
+    // v230: de map telt pas als hij er echt staat (LEESMIJ.txt geschreven en teruggelezen): tot dan 'wordt aangemaakt'
+    const bezig = await app.locator("#main > .opslagbalk").getAttribute("data-opslag").catch(() => "");
+    if (bezig !== "bezig") fout("map aan maar nog niet bevestigd: geen 'wordt aangemaakt' (" + bezig + ")"); else ok("map aan, nog niet bevestigd → 'wordt aangemaakt'");
+    await app.evaluate((id) => import("/js/schil.js").then(S => { S.schil.stand[id] = { klaar: Date.now(), map: "m1" }; delete S.schil.fout[id]; location.hash = "#vandaag-" + Date.now(); location.hash = "#vandaag"; }), G.id);
+    await app.waitForTimeout(400);
     if (await app.locator("#main > .opslagbalk").count()) fout("melding blijft terwijl de map werkt: " + await app.locator("#main > .opslagbalk").getAttribute("data-opslag") + " " + await app.evaluate(() => localStorage.getItem("tk_verbindingen") + " / " + localStorage.getItem("tk_schilacc") + " / " + localStorage.getItem("tk_toestemming"))); else ok("map werkt → melding weg");
+    // v230: Je eigen opslag: waar de map staat en 'Map openen', ook bij OneDrive (webUrl van de app-map)
+    await app.evaluate(() => Promise.all([import("/js/schil.js"), import("/js/data.js")]).then(([S, D]) => {
+      const M = { id: "ms:ik@outlook.com", soort: "ms", email: "ik@outlook.com", naam: "Ik", doelen: [], homeAccountId: "h1" };
+      D.opslag.d.koppelingen = [...(D.opslag.d.koppelingen || []), M];   // koppelingen horen bij het hele Tijdkompas (anders haalt de afstemming hem weg)
+      localStorage.setItem("tk_verbindingen", JSON.stringify([...JSON.parse(localStorage.getItem("tk_verbindingen")), M]));
+      localStorage.setItem("tk_schilacc", JSON.stringify([...JSON.parse(localStorage.getItem("tk_schilacc")), M.id]));
+      S.schil.stand[M.id] = { klaar: Date.now(), map: "approot", web: "https://onedrive.live.com/?id=APPROOT" };
+      location.hash = "#instellingen";
+    }));
+    await app.waitForTimeout(500);
+    await app.evaluate(() => document.getElementById("eigenOpslag")?.scrollIntoView({ block: "start" }));
+    await app.waitForTimeout(200);
+    const msRij = app.locator('.schilrij[data-verb="ms:ik@outlook.com"]');
+    const open = await msRij.locator('a[href="https://onedrive.live.com/?id=APPROOT"]').count(), rijTekst = await msRij.textContent().catch(() => "");
+    if (!open || !/Map openen/.test(rijTekst) || !/Mijn bestanden › Apps › Tijdkompas/.test(rijTekst) || !/map staat klaar/.test(rijTekst)) fout("OneDrive bij Je eigen opslag: geen 'Map openen', plek of stand: " + rijTekst.replace(/\s+/g, " ").slice(0, 300));
+    else ok("Je eigen opslag: OneDrive met 'Map openen' en 'Mijn bestanden › Apps › Tijdkompas'");
+    if (await app.locator("#main > .opslagbalk").count()) fout("melding terwijl beide mappen werken");
+    await app.evaluate(() => document.querySelector('.schilrij[data-verb="ms:ik@outlook.com"]')?.scrollIntoView({ block: "center" }));
+    await schot(app, `mappen-${breed}`);
     if (pagFout.length) fout("fouten op de pagina: " + pagFout.join(" | "));
     await ctx.close();
   }

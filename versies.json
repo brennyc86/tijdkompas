@@ -1,6 +1,12 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 230, "datum": "2026-12-14", "wijzigingen": [
+      "Zet je je eigen opslag aan (Google Drive of OneDrive), dan maakt Tijdkompas de map Tijdkompas meteen aan, met een LEESMIJ.txt erin, ook als er nog niets in hoeft. Pas als dat gelukt en gecontroleerd is, zegt Tijdkompas dat het gelukt is. Lukt het niet, dan zie je de fout van Google of Microsoft en blijft de melding bovenin staan, met Opnieuw proberen.",
+      "Tot nu toe kwam de map pas bij de eerste kopie, en die kon stil overslaan (bijvoorbeeld als nog niet alles geladen was, of als je hoofdopslag bij een ander account staat), terwijl Tijdkompas toch 'gelukt' zei. Een map die al aan stond maar nog nooit is aangemaakt, wordt nu vanzelf aangemaakt.",
+      "Bij Je eigen opslag staat waar de map staat (OneDrive: Mijn bestanden › Apps › Tijdkompas; Google Drive: Mijn Drive › Tijdkompas), en ook bij OneDrive een knop Map openen.",
+      "Nu kopiëren zegt niet meer 'gelukt' als er niets gekopieerd is."
+    ] },
     { "v": 229, "datum": "2026-12-14", "wijzigingen": [
       "Log je voor het eerst in met een Microsoft-account, dan vraagt Tijdkompas eerst: nieuw Tijdkompas, of heb je er al een? Heb je er al een (bijvoorbeeld met Google), dan word je weer uitgelogd zonder dat er iets is aangemaakt, met uitleg hoe je het Microsoft-account koppelt via Je account → Gelinkte accounts.",
       "Heb je met hetzelfde e-mailadres al een Tijdkompas met Google en probeer je in te loggen met Microsoft, dan onthoudt Tijdkompas die inlog even (alleen in dit tabblad). Log je daarna in met Google, dan wordt Microsoft er meteen aan gekoppeld: voortaan kun je met allebei inloggen.",
