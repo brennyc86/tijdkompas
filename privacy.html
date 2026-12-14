@@ -68,6 +68,23 @@ Voor openbare vragen over Tijdkompas kun je ook terecht op
 </table>
 <p>Koppel je meerdere eigen accounts (bijvoorbeeld privé en werk) aan één Tijdkompas, dan toont de app die agenda's en taken samen
 en kan hij taken of afspraken in een gekoppeld account zetten. Met Microsoft-accounts (Outlook, To Do, OneDrive) werkt het op dezelfde manier.</p>
+<p id="microsoft"><b>Microsoft-account (Outlook, To Do, OneDrive).</b> Koppel je een Microsoft-account, dan vraagt Tijdkompas alleen deze rechten:</p>
+<table>
+<tr><th>Toestemming</th><th>Wat Tijdkompas ermee doet</th></tr>
+<tr><td>Naam en e-mailadres<br><code>User.Read</code></td>
+  <td>Laten zien welk account gekoppeld is.</td></tr>
+<tr><td>Outlook-agenda<br><code>Calendars.ReadWrite</code></td>
+  <td>Hetzelfde als bij Google Agenda hierboven: je afspraken (titel, begin- en eindtijd, plaats, namen van categorieën) tonen, en alleen
+  afspraken die met Tijdkompas te maken hebben zetten, bijwerken of weghalen. De beschrijving van afspraken wordt niet opgehaald.
+  De namen van de standaardcategorieën van Outlook (zoals „Rode categorie”) gebruikt Tijdkompas voor de kleur van een afspraak.</td></tr>
+<tr><td>Microsoft To Do<br><code>Tasks.ReadWrite</code></td>
+  <td>Je taken gelijk houden met je eigen lijsten in To Do (in beide richtingen).</td></tr>
+<tr><td>OneDrive, alleen de eigen app-map<br><code>Files.ReadWrite.AppFolder</code></td>
+  <td>Alleen als je dat aanzet: de map <i>Apps › Tijdkompas</i> (kopie van je planning, lijsten in je eigen opslag, bestanden bij je taken,
+  je versleutelde sleutelkluis). Tijdkompas kan je andere bestanden niet zien.</td></tr>
+</table>
+<p>Tijdkompas vraagt geen toegang tot je mail of je postvakinstellingen. Sinds versie 226 ook niet meer tot <code>MailboxSettings.Read</code>
+(dat was alleen om de kleuren van je eigen Outlook-categorieën over te nemen).</p>
 <p>Daarnaast bewaart Tijdkompas wat je er zelf in zet: lijsten, taken, projecten, planning, locaties en instellingen.</p>
 
 <h2>3. Waarvoor</h2>
@@ -176,6 +193,19 @@ For public questions about Tijdkompas you can also use
 <p>If you link several of your own accounts (for example personal and work) to one Tijdkompas profile, the app shows those calendars and tasks
 together and can create tasks or events in a linked account. Microsoft accounts (Outlook, To Do, OneDrive) work the same way.
 Tijdkompas also stores what you enter yourself: lists, tasks, projects, planning, locations and settings.</p>
+<p id="microsoft-en"><b>Microsoft account (Outlook, To Do, OneDrive).</b> If you link a Microsoft account, Tijdkompas asks only for these permissions:</p>
+<table>
+<tr><th>Permission</th><th>What Tijdkompas does with it</th></tr>
+<tr><td>Name and email address<br><code>User.Read</code></td><td>Showing which account is linked.</td></tr>
+<tr><td>Outlook calendar<br><code>Calendars.ReadWrite</code></td><td>The same as for Google Calendar above: showing your appointments (title, start and end
+  time, location, category names), and creating, updating or removing only appointments related to Tijdkompas. Event descriptions are not fetched.
+  The names of Outlook's standard categories (such as "Red category") are used for the colour of an appointment.</td></tr>
+<tr><td>Microsoft To Do<br><code>Tasks.ReadWrite</code></td><td>Keeping your tasks in sync with your own To Do lists (both ways).</td></tr>
+<tr><td>OneDrive, only its own app folder<br><code>Files.ReadWrite.AppFolder</code></td><td>Only if you turn it on: the folder <i>Apps › Tijdkompas</i>
+  (a copy of your planning, lists kept in your own storage, files attached to your tasks, your encrypted key vault). Tijdkompas cannot see your other files.</td></tr>
+</table>
+<p>Tijdkompas does not ask for access to your email or your mailbox settings. Since version 226 it no longer asks for
+<code>MailboxSettings.Read</code> either (that was only used to copy the colours of your own Outlook categories).</p>
 
 <h3>3. Purpose</h3>
 <p>Only for Tijdkompas's planning features: showing tasks and appointments together, planning tasks in free time, and keeping everything in sync

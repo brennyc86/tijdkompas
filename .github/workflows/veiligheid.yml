@@ -126,6 +126,9 @@ jobs:
       - name: Lijst verhuizen Google Taken ↔ To Do, agenda mee (v225; diensten nagebootst)
         working-directory: tests
         run: node lijst-verhuizen.mjs
+      - name: Geen Microsoft-recht met mail; kleuren van Outlook-categorieën uit een vaste tabel (v226)
+        working-directory: tests
+        run: node outlook-rechten.mjs
       - name: Je eigen map als enige bron (testversie, v218)
         working-directory: tests
         run: node mapbron.mjs

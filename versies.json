@@ -1,6 +1,11 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 226, "datum": "2026-12-14", "wijzigingen": [
+      "Tijdkompas vraagt Microsoft niet meer om toegang tot je postvakinstellingen (het recht MailboxSettings.Read). Bij het koppelen van Outlook, To Do of OneDrive vraagt Tijdkompas nu alleen nog om je naam en e-mailadres, je agenda, je takenlijsten en een eigen map in OneDrive. Niets wat met je mail te maken heeft. Dat maakt het ook makkelijker als de IT-afdeling van je werk Tijdkompas moet goedkeuren.",
+      "Daardoor haalt Tijdkompas de kleuren van je eigen Outlook-categorieën niet meer op. De standaardcategorieën van Outlook (zoals 'Rode categorie' of 'Blue category') en categorieën die gewoon een kleur heten ('Groen', 'Donkerblauw') krijgen nog steeds hun kleur. Een afspraak met een categorie met een eigen naam (zoals 'Werk') krijgt de kleur van de agenda of lijst in Tijdkompas.",
+      "Al gekoppeld met Microsoft? Dan hoef je niets te doen: je koppeling blijft gewoon werken."
+    ] },
     { "v": 225, "datum": "2026-12-14", "wijzigingen": [
       "Alleen op de testomgeving (test.tijdkompas.nl): wissel je de hoofdopslag van je profiel (van Google Drive naar OneDrive of andersom), dan gaat écht alles mee: de kopie van je gegevens, je sleutelkluis, je schil-lijsten, de bestanden bij je taken, je herstelpunten en de andere bestanden uit je map. Elk stuk wordt teruggelezen en gecontroleerd, en pas als alles klopt wisselt Tijdkompas. Daarna schrijft Tijdkompas alleen nog in je hoofdopslag.",
       "Op de oude plek wordt niets gewist; daar komt alleen een briefje Tijdkompas-verhuisd.txt. Mislukt er onderweg iets, dan blijft alles zoals het was en zie je wat er misging. Probeer je het opnieuw, dan gaat Tijdkompas verder waar het bleef.",

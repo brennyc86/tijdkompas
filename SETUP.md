@@ -180,8 +180,12 @@ Open in https://portal.azure.com dezelfde app-registratie `Tijdkompas` uit stap 
    - Het Web-platform uit stap B blijft gewoon staan; je hebt er nu twee.
 2. **Machtigingen toevoegen**
    - Ga links naar **API permissions** (API-machtigingen) → **Add a permission** (Een machtiging toevoegen) → **Microsoft Graph** → **Delegated permissions** (Gedelegeerde machtigingen).
-   - Typ in het zoekveld de namen en vink ze aan: `Calendars.ReadWrite`, `Tasks.ReadWrite`, `Files.ReadWrite.AppFolder` en `MailboxSettings.Read`.
-     `User.Read` staat er meestal al. (`MailboxSettings.Read` is alleen om de kleuren van je Outlook-categorieën over te nemen.)
+   - Typ in het zoekveld de namen en vink ze aan: `Calendars.ReadWrite`, `Tasks.ReadWrite` en `Files.ReadWrite.AppFolder`.
+     `User.Read` staat er meestal al. De volledige lijst is dus: `User.Read`, `Calendars.ReadWrite`, `Files.ReadWrite.AppFolder`, `Tasks.ReadWrite`.
+   - `MailboxSettings.Read` hoeft **niet** in de lijst: sinds v226 vraagt Tijdkompas niets meer wat met mail te maken heeft (dat recht was
+     alleen voor de kleuren van Outlook-categorieën). Staat hij er nog (van een eerdere keer)? Klik op de drie puntjes (**...**) aan het
+     eind van die regel → **Remove permission** (Machtiging verwijderen) → **Yes, remove** (Ja, verwijderen). Wie al gekoppeld is, merkt
+     daar niets van.
    - Klik op **Add permissions** (Machtigingen toevoegen). Op **Grant admin consent** (Beheerderstoestemming verlenen) hoef je niet te klikken:
      elke gebruiker geeft zelf toestemming bij het koppelen.
 3. **ID sturen:** stuur de **Application (client) ID** van **Overview** (Overzicht) naar Claude (dezelfde als in stap B). Die komt in `js/config.js`.
@@ -190,7 +194,8 @@ Open in https://portal.azure.com dezelfde app-registratie `Tijdkompas` uit stap 
 
 Veel bedrijven laten medewerkers zelf geen toestemming geven aan apps van buiten.
 Krijg je bij het koppelen van je werk-OneDrive de melding **Need admin approval** (Goedkeuring van beheerder vereist)? Dan moet de IT-afdeling Tijdkompas één keer goedkeuren.
-Ze zien precies welke rechten de app vraagt: alleen een eigen app-map en je agenda.
+Ze zien precies welke rechten de app vraagt: je naam en e-mailadres (`User.Read`), je agenda (`Calendars.ReadWrite`), je takenlijsten
+(`Tasks.ReadWrite`) en een eigen app-map in OneDrive (`Files.ReadWrite.AppFolder`). Niets met mail of postvakinstellingen.
 Een **verified publisher** (geverifieerde uitgever) in Microsoft maakt dat makkelijker, maar daarvoor heb je een Microsoft-partneraccount nodig. Dat kan later nog.
 
 ### Goed om te weten

@@ -15,8 +15,12 @@ const G_SCOPES = {
   taken:  ["https://www.googleapis.com/auth/tasks"],               // Google Taken lezen en bijwerken
   map:    ["https://www.googleapis.com/auth/drive.file"],          // v193 schil: zichtbare map "Tijdkompas", alleen bestanden die Tijdkompas zelf maakte
 };
-// MailboxSettings.Read: alleen om de kleuren van je Outlook-categorieën over te nemen
-const M_SCOPES = { basis: ["User.Read"], agenda: ["Calendars.ReadWrite", "MailboxSettings.Read"], schijf: ["Files.ReadWrite.AppFolder"], taken: ["Tasks.ReadWrite"], map: ["Files.ReadWrite.AppFolder"] };
+// v226: geen enkel recht dat met mail te maken heeft (Brendan, 14 dec 2026: "juist als je veel meer kan met die machtiging dan kan er
+// misschien meer dan ik zou willen"; ook makkelijker voor de IT van een werkgever). Tot v225 stond hier ook MailboxSettings.Read, alleen
+// voor de kleuren van je Outlook-categorieën: die komen nu uit een vaste tabel (outlookKleur). Elke aanvraag (ook de stille) vraagt alleen
+// deze set; een koppeling die het oude recht al had blijft werken (MSAL geeft een sleutel met méér rechten ook voor deze set), een
+// koppeling zonder dat recht ook. Zet hier nooit een recht bij zonder test: tests/outlook-rechten.mjs.
+const M_SCOPES = { basis: ["User.Read"], agenda: ["Calendars.ReadWrite"], schijf: ["Files.ReadWrite.AppFolder"], taken: ["Tasks.ReadWrite"], map: ["Files.ReadWrite.AppFolder"] };
 const DOELNAAM = { agenda: "je agenda", schijf: "de Tijdkompas-map in je Drive", taken: "je takenlijsten", map: "de map Tijdkompas in je Drive" };
 const scopesVoor = (tabel, doelen) => [...new Set([...tabel.basis, ...doelen.flatMap(d => tabel[d] || [])])];
 // v193 schil: het doel "map" (je eigen map Tijdkompas) staat per apparaat in tk_schilacc, NIET in de doelen die naar de cloud gaan:
@@ -539,24 +543,46 @@ export async function agendaLijst(v) {
     info: /verjaardag|birthday|feestdag|holiday/i.test(c.name) }));
 }
 
-// Kleuren van losse afspraken, zoals je ze in Google of Outlook hebt gegeven
+// Kleuren van losse afspraken, zoals je ze in Google of Outlook hebt gegeven.
+// Outlook (v226): de kleur van een categorie staat in je postvakinstellingen (masterCategories, recht MailboxSettings.Read), en dat
+// recht vragen we niet meer. Een afspraak noemt alleen de naam van de categorie. Vaste vertaling: de standaardcategorieën van Outlook
+// ("Rode categorie", "Blue category", …) en een naam die alleen een kleur is ("Groen", "Donkerblauw") krijgen de kleur van die preset
+// (preset0–preset24); een eigen naam ("Werk") geen eigen kleur, dan geldt de kleur van de lijst of agenda in Tijdkompas.
 const OUTLOOK_KLEUR = ["#d13438", "#ca5010", "#8e562e", "#c19c00", "#498205", "#038387", "#7a7a00", "#0078d4", "#8764b8", "#a4262c", "#69797e", "#4a5459", "#7a7574",
   "#5d5a58", "#393939", "#750b1c", "#8e4002", "#5c2e10", "#986f0b", "#0b6a0b", "#005b70", "#4b5320", "#004e8c", "#5c2e91", "#6e0811"];
+const OUTLOOK_PRESET = { rood: 0, rode: 0, red: 0, oranje: 1, orange: 1, bruin: 2, bruine: 2, brown: 2, geel: 3, gele: 3, yellow: 3,
+  groen: 4, groene: 4, green: 4, blauwgroen: 5, blauwgroene: 5, teal: 5, olijf: 6, olijfgroen: 6, olijfgroene: 6, olive: 6,
+  blauw: 7, blauwe: 7, blue: 7, paars: 8, paarse: 8, purple: 8, cranberry: 9, staal: 10, steel: 10, grijs: 12, grijze: 12, gray: 12, grey: 12,
+  zwart: 14, zwarte: 14, black: 14 };
+// donkere variant: preset0–9 → 15–24, staal 10 → 11, grijs 12 → 13
+const donkerPreset = (p) => p <= 9 ? p + 15 : p === 10 || p === 12 ? p + 1 : p;
+/** Kleur bij de naam van een Outlook-categorie, zonder iets aan Microsoft te vragen ("" = geen vaste kleur) */
+export function outlookKleur(naam) {
+  let w = String(naam || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").split(/[^a-z]+/)
+    .filter(x => x && x !== "categorie" && x !== "category");
+  let donker = false;
+  if (w.length === 2 && (w[0] === "donker" || w[0] === "dark")) { donker = true; w = [w[1]]; }
+  if (w.length !== 1) return "";
+  let p = OUTLOOK_PRESET[w[0]];
+  const m = /^(?:donker|dark)(.+)$/.exec(w[0]);
+  if (p == null && m && OUTLOOK_PRESET[m[1]] != null) { donker = true; p = OUTLOOK_PRESET[m[1]]; }
+  if (p == null) return "";
+  return OUTLOOK_KLEUR[donker ? donkerPreset(p) : p] || "";
+}
 const kleurCache = new Map();
-async function afspraakKleuren(v) {
+async function googleKleuren(v) {
   if (kleurCache.has(v.id)) return kleurCache.get(v.id);
   let k = {};
-  try {
-    if (v.soort === "google") { const r = await api(v, `${G}/colors`); k = Object.fromEntries(Object.entries(r.event || {}).map(([id, c]) => [id, c.background])); }
-    else { const r = await api(v, `${M}/me/outlook/masterCategories`); k = Object.fromEntries((r.value || []).map(c => [c.displayName, OUTLOOK_KLEUR[+String(c.color).replace("preset", "")] || ""]).filter(([, x]) => x)); }
-  } catch (e) { if (e instanceof VerlopenFout) throw e; }   // zonder kleuren gaat het ook
+  try { const r = await api(v, `${G}/colors`); k = Object.fromEntries(Object.entries(r.event || {}).map(([id, c]) => [id, c.background])); }
+  catch (e) { if (e instanceof VerlopenFout) throw e; }   // zonder kleuren gaat het ook
   kleurCache.set(v.id, k); return k;
 }
 
 /** Afspraken in [van, tot): [{extId, start, eind, titel, plaats, eigen, kleur}] — herhalingen uitgeklapt, hele-dag-items overgeslagen */
 export async function haalAfspraken(v, agendaId, van, tot) {
-  const uit = [], kleuren = await afspraakKleuren(v);
+  const uit = [];
   if (v.soort === "google") {
+    const kleuren = await googleKleuren(v);
     let pagina = "";
     do {
       const r = await api(v, `${G}/calendars/${enc(agendaId)}/events?singleEvents=true&orderBy=startTime&maxResults=2500` +
@@ -580,7 +606,7 @@ export async function haalAfspraken(v, agendaId, van, tot) {
       if (e.isAllDay || e.isCancelled || e.showAs === "free") continue;
       uit.push({ extId: e.id, start: new Date(e.start.dateTime.replace(/Z?$/, "Z")).toISOString(), eind: new Date(e.end.dateTime.replace(/Z?$/, "Z")).toISOString(),
                  titel: e.subject || "Bezet", plaats: e.location?.displayName || "", eigen: (e.categories || []).includes("Tijdkompas"),
-                 kleur: (e.categories || []).map(c => kleuren[c]).find(Boolean) || "", herhalend: e.type === "occurrence" || e.type === "exception" });
+                 kleur: (e.categories || []).map(outlookKleur).find(Boolean) || "", herhalend: e.type === "occurrence" || e.type === "exception" });
     }
     url = r["@odata.nextLink"] || "";
   }
