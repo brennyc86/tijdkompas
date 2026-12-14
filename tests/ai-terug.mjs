@@ -234,7 +234,7 @@ if (T("toud").ai.status !== "beoordelen" || aandacht("toud").length) fout(`oude 
   if (b1.gewist.length !== 1) fout("gebruik-melding niet opgeruimd");
   if (JSON.stringify(opslag.d.taken.map(t => [t.ai?.log?.length, t.ai?.chat?.length])) !== logVoor) fout("gebruik-melding kwam in een logboek of gesprek");
   // tokens per aanroep tellen op per dag; een nieuwere stand vervangt de oude, een vijandige stand wordt ontsmet
-  await aiVerwerk(bron([mld({ gebruik: JSON.stringify({ dienst: "claude", run: { in: 1000, uit: 200, aanvragen: 1 } }) }, 1),
+  await aiVerwerk(bron([mld({ gebruik: JSON.stringify({ dienst: "claude", run: { in: 1000, uit: 200, aanvragen: 1 } }) }, 0.01),   // 0,6 s eerder (niet 1 min: rond middernacht viel die op de vorige dag)
                        mld({ gebruik: JSON.stringify({ dienst: P, five_hour: { pct: 250, reset: P }, run: { in: 500, uit: "50", aanvragen: 1 }, model: P, tegoed: { gebruikt: P, limiet: -3 }, extra: P }) })]));
   const g2 = opslag.d.aiGebruik?.[AID];
   if (g2?.dag?.in !== 1500 || g2?.dag?.uit !== 250 || g2?.dag?.aanvragen !== 2) fout(`tokens niet per dag opgeteld: ${JSON.stringify(g2?.dag)}`);
