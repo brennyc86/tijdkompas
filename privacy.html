@@ -95,7 +95,8 @@ de beheerder als vangnet.</div>
   <li><b>Blijvend verbinden</b> (als je dat kiest): dan bewaart Tijdkompas een vernieuwsleutel van Google, versleuteld, zodat je niet elk
     uur opnieuw hoeft in te loggen. Alleen de Tijdkompas-dienst bij Cloudflare (Worker <i>tijdkompas-agenda</i>) kan hem openen, en alleen
     voor jouw inlog. We werken eraan dat zulke sleutels alleen nog op je eigen apparaat of in je eigen opslag staan.</li>
-  <li><b>In je eigen Google Drive of OneDrive</b>, als je "Je eigen opslag" aanzet: een kopie van je planning, een kopie van de lijsten die
+  <li><b>In je eigen Google Drive of OneDrive</b>, als je "Je eigen opslag" aanzet: een kopie van al je gegevens in Tijdkompas (lijsten, taken met de gesprekken met je AI-agenten,
+    projecten, planning, afspraken, instellingen, gekoppelde accounts en agenten; geheime links en sleutels alleen versleuteld in de kluis), een kopie van de lijsten die
     anderen met je delen, je versleutelde sleutelkluis, en de <b>bestanden en foto's bij je taken</b> (submap <i>Bestanden</i>). Bij je eigen
     lijsten staan die bestanden alleen daar.</li>
   <li><b>Bestanden bij Cloudflare</b> (Workers KV, achter de Worker <i>tijdkompas-agenda</i>): alleen nog een kopie als het moet, namelijk bij
@@ -199,7 +200,8 @@ points on your device, a clear message), but never keeps a copy with the adminis
   <li><b>Persistent connection</b> (if you choose it): Tijdkompas stores an encrypted Google refresh token so you do not have to sign in every hour.
     Only the Tijdkompas service on Cloudflare (Worker <i>tijdkompas-agenda</i>) can decrypt it, and only for your sign-in. We are working towards
     keeping such tokens only on your device or in your own storage.</li>
-  <li><b>In your own Google Drive or OneDrive</b>, if you turn on "your own storage": a copy of your planning, a copy of the lists others share
+  <li><b>In your own Google Drive or OneDrive</b>, if you turn on "your own storage": a copy of all your data in Tijdkompas (lists, tasks including your conversations with AI agents,
+    projects, planning, appointments, settings, linked accounts and agents; secret links and keys only encrypted in the key vault), a copy of the lists others share
     with you, your encrypted key vault, and the
     <b>files and photos attached to your tasks</b> (subfolder <i>Bestanden</i>). For your own lists, those files are stored only there.</li>
   <li><b>Files on Cloudflare</b> (Workers KV, behind the Worker <i>tijdkompas-agenda</i>): only a copy where needed, for a list you share with someone

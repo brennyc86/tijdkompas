@@ -76,7 +76,11 @@ d.koers = [{ id: "k1", titel: "Gezond" }];
 
 // 1. maakKopie
 const kop = S.maakKopie(d), tekst = JSON.stringify(kop);
-for (const geheim of ["FEEDSLEUTEL", "AISLEUTEL", "AGENDALINK", "REFRESH-XYZ", "GEHEIM-VAN-SANNE", "AFSPRAAK-UIT-AGENDA"]) if (tekst.includes(geheim)) fout(`kopie bevat ${geheim}`);
+for (const geheim of ["FEEDSLEUTEL", "AISLEUTEL", "AGENDALINK", "REFRESH-XYZ", "GEHEIM-VAN-SANNE"]) if (tekst.includes(geheim)) fout(`kopie bevat ${geheim}`);
+// v221: alles gaat mee (afspraken, agenten, gekoppelde accounts, abonnementen), alleen zonder de geheime velden
+if (!tekst.includes("AFSPRAAK-UIT-AGENDA")) fout("v221: afspraken (bezet) niet in de kopie");
+if (kop.gegevens.koppelingen?.[0]?.id !== "google:x" || kop.gegevens.koppelingen[0].geheim !== "in je kluis") fout("v221: gekoppeld account niet (zonder geheim) in de kopie: " + JSON.stringify(kop.gegevens.koppelingen));
+if (kop.gegevens.aiToegang?.length !== 1 || "id" in kop.gegevens.aiToegang[0] || kop.gegevens.feeds?.length !== 1 || "url" in (kop.gegevens.agendaLinks?.[0] || { url: 1 })) fout("v221: agenten/abonnementen/agendalinks niet zonder geheim in de kopie");
 if (kop.tellers.lijsten !== 1 || kop.tellers.taken !== 12 || kop.tellers.projecten !== 1) fout("tellers kloppen niet: " + JSON.stringify(kop.tellers));
 if (kop.andermansLijsten.length !== 1 || kop.andermansLijsten[0].naam !== "Van Sanne") fout("andermans lijst niet als naam genoemd");
 if (!kop.gegevens.koers?.length || !kop.gegevens.locaties) fout("koers/instellingen niet in de kopie");

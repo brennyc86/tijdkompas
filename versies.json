@@ -1,6 +1,11 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 221, "datum": "2026-12-14", "wijzigingen": [
+      "Echt alles in je eigen map: naast je lijsten, taken (met de gesprekken met je AI-agenten), projecten, mappen, koers, planning, locaties, werktijden, boodschappen en instellingen staan nu ook je afspraken, je gekoppelde accounts, je agenten, je abonnementen en je meldingen in de kopie. Geheime links en sleutels nooit: daar staat 'in je kluis'.",
+      "Nieuw onder Instellingen → Agenda's & accounts → Je eigen opslag: een volledigheidscontrole. Tijdkompas leest je map terug en vergelijkt hem met wat de app heeft, bijvoorbeeld 'Alles staat in je map ✓ — 123 taken, 8 lijsten, 14 bestanden'. Ontbreekt er iets, dan zie je precies wat.",
+      "Alles gaat vanzelf: na het openen een kopie en een controle, daarna na elke wijziging. Haalde iemand iets uit je map (een taak uit de kopie, of een bestand naar de prullenbak), dan zet Tijdkompas het zelf terug."
+    ] },
     { "v": 220, "datum": "2026-12-14", "wijzigingen": [
       "Oude bestanden bij je taken gaan nu echt vanzelf naar je map Tijdkompas › Bestanden: zodra alles geladen is, en zolang er nog bestanden alleen bij Tijdkompas staan elke paar minuten opnieuw. Ook een net bijgewerkte Worker merkt Tijdkompas binnen een paar minuten zelf op; je hoeft niet meer op 'Nu kopiëren' te klikken.",
       "Opgelost: de melding 'Google 403: The granted scopes do not give access to all of the requested spaces'. Die kwam doordat je blijvende Google-koppeling gemaakt was vóórdat je de map aanzette: Google gaf dan elk uur een sleutel zonder toegang tot de map. Je ziet nu een duidelijke uitleg met de knop 'Toestemming geven' (één keer); daarna gaat alles weer vanzelf, ook na een uur.",

@@ -16,8 +16,21 @@ import { omgeving, beleid } from "./omgeving.js";
 export const MAPNAAM = "Tijdkompas";
 export const KOPIE = "tijdkompas-kopie.json", OVERZICHT = "Tijdkompas-overzicht.txt", LEESMIJ = "LEESMIJ.txt", GEDEELD = "tijdkompas-gedeeld.json";
 const OPSLAG = "tk_schil" + sfx;
-/** Nooit in de kopie: geheime links/sleutels, tokens, en afspraken die al in je eigen agenda staan */
-export const NIET_MEE = ["feeds", "aiToegang", "agendaLinks", "koppelingen", "bezet", "extern", "reisExtern", "meldingen", "meldingNegeer", "demo", "aiGebruik"];
+/** v221 (Brendan: "alle data naar je map"): alles gaat mee, behalve de voorbeeldvlag. Tot v220 gingen agenten, gekoppelde accounts,
+ *  abonnementen, afspraken en meldingen niet mee. Geheime velden gaan er nog steeds af (die staan versleuteld in de kluis). */
+export const NIET_MEE = ["demo"];
+/** Geheime velden per onderdeel (zoals js/geheimen.js), plus alles wat naar een sleutel ruikt; ze worden vervangen door geheim: "in je kluis" */
+export const GEHEIM = { aiToegang: ["id", "sein", "seinBlob", "seinH"], feeds: ["id"], agendaLinks: ["url"], koppelingen: ["blijvend", "token", "verloopt", "blijvendHier"] };
+const GEHEIMVELD = /sleutel|token|secret|geheim|wachtwoord|password|api.?key/i;
+export function zonderGeheim(k, w) {
+  if (!GEHEIM[k] || !Array.isArray(w)) return w;
+  return w.map(x => {
+    if (!x || typeof x !== "object") return x;
+    const r = {}; let had = false;
+    for (const [f, y] of Object.entries(x)) { if (GEHEIM[k].includes(f) || GEHEIMVELD.test(f)) had = true; else r[f] = y; }
+    return had ? { ...r, geheim: "in je kluis" } : r;
+  });
+}
 
 // stand[vId] = { map, mapT, gecontroleerd, tellers, t }; melding = korte tekst voor één toast (bijv. na zelf herstellen)
 // prullenbak[vId] = { id, t }: v216 de map Tijdkompas van dat account staat in de prullenbak van Google Drive (terugzetten aanbieden)
@@ -42,7 +55,7 @@ export const schilVerbindingen = () => eigenOpslagMag() ? verbindingen().filter(
 export const dienstNaam = (v) => v.soort === "ms" ? "OneDrive (Apps › Tijdkompas)" : "Google Drive (map Tijdkompas)";
 
 // ---------- inhoud ----------
-function stabiel(x) {
+export function stabiel(x) {
   if (Array.isArray(x)) return "[" + x.map(stabiel).join(",") + "]";
   if (x && typeof x === "object") return "{" + Object.keys(x).filter(k => x[k] !== undefined).sort().map(k => JSON.stringify(k) + ":" + stabiel(x[k])).join(",") + "}";
   return JSON.stringify(x ?? null);
@@ -53,13 +66,14 @@ const vanMij = (o) => !o.eigenaar || isIk(o.eigenaar);
 export function maakKopie(d = opslag.d, nu = new Date()) {
   const eigen = d.overzichten.filter(vanMij), ids = new Set(eigen.map(o => o.id));
   const gegevens = {};
-  for (const [k, w] of Object.entries(d)) if (!NIET_MEE.includes(k)) gegevens[k] = w;
+  for (const [k, w] of Object.entries(d)) if (!NIET_MEE.includes(k)) gegevens[k] = zonderGeheim(k, w);
   gegevens.overzichten = eigen;
   gegevens.taken = d.taken.filter(x => ids.has(x.overzicht));
   gegevens.projecten = d.projecten.filter(x => ids.has(x.overzicht));
   gegevens.mappen = (d.mappen || []).filter(vanMij);
   gegevens.planning = (d.planning || []).filter(b => !b.overzicht || ids.has(b.overzicht));
-  const tellers = { lijsten: eigen.length, taken: gegevens.taken.length, projecten: gegevens.projecten.length, mappen: gegevens.mappen.length, koers: (d.koers || []).length };
+  const tellers = { lijsten: eigen.length, taken: gegevens.taken.length, projecten: gegevens.projecten.length, mappen: gegevens.mappen.length, koers: (d.koers || []).length,
+    planning: gegevens.planning.length, afspraken: (d.bezet || []).length };
   return {
     app: "tijdkompas", soort: "kopie", versie: 1, gemaakt: nu.toISOString(), omgeving: omgeving.id,
     uitleg: "Kopie van je Tijdkompas (alleen je eigen lijsten). Tijdkompas werkt dit bestand zelf bij; zie LEESMIJ.txt.",
@@ -120,7 +134,8 @@ Hij is van jou: je kunt hem bekijken, downloaden of weggooien. Gooi je hem weg, 
 bij de volgende keer opnieuw aan (zolang deze koppeling aan staat).
 
 Wat staat erin?
-- ${KOPIE}: een volledige kopie van je eigen lijsten, projecten, taken, koers en instellingen.
+- ${KOPIE}: een volledige kopie van al je eigen gegevens: lijsten, projecten, taken (met de gesprekken met je AI-agenten),
+  koers, planning, afspraken, locaties, werktijden, boodschappen, instellingen, gekoppelde accounts, agenten en meldingen.
   Tijdkompas werkt hem regelmatig bij en controleert daarna of hij goed is aangekomen.
 - ${OVERZICHT}: hetzelfde als leesbare lijst, voor als je Tijdkompas niet bij de hand hebt.
 - tijdkompas-lijsten.json (als je schil-lijsten hebt): alles van die lijsten wat ${g ? "Google Taken" : "To Do"} niet kan
@@ -140,7 +155,8 @@ Wat staat erin?
   kluiswachtwoord (Instellingen → Agenda's & accounts → Sleutelkluis); dan is dit bestand leeg. Verplaats of wijzig deze bestanden niet.`}
 
 Wat staat er NIET in?
-- Geheime links en sleutels (agenda-abonneerlinks, AI-toegang, inloggegevens); die staan versleuteld in de kluis.
+- Geheime links en sleutels (agenda-abonneerlinks, AI-toegang, inloggegevens): in de kopie staat daar "in je kluis"; ze staan
+  versleuteld in de kluis.
 
 Gooi je deze map weg?
 - Dan staat hij eerst in je prullenbak. Tijdkompas ziet dat en biedt aan hem terug te zetten (Instellingen → Je eigen opslag).
@@ -576,10 +592,44 @@ export async function bestandUitMapWeg(v, fid) {
   if (v.soort === "google") { if (isId(fid)) await api(v, `${GD}/${fid}?fields=id`, { method: "PATCH", body: JSON.stringify({ trashed: true }), weg: true }); return; }
   if (MSID.test(String(fid))) await api(v, MI + encodeURIComponent(fid), { method: "DELETE", weg: true });   // OneDrive: naar de prullenbak
 }
-/** Na een nieuw bestand-id (kopie bij Tijdkompas kreeg een eigen id): het kenmerk in je map bijwerken (alleen Google) */
+/** Na een nieuw bestand-id (kopie bij Tijdkompas kreeg een eigen id): het kenmerk in je map bijwerken.
+ *  Google: appProperties; v222 OneDrive: de map Bestanden/<id> krijgt de nieuwe naam (het pad ís daar het kenmerk). */
 export async function bestandIdInMap(v, fid, bid) {
-  if (v.soort !== "google" || !isId(fid) || !BID.test(String(bid))) return;
-  await api(v, `${GD}/${fid}?fields=id`, { method: "PATCH", body: JSON.stringify({ appProperties: { bestand: bid } }) });
+  if (!BID.test(String(bid))) return;
+  if (v.soort === "google") {
+    if (!isId(fid)) return;
+    await api(v, `${GD}/${fid}?fields=id`, { method: "PATCH", body: JSON.stringify({ appProperties: { bestand: bid } }) });
+    return;
+  }
+  if (!MSID.test(String(fid))) return;
+  const f = await api(v, MI + encodeURIComponent(fid) + "?$select=id,parentReference", { weg: true });
+  const ouder = String(f?.parentReference?.id || "");
+  if (!MSID.test(ouder)) return;
+  await api(v, MI + encodeURIComponent(ouder), { method: "PATCH", body: JSON.stringify({ name: bid, "@microsoft.graph.conflictBehavior": "fail" }) });
+}
+
+/** v221: alle bestanden van Tijdkompas in je map → Map(bestand-id → { fid, naam }) (voor de volledigheidscontrole).
+ *  Google: één zoekvraag op appProperties (waar het bestand ook staat, niet in de prullenbak); OneDrive: de mappen in
+ *  Apps › Tijdkompas › Bestanden (map = bestand-id) waar iets in staat. */
+export async function bestandIdsInMap(v) {
+  const uit = new Map();
+  if (v.soort === "google") {
+    let blad = "";
+    do {
+      const r = await api(v, `${GD}?q=${q("appProperties has { key='tijdkompas' and value='bestand' } and trashed=false")}&fields=nextPageToken,files(id,name,appProperties)&pageSize=1000&spaces=drive${blad ? "&pageToken=" + q(blad) : ""}`);
+      for (const f of r.files || []) { const bid = f.appProperties?.bestand; if (isId(f.id) && BID.test(String(bid || ""))) uit.set(bid, { fid: f.id, naam: String(f.name || "") }); }
+      blad = r.nextPageToken || "";
+    } while (blad);
+    return uit;
+  }
+  let url = `${MG}:/${BESTANDENMAP}:/children?$select=id,name,folder&$top=999`;
+  while (url) {
+    const r = await api(v, url, { weg: true });
+    if (!r) break;
+    for (const f of r.value || []) if (BID.test(String(f.name || "")) && (f.folder?.childCount ?? 1) > 0) uit.set(f.name, { fid: String(f.id || ""), naam: "" });
+    url = /^https:\/\/graph\.microsoft\.com\//.test(String(r["@odata.nextLink"] || "")) ? r["@odata.nextLink"] : "";
+  }
+  return uit;
 }
 
 // ---------- kopiëren met controle ----------

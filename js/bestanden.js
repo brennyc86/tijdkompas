@@ -370,6 +370,26 @@ export function bestandenBijwerken({ handmatig = false } = {}) {
   })();
   return loopt;
 }
+/** v221: bestanden die volgens de volledigheidscontrole niet (meer) in je map staan, er opnieuw in zetten: uit je map (ook uit de
+ *  prullenbak, Google zet het dan terug) of uit de kopie bij Tijdkompas. Bestanden zonder plek in je map doet bestandenBijwerken.
+ *  → { gelukt, mislukt: [{ naam, reden }] }. Haalt nooit iets weg. */
+export async function bestandenHerstel(ids) {
+  const v = mapVoorBestanden(), gelukt = [], mislukt = [];
+  if (!v || !ids?.size) return { gelukt, mislukt };
+  for (const x of [...eigenItems(), ...gedeeldeItems()]) for (const b of [...x.bestanden]) {
+    if (!ids.has(b.id) || !b.map) continue;
+    try {
+      const bytes = await bestandBytes(x, b);
+      const m = await naarMapGecontroleerd(v, b.id, b.naam, bytes, b.type);
+      if (lijstAlleenFamilie(lijstVan(x)) && zetBij(x, b.id, { map: m.map, fid: m.fid, ...(m.web ? { web: m.web } : {}), h: m.h })) bewaar();
+      gelukt.push(b.naam);
+    } catch (e) {
+      if (e instanceof VerlopenFout || isToestemmingFout(e)) throw e;
+      mislukt.push({ naam: String(b.naam || "bestand"), reden: kort(e) });
+    }
+  }
+  return { gelukt, mislukt };
+}
 /** Is er nog iets te doen voor bestandenBijwerken? (bestanden alleen bij Tijdkompas, wachten op de Worker, of iets mislukt) */
 export const bestandenTeDoen = () => { telBestanden(); return !!(bestandStand.alleenTijdkompas || bestandStand.wachtWorker || bestandStand.mislukt.length); };
 /**

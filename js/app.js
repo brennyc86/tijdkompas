@@ -25,6 +25,7 @@ import { heeftInhoud, accountLeeg, telLokaal, voegSamen } from "./overzetten.js"
 import { leesSchema, volgendeCheck, volgendeMomenten, achterStand, veiligAanhaak, kortMoment, MARGE } from "./aanhaak.js";
 import { testlinkVan, insluitbaar } from "./testlink.js";
 import { spraakVak, voorleesKnop, spraakStart, spraakMelding, voorleesInstelling, vulStemKeuzes, voorleesBron } from "./spraak.js";
+import { volledig, opVolledig, startVolledig, controleerAlles as volledigControleren, samenvatting as volledigSamenvatting } from "./volledig.js";   // v221: staat alles in je map?
 import { bestandenKunnen, bestandenToevoegen as bestandenNaarTaak, bestandLink, bestandAccept, grootteTekst, bestandIcoon, bestandOveralWeg, bestandBytes, bestandOpenWijze, bestandenBijwerken, bestandStand, opBestanden, telBestanden, opruimenMag, kopieenOpruimen, mapVoorBestanden, kopieBijTijdkompasNodig, bestandenAuto } from "./bestanden.js";
 import { VERVOER, vervoer, bron as routeBron, routeStand, mapsSleutel, routesAan, opRoute, wisRoutes, isFysiek, routeUitleg, reistijdenLijst, reistijdWeg, reistijdZelf, isKamer, reistijd as routeReistijd } from "./route.js";
 import { familieSchrijfAgendas, verzoekenVoorMij, verzoekGedaan, idToken } from "./cloud.js";
@@ -3334,7 +3335,7 @@ function schilBlok() {
         ${stuk("map", ms ? "Map (Apps › Tijdkompas)" : "Map Tijdkompas", ms ? "OneDrive → Apps → Tijdkompas: kopie van je lijsten, taken en instellingen" : "Zichtbare map Tijdkompas in je Google Drive: kopie van je lijsten, taken en instellingen")}
         ${stuk("taken", ms ? "To Do" : "Google Taken", "Je takenlijsten, projecten staan er als taak")}${heeft(v, "taken") ? `<span class="hint">${nLijst} ${nLijst === 1 ? "lijst" : "lijsten"} gekoppeld</span>` : ""}
         ${stuk("agenda", ms ? "Outlook-agenda" : "Google Agenda", "Afspraken lezen en ingeplande blokken in je agenda zetten")}
-      </div>${kaart}${schil.toestemming[v.id] ? toestemmingPaneel(v, schil.toestemming[v.id]) : ""}${schil.prullenbak[v.id] ? `<div class="paneel waarschuwing schilprullenbak">⚠️ Je map Tijdkompas staat in de prullenbak van Google Drive. Tijdkompas werkt intussen met een nieuwe map,
+      </div>${kaart}${heeft(v, "map") ? volledigRegel(v) : ""}${schil.toestemming[v.id] ? toestemmingPaneel(v, schil.toestemming[v.id]) : ""}${schil.prullenbak[v.id] ? `<div class="paneel waarschuwing schilprullenbak">⚠️ Je map Tijdkompas staat in de prullenbak van Google Drive. Tijdkompas werkt intussen met een nieuwe map,
         maar in de oude staan je bestanden en je kluis. <button class="knop klein" data-actie="schilMapTerug" data-verb="${esc(v.id)}">♻️ Oude map terugzetten</button>
         <span class="hint">Daarna voegt Tijdkompas de twee mappen vanzelf samen; er gaat niets verloren.</span></div>` : ""}${heeft(v, "map") ? schilLijstDeel(v) : ""}</div>
     ${heeft(v, "map") ? `<div class="schilknop">${!ms && st.map && st.map !== "approot" ? `<a class="knop klein" href="https://drive.google.com/drive/folders/${encodeURIComponent(st.map)}" target="_blank" rel="noopener">📁 Map openen</a>` : ""}
@@ -3434,6 +3435,14 @@ async function bronActie(a, el) {
 }
 opBron(() => { if (location.hash.startsWith("#instellingen")) render(); });
 // ---------- v216: bestanden bij taken in je eigen map ----------
+/** v221: volledigheidscontrole per map ("Alles staat in je map ✓ — …" of precies wat er nog ontbreekt) */
+function volledigRegel(v) {
+  const st = volledig.stand[v.id];
+  const tekst = st?.bezig ? "volledigheid wordt gecontroleerd…" : st?.t ? volledigSamenvatting(st, v) : "volledigheid: wordt vanzelf gecontroleerd zodra alles geladen is";
+  const tijd = st?.t && !st.bezig ? ` · gecontroleerd ${new Date(st.t).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}` : "";
+  return `<div class="imeta volledig" style="${st?.t && !st.goed ? "color:var(--oranje)" : ""}">${esc(tekst)}${tijd}
+    <button type="button" class="knop klein" data-actie="volledigNu" ${st?.bezig ? "disabled" : ""} style="margin-left:6px">Nu controleren</button></div>`;
+}
 /** v220: korte samenvatting van de laatste ronde (toast na Nu kopiëren / Toestemming geven) */
 function bestandenSamenvatting() {
   const st = bestandStand;
@@ -7221,6 +7230,7 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
       try { await mapTerugUitPrullenbak(v); toast("♻️ Je oude map Tijdkompas staat terug; de twee mappen worden samengevoegd"); } catch (e) { toast(`⚠️ Terugzetten lukte niet: ${e.message || e}`); }
       render();
     }
+    else if (a === "volledigNu") { el.disabled = true; await volledigControleren(); const st = Object.values(volledig.stand)[0]; toast(st ? volledigSamenvatting(st).slice(0, 300) : "Nog niets te controleren"); render(); }
     else if (a === "bestandenNaarMap") { el.disabled = true; workerKanVergeet(); await bestandenBijwerken({ handmatig: true }); toast(bestandenSamenvatting()); render(); }
     else if (a === "schilToestemming") {   // v220: Google gaf de sleutel zonder toestemming voor de map / app-opslag: één keer opnieuw
       const v = alleVerbindingen().find(x => x.id === el.dataset.verb), doel = el.dataset.w || "map"; if (!v) return;
@@ -7554,6 +7564,9 @@ startSchijf();
 // nieuwe Google-sleutel na 'Toestemming geven' wordt zo vanzelf opgemerkt)
 const bestandenLus = bestandenAuto();
 opslag.luister(() => bestandenLus.wijziging());
+// v221: na het laden een kopie en een volledigheidscontrole, daarna na elke kopie of bestandenronde (vanzelf, zonder klik)
+startVolledig();
+opVolledig(() => { if (location.hash.startsWith("#instellingen") && !document.activeElement?.matches?.("input,select,textarea")) render(); });
 opBestanden(() => { if (location.hash.startsWith("#instellingen")) render(); });
 startSchil();
 startSchilLijst();
