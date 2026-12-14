@@ -10,6 +10,8 @@
 //  M8 map niet te lezen bij het starten → melding, niets in Firestore beschreven, geen nieuw account
 //  M9 server-functies (AI-link) staan in deze stand uit tot je ze aanzet
 //  M10 terug naar Firestore: alles zoals het in Firestore stond; het bronbestand blijft in de map
+//  M11 fase 5 (alleen gebouwd): Firestore leegmaken achter de poort, archief in de map, merkteken (schema 3) zodat apparaten die
+//      nog uit Firestore lezen niets schrijven, aanzetten op zo'n apparaat neemt niets uit de lege Firestore over, en terugzetten
 // Draai met:  cd tests && node mapbron.mjs
 import path from "path";
 import { fileURLToPath } from "url";
@@ -248,6 +250,44 @@ if (!L("L9")) fout("M10: lijst van tijdkompas.nl niet zichtbaar na terug");
 if (bestanden.get(M.BRON) !== mapVoor) fout("M10: bronbestand veranderd bij terug");
 if (store.get("gebruikers/" + U).instellingen.weekStart !== 1) fout("M10: gebruikersdocument in Firestore veranderd");
 
+// M11 fase 5 (alleen gebouwd): Firestore leegmaken — poort, archief, merkteken, oude apparaten schrijven niets, en de weg terug
+if (!C.bronMagAan()) fout("M11: opnieuw aanzetten zou moeten kunnen");
+await C.bronVullen(VB); M.zetBronKeuze(U, { bron: "map", v: VB.id }); await herlaad();
+if (!M.bronStand.geladen || T("t1")?.titel !== "Taak 1") fout("M11: opnieuw aanzetten: Firestore-stand hoort te winnen (" + T("t1")?.titel + ")");
+if (M.leegMag().mag) fout("M11: leegmaken mag op test zonder tk_testopruimen");
+localStorage.setItem("tk_testopruimen", "1");
+if (!M.leegMag().mag) fout("M11: leegmaken mag niet: " + M.leegMag().waarom);
+let zonder = false; try { await M.leegmaken(); } catch { zonder = true; }
+if (!zonder || !store.has("lijsten/L1")) fout("M11: leegmaken zonder akkoord deed toch iets");
+const r11 = await M.leegmaken(true); await wacht(300);
+const arch = JSON.parse(bestanden.get(r11.archief) || "null");
+if (!arch?.docs?.["lijsten/L1/items/t1"] || !arch?.docs?.["gebruikers/" + U]?.instellingen) fout("M11: archief in de map onvolledig");
+if (["lijsten/L1", "lijsten/L1/items/t1", "lijsten/L9", "lijsten/L9/items/n1"].some(p => store.has(p))) fout("M11: eigen lijsten nog in Firestore");
+if (!store.has("lijsten/L2/items/s1") || !store.has("lijsten/LN/items/tn") || !store.has("lijsten/LZ")) fout("M11: gedeelde lijsten weggehaald");
+const gm = store.get("gebruikers/" + U);
+if (gm?.schema !== M.SCHEMA_BRON || gm?.bron !== "map" || gm?.instellingen) fout("M11: merkteken niet goed: " + JSON.stringify(gm));
+if (T("t1")?.titel !== "Taak 1" || !L("L1")) fout("M11: in de map-stand verdween iets na leegmaken");
+T("t1").titel = "Na leegmaken"; await schrijfEnWacht();
+if (bron()?.docs["lijsten/L1/items/t1"]?.v.titel !== "Na leegmaken" || store.has("lijsten/L1/items/t1")) fout("M11: na leegmaken niet (alleen) in de map opgeslagen");
+// een apparaat dat nog uit Firestore leest (zoals tijdkompas.nl): melding, en schrijft niets
+M.zetBronKeuze(U, null); await herlaad();
+const logOud = log.length;
+if (!C.schemaStand.teNieuw || !/eigen map/.test(C.cloud.melding || "")) fout("M11: Firestore-apparaat krijgt geen melding: " + C.cloud.melding);
+if (T("s1")) { T("s1").titel = "Oud apparaat na leegmaken"; opslag.d.instellingen.weekStart = 5; await schrijfEnWacht(); }
+if (log.length !== logOud) fout("M11: Firestore-apparaat schreef toch na leegmaken: " + JSON.stringify(log.slice(logOud)));
+// aanzetten op dat apparaat: niets uit (lege) Firestore overnemen, alleen de map gebruiken
+const voorMap = bestanden.get(M.BRON);
+if (C.bronMagAan()) { await C.bronVullen(VB); if (bestanden.get(M.BRON) !== voorMap) fout("M11: aanzetten na leegmaken veranderde het bronbestand"); }
+M.zetBronKeuze(U, { bron: "map", v: VB.id }); await herlaad();
+if (T("t1")?.titel !== "Na leegmaken") fout("M11: tweede apparaat ziet de map-stand niet: " + T("t1")?.titel);
+// de weg terug
+await M.terugInFirestore();
+if (store.get("lijsten/L1/items/t1")?.titel !== "Na leegmaken" || !store.has("lijsten/L9/items/n1")) fout("M11: terugzetten in Firestore onvolledig");
+const gt = store.get("gebruikers/" + U);
+if (gt?.bron || gt?.schema !== 2 || !gt?.instellingen) fout("M11: gebruikersdocument niet goed terug: " + JSON.stringify(gt));
+M.zetBronKeuze(U, null); await herlaad();
+if (C.schemaStand.teNieuw || T("t1")?.titel !== "Na leegmaken" || !L("L9")) fout("M11: na terugzetten niet normaal uit Firestore: " + JSON.stringify({ teNieuw: C.schemaStand.teNieuw, t1: T("t1")?.titel, L9: !!L("L9"), melding: C.cloud.melding, schema: store.get("gebruikers/" + U)?.schema }));
+
 if (fouten.length) { console.log("✗ mapbron-test MISLUKT:\n- " + fouten.join("\n- ")); process.exit(1); }
-console.log("✓ mapbron-test geslaagd (M1–M10)");
+console.log("✓ mapbron-test geslaagd (M1–M11)");
 process.exit(0);

@@ -487,6 +487,15 @@ export async function vulUitFirestore(F, db, uid, extraVelden = {}, v = null, be
   const g = await lees("gebruikers", uid);
   if (!g.exists()) throw new Error("je gebruikersdocument is niet te lezen");
   if ((g.data().aliassen || []).length || g.data().hoofd) throw new Error("dit account is gelinkt aan een ander account; deze testversie kan nog alleen een los account");
+  if (g.data().bron === "map") {
+    // Firestore is al leeggemaakt (op een ander apparaat): je gegevens staan alleen in je map. Niets uit Firestore overnemen,
+    // alleen controleren dat het bronbestand er is en leesbaar is.
+    const t = await bronHaak.lees(bronHaak.verbinding(), BRON);
+    let b = null; try { b = t ? JSON.parse(t) : null; } catch {}
+    if (b?.soort !== "bron" || b?.uid !== uid) throw new Error(`je gegevens staan in je eigen map, maar ${BRON} is in deze map niet (leesbaar) te vinden. Kies dezelfde map als op je andere apparaat`);
+    voegSamen(b);
+    return { docs: docs.size, lijsten: telLid("lijsten"), mappen: telLid("mappen") };
+  }
   const gv = bewerk({ ...g.data(), ...extraVelden });
   zet("gebruikers/" + uid, gv);
   for (const soort of ["lijsten", "mappen"]) {
@@ -514,6 +523,103 @@ export async function vulUitFirestore(F, db, uid, extraVelden = {}, v = null, be
   if (!terug || stabiel(JSON.parse(terug)) !== stabiel(JSON.parse(tekst))) throw new Error(`${BRON} in je map komt niet overeen met wat Tijdkompas schreef; de bron is niet veranderd`);
   return { docs: docs.size, lijsten: telLid("lijsten"), mappen: telLid("mappen") };
 }
+// ---------- fase 5 (v219, alleen gebouwd): Firestore leegmaken voor je eigen gegevens ----------
+// Pas te gebruiken na Brendans test. Eerst: alles wat van jou in Firestore staat als archief in je map (teruggelezen en vergeleken),
+// dan een merkteken in je gebruikersdocument (schema 3) zodat elke oudere app (en elk apparaat dat nog uit Firestore leest) niets meer
+// schrijft, dan pas je eigen lijsten met alles erin weg. Terug kan altijd: terugInFirestore() zet de stand uit je map terug.
+export const SCHEMA_BRON = 3;   // hoger dan wat apps t/m v219 begrijpen (data.js SCHEMA = 2): die schrijven dan niets meer
+const BEWAAR = ["aliassen", "aliasInfo", "hoofd", "profiel"];   // blijven in Firestore (inlog en koppelen van accounts)
+export const ARCHIEF = (d = new Date()) => `tijdkompas-firestore-archief-${d.toISOString().slice(0, 10)}.json`;
+/** Mag het hier? Niet op live zolang de map-stand daar niet bestaat (bronStart kan alleen op test), en op test alleen met
+ *  tk_testopruimen = "1" (test deelt de database met tijdkompas.nl: alleen met een testaccount!). */
+export function leegMag() {
+  if (!bronStand.actief || !bronStand.geladen) return { mag: false, waarom: "Zet eerst 'Firestore niet meer gebruiken' aan en laat je map laden." };
+  if (bronHaak.isTest() && globalThis.localStorage?.getItem("tk_testopruimen") !== "1")
+    return { mag: false, waarom: "Op de testomgeving niet: die deelt de database met tijdkompas.nl. Dit komt pas na de test, en dan per account met je akkoord." };
+  if (bronStand.fout || !bronStand.gecontroleerd) return { mag: false, waarom: "Je map is nog niet gecontroleerd bijgewerkt" + (bronStand.fout ? ": " + bronStand.fout : ".") };
+  if (verborgen.size) return { mag: false, waarom: `${verborgen.size} eigen ${verborgen.size === 1 ? "lijst staat" : "lijsten staan"} alleen in Firestore. Zet ${verborgen.size === 1 ? "die" : "ze"} eerst in je map.` };
+  return { mag: true, waarom: "" };
+}
+/** Alles van jou in Firestore lezen (zonder de tussenlaag): gebruikersdocument + eigen lijsten/mappen met alles erin */
+async function firestoreVanMij() {
+  const uid = bronStand.uid, uit = {};
+  const g = await ECHT.getDoc(ECHT.doc(DB, "gebruikers", uid));
+  if (g.exists()) uit["gebruikers/" + uid] = g.data();
+  for (const soort of ["lijsten", "mappen"]) {
+    const s = await ECHT.getDocs(ECHT.query(ECHT.collection(DB, soort), ECHT.where("leden", "array-contains", uid)));
+    for (const x of s.docs) {
+      if (!alleenIk(x.data()) || x.data().eigenaar !== uid) continue;
+      uit[`${soort}/${x.id}`] = x.data();
+      for (const sub of soort === "lijsten" ? ["items", "koers"] : ["koers"]) {
+        const ss = await ECHT.getDocs(ECHT.collection(DB, soort, x.id, sub));
+        for (const y of ss.docs) uit[`${soort}/${x.id}/${sub}/${y.id}`] = y.data();
+      }
+    }
+  }
+  return uit;
+}
+/** Leegmaken. akkoord moet true zijn (de gebruiker koos er uitdrukkelijk voor). Geeft { weg, archief }. */
+export async function leegmaken(akkoord = false) {
+  if (akkoord !== true) throw new Error("zonder akkoord gebeurt er niets");
+  const m = leegMag(); if (!m.mag) throw new Error(m.waarom);
+  await bronBijwerken(); if (bronStand.fout) throw new Error(bronStand.fout);
+  const uid = bronStand.uid, v = bronHaak.verbinding();
+  const fs = await firestoreVanMij();
+  // elke eigen lijst/map in Firestore moet ook in je map staan (anders eerst overnemen)
+  const los = Object.keys(fs).filter(p => /^(lijsten|mappen)\/[^/]+$/.test(p) && !isLid(p));
+  if (los.length) throw new Error(`${los.length} eigen ${los.length === 1 ? "lijst staat" : "lijsten staan"} alleen in Firestore; zet ze eerst in je map. Er is niets weggehaald.`);
+  if (!docs.has("gebruikers/" + uid)) throw new Error("je gebruikersdocument staat niet in je map; er is niets weggehaald");
+  // 1. archief in je map, teruggelezen en vergeleken
+  const naam = ARCHIEF(), tekst = JSON.stringify({ app: "tijdkompas", soort: "firestore-archief", versie: 1, uid, gemaakt: new Date().toISOString(),
+    uitleg: "Alles wat er van jou in de Tijdkompas-cloud (Firestore) stond op het moment dat je die liet leegmaken. Je gegevens staan nu in tijdkompas-bron.json; dit is een extra vangnet.", docs: fs });
+  await bronHaak.schrijf(v, naam, tekst);
+  const terug = await bronHaak.lees(v, naam);
+  if (!terug || stabiel(JSON.parse(terug)) !== stabiel(JSON.parse(tekst))) throw new Error(`${naam} in je map komt niet overeen; er is niets weggehaald`);
+  // 2. merkteken: vanaf nu schrijft geen enkele app nog iets van jou in Firestore
+  const g = fs["gebruikers/" + uid] || {};
+  await ECHT.setDoc(ECHT.doc(DB, "gebruikers", uid), { ...Object.fromEntries(BEWAAR.filter(k => k in g).map(k => [k, g[k]])),
+    schema: SCHEMA_BRON, bron: "map", bronSinds: new Date().toISOString() });
+  // 3. je eigen lijsten en mappen weg: eerst wat erin zit, dan de lijst zelf (de regels kijken naar de lijst)
+  const onder = Object.keys(fs).filter(p => p.split("/").length === 4), boven = Object.keys(fs).filter(p => p.split("/").length === 2 && !p.startsWith("gebruikers/"));
+  for (const groep of [onder, boven]) for (let i = 0; i < groep.length; i += 400) {
+    const b = ECHT.writeBatch(DB);
+    for (const p of groep.slice(i, i + 400)) b.delete(ECHT.doc(DB, ...p.split("/")));
+    await b.commit();
+  }
+  // 4. controleren
+  const na = await firestoreVanMij(), rest = Object.keys(na).filter(p => !p.startsWith("gebruikers/"));
+  if (rest.length) throw new Error(`${rest.length} documenten staan nog in Firestore; probeer het opnieuw (je archief staat in je map)`);
+  return { weg: onder.length + boven.length, archief: naam };
+}
+/** Staat Firestore voor dit account op 'leeggemaakt' (merkteken)? */
+export async function leegGemaakt(uid = bronStand.uid) {
+  const g = await ECHT.getDoc(ECHT.doc(DB, "gebruikers", uid));
+  return g.exists() && g.data().bron === "map" ? g.data() : null;
+}
+/** De weg terug: je eigen gegevens uit je map weer in Firestore (lijsten met alles erin, gebruikersdocument zonder merkteken),
+ *  teruggelezen. Daarna kan 'Terug naar Firestore'. */
+export async function terugInFirestore() {
+  if (!bronStand.actief || !bronStand.geladen) throw new Error("de bron staat niet op je map");
+  await bronBijwerken(); if (bronStand.fout) throw new Error(bronStand.fout);
+  const uid = bronStand.uid, g = (await ECHT.getDoc(ECHT.doc(DB, "gebruikers", uid))).data() || {};
+  const paden = [...docs.keys()], lijstPaden = paden.filter(p => p.split("/").length === 2 && !p.startsWith("gebruikers/")), onder = paden.filter(p => p.split("/").length === 4);
+  for (const p of lijstPaden) await ECHT.setDoc(ECHT.doc(DB, ...p.split("/")), docs.get(p).v);
+  for (let i = 0; i < onder.length; i += 400) {
+    const b = ECHT.writeBatch(DB);
+    for (const p of onder.slice(i, i + 400)) b.set(ECHT.doc(DB, ...p.split("/")), docs.get(p).v);
+    await b.commit();
+  }
+  const ik = { ...(docs.get("gebruikers/" + uid)?.v || {}) };
+  for (const k of BEWAAR) { if (k in g) ik[k] = g[k]; else delete ik[k]; }
+  delete ik.bron; delete ik.bronSinds;
+  await ECHT.setDoc(ECHT.doc(DB, "gebruikers", uid), ik);   // als laatste: pas nu mogen andere apps weer schrijven
+  for (const p of [...lijstPaden, ...onder]) {
+    const x = await ECHT.getDoc(ECHT.doc(DB, ...p.split("/")));
+    if (!x.exists() || stabiel(x.data()) !== stabiel(docs.get(p).v)) throw new Error(`${p} staat niet goed terug in Firestore; probeer het opnieuw`);
+  }
+  return { docs: lijstPaden.length + onder.length + 1 };
+}
+
 /** Voor de tests: het geheugen leeg (zoals een nieuwe pagina) */
 export function bronVergeet() { docs.clear(); weg.clear(); onderweg.clear(); verborgen.clear(); lid.clear(); bekendInFirestore.clear(); mapLuister.clear(); klaarBeloofd = null; klaarLos = null; clearInterval(pollTimer); clearTimeout(schrijfTimer); Object.assign(bronStand, { actief: false, geladen: false, fout: "", uid: "" }); }
 export const bronInhoud = () => ({ docs, weg, lid });

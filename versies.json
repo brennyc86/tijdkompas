@@ -1,6 +1,10 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 219, "datum": "2026-12-14", "wijzigingen": [
+      "Voorbereid, nog niet te gebruiken: 'Firestore leegmaken'. Als je eigen map de bron is, kan Tijdkompas later je eigen gegevens uit de Tijdkompas-cloud halen: eerst alles als archief in je map (gecontroleerd), dan een merkteken zodat geen ander apparaat of oudere versie daar nog iets schrijft, en pas dan weghalen.",
+      "Terug kan altijd: 'Terug naar Firestore' zet dan eerst alles uit je map terug in de cloud en controleert het."
+    ] },
     { "v": 218, "datum": "2026-12-14", "wijzigingen": [
       "Alleen op de testomgeving: je kunt per apparaat kiezen voor 'Firestore niet meer gebruiken' (Instellingen → Koppelingen). Dan staan je eigen lijsten, taken, projecten, koers en instellingen alleen nog in je eigen map (tijdkompas-bron.json), en niet meer bij Tijdkompas.",
       "Vóór het overzetten maakt Tijdkompas een herstelpunt, zet alles in je map, leest het terug en controleert het. In Firestore verandert niets, dus tijdkompas.nl blijft precies zoals het was. Terug kan altijd met 'Terug naar Firestore'.",

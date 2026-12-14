@@ -30,7 +30,7 @@ import { VERVOER, vervoer, bron as routeBron, routeStand, mapsSleutel, routesAan
 import { familieSchrijfAgendas, verzoekenVoorMij, verzoekGedaan, idToken } from "./cloud.js";
 import { busUrl, busFout } from "./cloud.js";   // v196: versleutelde brievenbus voor de AI-link
 import { workerKanVergeet, bronVullen, bronMagAan } from "./cloud.js";   // v216: na 'Nu kopiëren' opnieuw vragen wat de Worker kan; v218 bron
-import { bronStand, bronKeuze, zetBronKeuze, opBron, bronBijwerken, bronOvernemen, verborgen as bronVerborgen, BRON } from "./mapbron.js";   // v218: schil fase 4 (testversie)
+import { bronStand, bronKeuze, zetBronKeuze, opBron, bronBijwerken, bronOvernemen, verborgen as bronVerborgen, BRON, leegMag, leegmaken, leegGemaakt, terugInFirestore } from "./mapbron.js";   // v218: schil fase 4 (testversie)
 import { geheimStaat, opGeheimen, startGeheimen, kopieerNaarKluis, wissenMag, wisCloudKopie, zetTerugInCloud, nietBevestigd, ontbrekend } from "./geheimen.js";   // v211: geheimen uit de cloud naar de kluis
 import { profielMag, isHoofdHier, opslagOpties, hoofdopslag, toegangStand, toegangNodig, toegangStaat, geefToegang, trekToegangIn, wachtrij, verwerkRij, rijOpruimen, famKluis, famKluisWachtwoord, kiesHoofdopslag, startProfiel, opProfiel } from "./profiel.js";   // v212: koppelen fase 2/3 (hoofdopslag, toegang, wachtrij)
 import { familieControle } from "./geheimen.js";
@@ -3353,6 +3353,7 @@ function schilBlok() {
 }
 // ---------- v218: schil fase 4 (testversie): je eigen map als enige bron ----------
 let bronCheck = null;   // { tekst } waarom aanzetten (nog) niet kan, of null
+let bronLeeg;           // v219: undefined = nog niet gekeken; null = Firestore niet leeggemaakt; anders het merkteken
 function bronBlok() {
   const k = bronKeuze(sessie.ik), aan = k?.bron === "map", st = bronStand;
   const sm = d().instellingen?.serverMag || {};
@@ -3371,10 +3372,19 @@ function bronBlok() {
        <h5 style="margin:12px 0 4px">Wat de server mag (per functie, standaard uit)</h5>
        ${schakel("ai", "AI-agenten (AI-link)", "De Worker ontsleutelt de taken voor een agent alleen op het moment dat die agent zijn link leest; bewaard wordt alleen versleuteld. Op test daarnaast alleen met tk_testai op dit apparaat.")}
        ${schakel("feed", "Abonneerlink op je planning", "Je ingeplande blokken (en, als je dat koos, titels) staan dan in Firestore, zodat agenda-apps ze via de Worker kunnen ophalen.")}
-       <div class="hint">Automatisch werkende AI en blijvend verbinden zet je per agent en per koppeling zelf aan; seintjes aan agenten gaan alleen mee met de AI-link.</div>`
+       <div class="hint">Automatisch werkende AI en blijvend verbinden zet je per agent en per koppeling zelf aan; seintjes aan agenten gaan alleen mee met de AI-link.</div>
+       ${bronLeegBlok()}`
     : `<button class="knop klein" data-actie="bronAan" ${bronMagAan() ? "" : "disabled"}>Firestore niet meer gebruiken (test)</button>
        ${bronMagAan() ? "" : `<div class="hint">Kan nu niet: ${!allesEchtGeladen() ? "nog niet al je gegevens zijn geladen" : "dit account is gelinkt aan een ander account (nog niet in deze testversie)"}.</div>`}
        ${bronCheck ? `<div class="hint" style="color:var(--oranje)">${esc(bronCheck)}</div>` : ""}`}</div>`;
+}
+function bronLeegBlok() {
+  if (bronLeeg === undefined && bronStand.geladen) { bronLeeg = null; leegGemaakt().then(x => { bronLeeg = x; render(); }).catch(() => {}); }
+  if (bronLeeg) return `<h5 style="margin:12px 0 4px">Firestore leeggemaakt</h5><div class="hint">Sinds ${esc(new Date(bronLeeg.bronSinds || Date.now()).toLocaleString("nl-NL"))} staan je eigen gegevens niet meer in Firestore, alleen in je map (en een archief daarvan, ook in je map). Apparaten die nog uit Firestore lezen, slaan niets meer op. Terug kan met 'Terug naar Firestore': dan zet Tijdkompas eerst alles uit je map terug.</div>`;
+  const m = leegMag();
+  return `<h5 style="margin:12px 0 4px">Firestore leegmaken (komt na de test)</h5>
+    <div class="hint">Haalt je eigen lijsten, taken en instellingen uit Firestore weg, nadat alles als archief in je map staat en is teruggelezen. Een merkteken zorgt dat geen enkel ander apparaat of oudere versie nog iets in Firestore schrijft. Terug kan altijd.</div>
+    <button class="knop klein gevaar" data-actie="bronLeeg" ${m.mag ? "" : "disabled"} style="margin-top:6px">Firestore leegmaken…</button>${m.mag ? "" : `<div class="hint">${esc(m.waarom)}</div>`}`;
 }
 async function bronActie(a, el) {
   if (a === "bronAan") {
@@ -3392,7 +3402,21 @@ async function bronActie(a, el) {
       toast(`✓ ${r.lijsten} lijsten en ${r.docs} documenten staan gecontroleerd in je map; Tijdkompas laadt opnieuw…`);
       setTimeout(() => location.reload(), 1200);
     } catch (e) { bronCheck = `Niet gelukt, er is niets veranderd: ${e.message || e}`; render(); }
+  } else if (a === "bronLeeg") {
+    if (!confirm(`Firestore leegmaken voor je eigen gegevens?\n\n1. Tijdkompas zet alles wat er van jou in Firestore staat als archief in je map, en controleert het.\n2. Een merkteken in Firestore zorgt dat geen ander apparaat of oudere versie daar nog iets schrijft (die tonen een melding).\n3. Dan gaan je eigen lijsten met alles erin uit Firestore. Gedeelde lijsten blijven.\n\nVooraf maakt Tijdkompas een herstelpunt. Terug kan met 'Terug naar Firestore'.`)) return;
+    el.disabled = true;
+    try { await maakHerstelpunt("vóór 'Firestore leegmaken'"); const r = await leegmaken(true); bronLeeg = undefined; toast(`✓ ${r.weg} documenten uit Firestore; archief: ${r.archief}`); }
+    catch (e) { toast("Niet gelukt: " + (e.message || e)); }
+    render();
   } else if (a === "bronUit") {
+    const leeg = await leegGemaakt().catch(() => null);
+    if (leeg) {
+      if (!confirm(`Firestore is leeggemaakt. Terug naar Firestore?\n\nTijdkompas zet dan eerst al je eigen gegevens uit je map terug in Firestore (en controleert ze), en haalt het merkteken weg. Daarna leest dit apparaat weer uit Firestore.`)) return;
+      el.disabled = true;
+      try { await maakHerstelpunt("vóór terugzetten in Firestore"); await terugInFirestore(); }
+      catch (e) { toast("Terugzetten lukte niet, er is niets omgeschakeld: " + (e.message || e)); render(); return; }
+      zetBronKeuze(sessie.ik, null); setTimeout(() => location.reload(), 300); return;
+    }
     if (!confirm(`Terug naar Firestore (op dit apparaat)?\n\nTijdkompas leest je gegevens dan weer uit Firestore, zoals op tijdkompas.nl. Wat je in de testmodus veranderde, gaat niet mee terug: dat blijft in ${BRON} in je map en in het herstelpunt dat nu gemaakt wordt.\n\nDe pagina wordt daarna opnieuw geladen.`)) return;
     await maakHerstelpunt("vóór 'Terug naar Firestore' (test)");
     zetBronKeuze(sessie.ik, null); setTimeout(() => location.reload(), 300);

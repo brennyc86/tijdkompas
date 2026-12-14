@@ -269,6 +269,9 @@ async function aangemeld(u) {
   // v218: staat de bron op dit apparaat op "je map" (testversie), dan eerst het bestand uit je map lezen. Lukt dat niet, dan
   // stopt het hier: niets lezen of schrijven in Firestore voor je eigen gegevens, en zeker geen nieuw account beginnen.
   clearTimeout(bronOpnieuw);
+  // v219: de schema-stop hoort bij de gegevens van dit account; bij (opnieuw) inloggen opnieuw bepalen. Er wordt pas geschreven
+  // na de eerste opbouw, en die komt ná de controle van het gebruikersdocument (abonneer).
+  schemaStand.teNieuw = false; schemaStand.schema = 0;
   if (bronLaag && await bronStart(u.uid) === false && bronStand.actief) {
     cloud.melding = "Je map Tijdkompas (de bron in deze testversie) is niet te lezen: " + (bronStand.fout || "onbekend") + ". Er is niets veranderd; Tijdkompas probeert het elke 20 seconden opnieuw (is je koppeling verlopen, kies dan hieronder 'Opnieuw verbinden'). Of zet in Instellingen → Koppelingen 'Firestore niet meer gebruiken' uit.";
     meld();
@@ -1395,7 +1398,11 @@ export const schemaStand = { teNieuw: false, schema: 0 };
 function schemaControle(doc) {
   const s = +doc?.schema || 0;
   if (s <= SCHEMA || schemaStand.teNieuw) return;
-  schemaStand.teNieuw = true; schemaStand.schema = s; appStaat.verouderd = true;
+  schemaStand.teNieuw = true; schemaStand.schema = s; appStaat.verouderd = !doc?.bron;
+  if (doc?.bron === "map") {   // v219: Firestore is leeggemaakt; je gegevens staan alleen in je eigen map
+    cloud.melding = "Je gegevens staan niet meer in Firestore maar alleen in je eigen map (Drive/OneDrive). Dit apparaat leest nog uit Firestore en slaat daarom niets op. Zet in Instellingen → Koppelingen 'Firestore niet meer gebruiken' aan, of zet je gegevens op het andere apparaat terug in Firestore.";
+    meld(); return;
+  }
   cloud.melding = "Er is een nieuwere versie van Tijdkompas gebruikt voor deze gegevens. Deze versie slaat daarom niets meer op, zodat er niets verkeerd komt te staan. Ververs de pagina (of vraag je beheerder om de update).";
   meld();
 }
