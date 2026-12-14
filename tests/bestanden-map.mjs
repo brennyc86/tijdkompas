@@ -40,7 +40,8 @@ let nr = 0;
 const maak = (meta, inhoud = null) => { const id = (meta.mimeType === MAPTYPE ? "m" : "f") + ++nr; drive.set(id, { id, trashed: false, createdTime: new Date(Date.now() + nr).toISOString(), parents: [], appProperties: {}, ...meta, inhoud }); return id; };
 const metaVan = (f) => ({ id: f.id, name: f.name, mimeType: f.mimeType, trashed: f.trashed, parents: f.parents, createdTime: f.createdTime, size: f.inhoud ? String(f.inhoud.length) : undefined, webViewLink: `https://drive.google.com/file/d/${f.id}/view`, appProperties: f.appProperties });
 const antw = (x, status = 200, kop = {}) => new Response(x instanceof Uint8Array ? x : typeof x === "string" ? x : JSON.stringify(x), { status, headers: kop });
-const alsBytes = async (body) => body instanceof Uint8Array ? body : typeof body === "string" ? new TextEncoder().encode(body) : new Uint8Array(await new Response(body).arrayBuffer());
+// v223: ook een nep-bestand ({ arrayBuffer }) zoals foto() hieronder: de kopie bij Tijdkompas krijgt dan de echte inhoud
+const alsBytes = async (body) => body instanceof Uint8Array ? body : typeof body === "string" ? new TextEncoder().encode(body) : typeof body?.arrayBuffer === "function" ? new Uint8Array(await body.arrayBuffer()) : new Uint8Array(await new Response(body).arrayBuffer());
 
 // ---------- nagebootst doorgeefluik (Workers KV) ----------
 const PROXY = "https://tijdkompas-agenda.brennycc86.workers.dev";
@@ -305,10 +306,15 @@ await naCloud();
 console.log("H  openen, downloaden en weghalen");
 {
   const x = T("t2"), b = x.bestanden[0];
+  // v223: staat er (ook) een kopie bij Tijdkompas (hier: AI-taak), dan die openen; je Drive is de terugval
   const w = B.bestandOpenWijze(b);
-  if (w.via !== "web" || !/^https:\/\/drive\.google\.com\//.test(w.url)) fout("H: openen niet via je Drive: " + JSON.stringify(w));
+  if (w.via !== "kv" || w.terug?.via !== "web" || !/^https:\/\/drive\.google\.com\//.test(w.terug?.url)) fout("H: kopie bij Tijdkompas niet eerst, of geen terugval naar je Drive: " + JSON.stringify(w));
+  const wm = B.bestandOpenWijze({ ...b, kv: false });
+  if (wm.via !== "web" || !/^https:\/\/drive\.google\.com\//.test(wm.url)) fout("H: alleen in je map: openen niet via je Drive: " + JSON.stringify(wm));
   const u = await B.bestandBytes(x, b);
-  if (await sha(u) !== b.h) fout("H: downloaden uit je map geeft andere inhoud");
+  if (await sha(u) !== b.h) fout("H: downloaden (kopie bij Tijdkompas) geeft andere inhoud");
+  const um = await B.bestandBytes(x, { ...b, kv: false });
+  if (await sha(um) !== b.h) fout("H: downloaden uit je map geeft andere inhoud");
   const zonder = { ...b, map: "google:ander@example.com" };
   if (B.bestandOpenWijze({ ...zonder, kv: false, web: undefined }).via !== "") fout("H: bestand in de map van een ander account zonder uitleg");
   const n0 = log.length;
@@ -320,7 +326,7 @@ console.log("H  openen, downloaden en weghalen");
   await naCloud();
   opslag.d.taken = opslag.d.taken.filter(t => t.id !== "t4"); bewaar(); await naCloud(); await wacht(300);
   if (!tb?.fid || !drive.get(tb.fid).trashed) fout("H: weggegooide taak: bestand niet naar de prullenbak van je map");
-  ok("openen in je Drive, downloaden uit je map, weghalen = prullenbak (nooit definitief)");
+  ok("kopie bij Tijdkompas eerst (Drive als terugval), alleen in je map → openen in je Drive en downloaden uit je map, weghalen = prullenbak (nooit definitief)");
 }
 
 // ---------- I: map in de prullenbak ----------

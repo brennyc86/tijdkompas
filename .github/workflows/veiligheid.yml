@@ -114,6 +114,9 @@ jobs:
       - name: Bestanden vanzelf naar je map, ook zonder Drive-toestemming in de sleutel (v220; scopes, Worker 202 → 216)
         working-directory: tests
         run: node bestanden-toestemming.mjs
+      - name: Bestanden eerst uit de kopie bij Tijdkompas, je map als terugval; opruimen niet op live (v223; live en test, Drive en OneDrive)
+        working-directory: tests
+        run: node bestanden-bron.mjs
       - name: Alles in je eigen map + volledigheidscontrole, Google Drive en OneDrive (v221/v222)
         working-directory: tests
         run: node volledig.mjs
