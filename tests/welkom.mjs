@@ -8,6 +8,8 @@
 //  3. Cookies en opslag: aanzetten trekt wat nodig is mee aan, uitzetten zet wat ervan afhangt mee uit (met melding); wat uit staat
 //     wordt echt niet bewaard (setItem/indexedDB/caches bewaakt) en wordt opgeruimd; nieuwe bezoeker: alleen noodzakelijk;
 //     bestaande gebruiker: alles aan tot hij kiest; elke opslagsleutel in de code hoort bij een onderdeel met uitleg.
+//  4. v227: Inloggen met Microsoft (even opvallend als Google, onder Google, boven Lokaal/Demo), via Firebase microsoft.com;
+//     zelfde e-mailadres al met Google → duidelijke melding met het adres (ontsmet), venster dicht → uitleg IT-beheerder.
 // Draai met:  cd tests && node welkom.mjs     (start zichzelf opnieuw per modus; geen internet nodig)
 import { parseHTML } from "linkedom";
 import fs from "fs";
@@ -135,6 +137,57 @@ if (ROL === "lokaal") {
   await cb(null); await new Promise(r => setTimeout(r, 30));
   if (localStorage.getItem("tijdkompas_lokaal") !== lokaal) fout("na-lokaal: lokale planning veranderd door in- en uitloggen");
   klaar();
+} else if (ROL === "microsoft") {
+  // ---------- v227: Inloggen met Microsoft op de welkomstpagina: even groot als Google, via Firebase microsoft.com, duidelijke meldingen ----------
+  const { C, T, W, document } = await start({ ls: { tk_toestemming: JSON.stringify({ v: 1, aan: ["inlog.google", "inlog.sessie", "inlog.account", "sync.kopie", "sync.firestore"] }) } });
+  const g = document.querySelector('[data-welkom="google"]'), m = document.querySelector('[data-welkom="microsoft"]');
+  if (!zichtbaar(document) || !g || !m) fout("microsoft: welkomstpagina zonder Google- of Microsoft-knop");
+  else {
+    if (!/Inloggen met Microsoft/.test(m.textContent) || !m.querySelector("svg")) fout("microsoft: knop zonder tekst of logo");
+    for (const k of ["knop", "prim", "welkomgoogle"]) if (!m.classList.contains(k)) fout("microsoft: knop niet even opvallend als Google (mist " + k + ")");
+    if (g.compareDocumentPosition(m) & 2) fout("microsoft: knop staat niet onder Google");
+    const keuze = document.querySelector('[data-welkom="lokaal"]');
+    if (!keuze || !(m.compareDocumentPosition(keuze) & 4)) fout("microsoft: Lokaal/Demo staan niet onder de inlogknoppen");
+    if (m.disabled) fout("microsoft: knop uit terwijl inloggen mag");
+  }
+  // Firebase nagebootst: welke aanbieder, en wat Firebase teruggeeft
+  const aanbieders = []; let antwoord = null;
+  class OAuthProvider { constructor(id) { this.providerId = id; } setCustomParameters(p) { this.p = p; } }
+  class GoogleAuthProvider extends OAuthProvider { constructor() { super("google.com"); } }
+  let cb;
+  await C.cloudStart({ A: { onAuthStateChanged: (a, f) => (cb = f), signOut: async () => {}, GoogleAuthProvider, OAuthProvider,
+    signInWithPopup: async (auth, p) => { aanbieders.push(p.providerId + ":" + (p.p?.prompt || "")); if (antwoord) throw antwoord; return { user: {} }; } },
+    F: { doc: () => ({}), getDocFromServer: async () => ({ exists: () => true, data: () => ({}) }), getDoc: async () => ({ exists: () => true, data: () => ({}) }), onSnapshot: () => () => {}, collection: () => ({}), query: () => ({}), where: () => ({}) }, db: {}, auth: {} });
+  const klik = async (w) => { document.querySelector(`[data-welkom="${w}"]`)?.dispatchEvent(new window.Event("click", { bubbles: true })); await new Promise(r => setTimeout(r, 30)); };
+  const tekst = () => document.querySelector("#welkom .welkommelding")?.innerHTML || "";
+  // 1. zelfde e-mailadres al met Google: uitleg met het adres, wijst naar Google, niets aangemaakt
+  antwoord = Object.assign(new Error("Firebase: Error (auth/account-exists-with-different-credential)."), { code: "auth/account-exists-with-different-credential", customData: { email: "Ik@Example.com" } });
+  await klik("microsoft");
+  if (aanbieders[0] !== "microsoft.com:select_account") fout("microsoft: niet via Firebase microsoft.com (" + aanbieders[0] + ")");
+  if (!/ik@example\.com/.test(tekst()) || !/Inloggen met Google/.test(tekst()) || !/niets aangemaakt of veranderd/.test(tekst())) fout("microsoft: geen duidelijke melding bij account-exists: " + tekst());
+  if (/auth\/|Firebase:/.test(tekst())) fout("microsoft: technische foutcode in de melding");
+  // ontsmet: een e-mailadres met HTML erin komt er niet als HTML in
+  antwoord = Object.assign(new Error("x"), { code: "auth/account-exists-with-different-credential", customData: { email: "<img src=x onerror=alert(1)>@x.nl" } });
+  await klik("microsoft");
+  if (document.querySelector("#welkom .welkommelding img")) fout("microsoft: e-mailadres niet ontsmet");
+  // 2. venster dicht (bijv. 'Goedkeuring van beheerder vereist' bij een werkaccount): uitleg over de IT-beheerder
+  antwoord = Object.assign(new Error("x"), { code: "auth/popup-closed-by-user" });
+  await klik("microsoft");
+  if (!/afgebroken/.test(tekst()) || !/beheerder/.test(tekst())) fout("microsoft: geen uitleg bij afgebroken (werkaccount): " + tekst());
+  // 3. Google blijft Google, met de oude teksten
+  await klik("google");
+  if (aanbieders.at(-1) !== "google.com:select_account") fout("microsoft: Google-knop gebruikt " + aanbieders.at(-1));
+  if (!/afgebroken/.test(tekst()) || /beheerder/.test(tekst())) fout("microsoft: Google-melding veranderd: " + tekst());
+  // 4. gelukt: welkomstpagina weg zodra Firebase de inlog meldt
+  antwoord = null; await klik("microsoft");
+  await cb({ uid: "uidMs", email: "ik@outlook.com", displayName: "Ik", emailVerified: false, providerData: [{ providerId: "microsoft.com", email: "ik@outlook.com" }] }).catch(() => {});
+  await new Promise(r => setTimeout(r, 30));
+  if (zichtbaar(document) || C.cloud.gebruiker?.aanbieders?.[0]?.soort !== "microsoft") fout("microsoft: na inloggen nog welkomstpagina of verkeerde aanbieder");
+  // 5. inloggen uit (cookies): ook de Microsoft-knop uit
+  await cb(null); await new Promise(r => setTimeout(r, 30));
+  await W.slaOp(new Set()); W.toonWelkom();
+  if (!document.querySelector('[data-welkom="microsoft"]')?.disabled) fout("microsoft: knop werkt terwijl inloggen uit staat");
+  klaar();
 } else if (ROL === "nieuw") {
   // ---------- nieuwe bezoeker: welkomstpagina, alleen noodzakelijk, niets van de inlogdienst tot hij kiest ----------
   const { C, T, W, D, document } = await start();
@@ -205,7 +258,7 @@ if (ROL === "lokaal") {
     if (T.itemVanSleutel(k) !== id) fout(`${k} hoort bij ${id}, niet ${T.itemVanSleutel(k)}`);
   if (T.itemVanDb("firestore/[DEFAULT]/brennycc86-apps/main") !== "sync.firestore" || T.itemVanDb("firebaseLocalStorageDb") !== "inlog.sessie" || T.itemVanCache("tk-prijzen") !== "cache.prijzen") fout("databases/caches niet goed ingedeeld");
   // de rollen
-  for (const rol of ["nieuw", "bestaand", "lokaal", "lokaal-leeg", "demo", "na-lokaal"]) {
+  for (const rol of ["nieuw", "bestaand", "lokaal", "lokaal-leeg", "demo", "na-lokaal", "microsoft"]) {
     const p = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { env: { ...process.env, TK_WELKOM_ROL: rol }, encoding: "utf8", timeout: 120000 });
     const uit = (p.stdout + p.stderr).trim();
     if (p.status !== 0 || !/✓ ok/.test(uit)) fout(`${rol}: ${uit.split("\n").slice(-12).join(" | ")}`);

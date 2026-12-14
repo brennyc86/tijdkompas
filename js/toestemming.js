@@ -66,8 +66,8 @@ export const ITEMS = [
   { id: "nodig.app", groep: "nodig", naam: "De app zelf", waar: "service worker + Cache Storage: tijdkompas-vNNN, tijdkompas-kanaal",
     wat: "De bestanden van Tijdkompas (geen gegevens van jou), zodat het snel opent, offline werkt en updates krijgt; in een beheerde omgeving ook welke versie je gekozen hebt (tijdkompas-kanaal).", caches: [/^tijdkompas-v\d+$/, "tijdkompas-kanaal"] },
   // inloggen en beveiliging
-  { id: "inlog.google", groep: "inlog", naam: "Inlogvenster van Google", waar: "cookies van accounts.google.com en brennycc86-apps.firebaseapp.com (derde partij)",
-    wat: "Bij het inloggen opent Google (via Firebase) een eigen venster. Google zet daar zijn eigen cookies (bijv. SID, HSID, __Secure-3PSID, NID) om te weten met welk Google-account je inlogt en om misbruik tegen te gaan. Die beheert Google, niet Tijdkompas." },
+  { id: "inlog.google", groep: "inlog", naam: "Inlogvenster van Google of Microsoft", waar: "cookies van accounts.google.com, login.microsoftonline.com/login.live.com en brennycc86-apps.firebaseapp.com (derde partij)",
+    wat: "Bij het inloggen opent Google of Microsoft (via Firebase) een eigen venster. Die zetten daar hun eigen cookies (bijv. SID, HSID, __Secure-3PSID, NID bij Google) om te weten met welk account je inlogt en om misbruik tegen te gaan. Die beheren Google en Microsoft, niet Tijdkompas." },
   { id: "inlog.sessie", groep: "inlog", naam: "Ingelogd blijven", waar: "IndexedDB: firebaseLocalStorageDb, firebase-heartbeat-database; sessionStorage: firebase:*",
     wat: "Firebase (van Google) bewaart een beveiligd inlogbewijs (geen wachtwoord), zodat je ingelogd blijft en alleen jij bij je planning kunt.",
     vereist: ["inlog.google", "sync.kopie", "sync.firestore"], db: ["firebaseLocalStorageDb", "firebase-heartbeat-database", "firebase-installations-database"], sleutels: [/^firebase:/] },

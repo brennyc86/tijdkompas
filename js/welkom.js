@@ -1,7 +1,7 @@
 // Tijdkompas — welkomstpagina, balk voor Lokaal/Demo en de cookie-/opslagkeuze (v182).
 //
-// Welkomstpagina: wie niet is ingelogd (en niet Lokaal of Demo koos) ziet deze pagina: groot "Inloggen met Google", daaronder
-// klein naast elkaar Lokaal (leeg beginnen, alles in deze browser) en Demo (voorbeelddata, niets onthouden).
+// Welkomstpagina: wie niet is ingelogd (en niet Lokaal of Demo koos) ziet deze pagina: groot "Inloggen met Google" en (v227) even
+// groot "Inloggen met Microsoft", daaronder klein naast elkaar Lokaal (leeg beginnen, alles in deze browser) en Demo (voorbeelddata, niets onthouden).
 // Ingelogde gebruikers merken er niets van: zolang Firebase nog niet weet of je bent ingelogd en je hier eerder was ingelogd
 // (tk_account, of een kopie van je account in tijdkompas_v1), blijft je planning gewoon in beeld.
 // De keuze van modus en opslag zelf staat in toestemming.js (geen DOM).
@@ -10,6 +10,10 @@ import { oudeLokalePlanning } from "./data.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const GOOGLE = `<svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>`;
+
+// v227: Microsoft-logo (vier vlakken, gewone SVG in de pagina: geen extern plaatje, past binnen de CSP)
+const MICROSOFT = `<svg width="20" height="20" viewBox="0 0 23 23" aria-hidden="true"><path fill="#f35325" d="M1 1h10v10H1z"/><path fill="#81bc06" d="M12 1h10v10H12z"/><path fill="#05a6f0" d="M1 12h10v10H1z"/><path fill="#ffba08" d="M12 12h10v10H12z"/></svg>`;
+const NAAM = { google: "Google", microsoft: "Microsoft" };
 
 let app = null;             // { cloud, cloudStart, login, foutTekst, uitloggen, toast, accountVenster, koppelingenWeg, verbindingen, voorbereiden, render }
 let open = false, terugKan = false, melding = "";
@@ -41,6 +45,7 @@ function welkomHtml() {
     <p class="welkomsub">Je planner voor werk, privé en hobby: taken, projecten, je agenda en je AI-agenten op één plek, en automatisch ingepland in je vrije tijd.</p>
     <p class="welkomsub welkomuitleg">Koppel je Google Agenda en Google Taken (of Outlook en To Do): je ziet je afspraken naast je taken, taken worden in je vrije tijd ingepland en je takenlijsten blijven gelijk. <a href="privacy.html" target="_blank" rel="noopener">Wat we met je gegevens doen</a></p>
     <button type="button" class="knop prim welkomgoogle" data-welkom="google"${inlogUit ? " disabled" : ""}>${GOOGLE}<span>Inloggen met Google</span></button>
+    <button type="button" class="knop prim welkomgoogle welkomms" data-welkom="microsoft"${inlogUit ? " disabled" : ""}>${MICROSOFT}<span>Inloggen met Microsoft</span></button>
     ${inlogUit ? `<p class="hint welkomhint">Inloggen staat uit in je cookie-instellingen. <button type="button" class="linkknop" data-welkom="cookies">Aanzetten</button> of gebruik Lokaal of Demo.</p>`
       : `<p class="hint welkomhint">Je planning staat veilig in je account en is op al je apparaten hetzelfde. <button type="button" class="linkknop" data-welkom="anders">Andere manier van inloggen</button></p>`}
     ${melding ? `<p class="welkommelding" role="status">${melding}</p>` : ""}
@@ -73,7 +78,7 @@ async function klik(e) {
   if (w === "demo") { if (modus === "demo") { open = false; toonWelkom(); } else kiesModus("demo"); return; }
   if (w === "cookies") { cookieVenster(); return; }
   if (w === "anders") { if (modus !== "cloud") { naarInloggen(); return; } if (!inlogToestaan()) return; if (!app.cloud.geladen) app.cloudStart(); app?.accountVenster?.(); return; }
-  if (w === "google") googleInloggen(b);
+  if (w === "google" || w === "microsoft") inloggen(b, w);
 }
 /** Nog niets gekozen: op inloggen klikken is je keuze voor inloggen (en wat dat nodig heeft). Uitgezet: het venster. → mag het? */
 function inlogToestaan() {
@@ -85,18 +90,37 @@ function inlogToestaan() {
 }
 /** Vanuit Lokaal of Demo naar inloggen: een schone pagina in de modus van je account (nooit gegevens meenemen) */
 function naarInloggen() { try { sessionStorage.setItem("tk_naInlog", "1"); } catch {} kiesModus("cloud"); }
-async function googleInloggen(knop) {
+/** Inloggen met Google of (v227) Microsoft, via Firebase (cloud.js: login) */
+async function inloggen(knop, soort) {
   if (!inlogToestaan()) return;
   if (modus !== "cloud") { naarInloggen(); return; }
   knop.disabled = true;
   try {
     if (!app.cloud.geladen) await app.cloudStart();
-    await app.login("google");
+    await app.login(soort);
     open = false; melding = "";
   } catch (e) {
-    const t = app.foutTekst(e);
-    melding = esc(/blokkeerde|geladen/i.test(t) ? "Klik nog een keer op Inloggen met Google (het inlogvenster mocht nog niet open)." : t);
+    melding = inlogMelding(e, soort);
   } finally { knop.disabled = false; toonWelkom(); }
+}
+/** Wat de welkomstpagina zegt als inloggen niet lukt (HTML, alles van buiten ontsmet) */
+export function inlogMelding(e, soort) {
+  const c = String(e?.code || ""), naam = NAAM[soort] || "Google";
+  // v227: dit e-mailadres hoort al bij een Tijdkompas-account met een andere inlogmethode (meestal Google). Firebase maakt dan
+  // niets aan: er is niets veranderd. De weg: inloggen zoals je dat altijd deed.
+  if (c.includes("account-exists-with-different-credential")) {
+    const email = String(e?.customData?.email || "").toLowerCase();
+    const ander = soort === "google" ? "Microsoft" : "Google";
+    return `${email ? `Met <b>${esc(email)}</b> heb je` : "Met dit e-mailadres heb je"} al een Tijdkompas, maar met een andere manier van inloggen (meestal ${ander}). `
+      + `Klik op <b>Inloggen met ${ander}</b> (of je andere manier van inloggen): daar staat je planning. Er is niets aangemaakt of veranderd.`;
+  }
+  const t = app?.foutTekst ? app.foutTekst(e) : (e?.message || String(e));
+  if (/blokkeerde|geladen/i.test(t)) return esc(`Klik nog een keer op Inloggen met ${naam} (het inlogvenster mocht nog niet open).`);
+  // Werk- of schoolaccount: de IT-beheerder moet Tijdkompas soms eerst toestaan ("Goedkeuring van beheerder vereist");
+  // dat venster sluit je zelf, dan komt hier "afgebroken".
+  if (soort === "microsoft" && /afgebroken/i.test(t)) return esc("Inloggen afgebroken. Zag je bij een werk- of schoolaccount 'Goedkeuring van beheerder vereist'? "
+    + "Dan moet de IT-beheerder van je organisatie Tijdkompas eerst toestaan. Met een privé-Microsoft-account (bijv. outlook.com of hotmail.com) kan het meteen.");
+  return esc(t);
 }
 
 // ---------- balk bovenin bij Lokaal en Demo ----------
@@ -212,6 +236,6 @@ export function startWelkom(a) {
     if (c.gebruiker) { open = false; melding = ""; }
     toonWelkom();
   });
-  try { if (sessionStorage.getItem("tk_naInlog")) { sessionStorage.removeItem("tk_naInlog"); melding = "Klik op Inloggen met Google om in te loggen."; } } catch {}
+  try { if (sessionStorage.getItem("tk_naInlog")) { sessionStorage.removeItem("tk_naInlog"); melding = "Klik op Inloggen met Google of Inloggen met Microsoft om in te loggen."; } } catch {}
   toonWelkom();
 }

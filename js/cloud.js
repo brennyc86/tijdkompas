@@ -104,7 +104,8 @@ export function foutTekst(e) {
   if (/already been terminated/i.test(e?.message || "")) { herstelPagina(); return "De verbinding met je account was gesloten — Tijdkompas wordt opnieuw geladen. Je gegevens staan veilig in je account."; }
   if (c.includes("popup-closed") || c.includes("cancelled-popup")) return "Inloggen afgebroken";
   if (c.includes("popup-blocked")) return "De browser blokkeerde het inlogvenster — sta pop-ups toe voor deze site";
-  if (c.includes("account-exists-with-different-credential")) return "Dit e-mailadres hoort al bij een account met een andere inlogmethode. Log daarmee in en koppel dit account daarna.";
+  if (c.includes("account-exists-with-different-credential")) { const m = String(e?.customData?.email || "").toLowerCase();
+    return `${m ? `Het e-mailadres ${m}` : "Dit e-mailadres"} hoort al bij een Tijdkompas-account met een andere manier van inloggen (meestal Google). Log daarmee in; er is niets aangemaakt of veranderd.`; }
   if (c.includes("credential-already-in-use")) return "Dit account is al gebruikt voor een ander Tijdkompas-account.";
   if (c.includes("provider-already-linked")) return "Er is al een account van deze soort gekoppeld.";
   if (c.includes("operation-not-allowed")) return "Deze inlogmethode is nog niet aangezet.";
