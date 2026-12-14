@@ -93,18 +93,31 @@ const eigenPad = (p) => p === "gebruikers/" + U || /^lijsten\/(L1|L9|LN)(\/|$)/.
 
 // ---------- nagebootste map (Drive) ----------
 const bestanden = new Map(); let mapKapot = false;
-const VB = { id: "google:a@example.com", soort: "google", email: "a@example.com" };
+// v222: TK_DIENST=ms → dezelfde test met OneDrive (Apps › Tijdkompas): de echte schil.js-functies (schrijfInMap/leesUitMap/bestandVersie)
+// tegen een nagebootste Microsoft Graph (nep-onedrive.mjs), met 'bestanden' als inhoud van de app-map
+const OD = process.env.TK_DIENST === "ms";
+let od = null;
+if (OD) {
+  const { nepOneDrive, nepMsal } = await import("./nep-onedrive.mjs");
+  od = nepOneDrive({ inhoud: bestanden }); nepMsal(ROOT, { username: "a@example.com" });
+  mem.tk_toestemming = JSON.stringify({ v: 1, t: new Date().toISOString(), aan: ["koppel.microsoft"] });   // koppelen met Microsoft toegestaan
+  const oud = globalThis.fetch; zet("fetch", async (u, o) => (await od.fetchDeel(u, o)) || oud(u, o));
+  console.log("(OneDrive: Apps › Tijdkompas via Microsoft Graph, nagebootst)");
+}
+const zetKapot = (x) => { mapKapot = x; if (od) od.stand.kapot = x; };
+const VB = OD ? { id: "ms:a@example.com", soort: "ms", email: "a@example.com", homeAccountId: "h1", doelen: ["taken"] } : { id: "google:a@example.com", soort: "google", email: "a@example.com" };
 
 const { opslag } = await import(ROOT + "/js/data.js");
 const C = await import(ROOT + "/js/cloud.js");
 const M = await import(ROOT + "/js/mapbron.js");
-Object.assign(M.bronHaak, {
+Object.assign(M.bronHaak, OD ? { isTest: () => true, verbinding: () => VB } : {
   isTest: () => true, verbinding: () => VB,
   schrijf: async (v, naam, tekst) => { if (mapKapot) throw new Error("netwerk weg"); bestanden.set(naam, tekst); },
   lees: async (v, naam) => { if (mapKapot) throw new Error("netwerk weg"); return bestanden.get(naam) ?? null; },
   versie: async (v, naam) => String((bestanden.get(naam) || "").length),
 });
-const bron = () => JSON.parse(bestanden.get(M.BRON) || "null");
+const alsTekst = (x) => x instanceof Uint8Array ? new TextDecoder().decode(x) : x;
+const bron = () => JSON.parse(alsTekst(bestanden.get(M.BRON)) || "null");
 let cb; const A = { onAuthStateChanged: (a, f) => (cb = f), signOut: async () => {} };
 await C.cloudStart({ A, F, db: ECHTDB, bron: true, auth: { currentUser: { getIdToken: async () => "nep-token" } } });
 const gebruiker = { uid: U, email: "a@example.com", displayName: "A", emailVerified: true, providerData: [] };
@@ -233,7 +246,7 @@ if (log.slice(logM9).some(([, p]) => p.startsWith("ai/") || p.startsWith("aibus/
 
 // M8 map niet te lezen bij het starten
 const logM8 = log.length;
-mapKapot = true; await herlaad(); mapKapot = false;
+zetKapot(true); await herlaad(); zetKapot(false);
 if (!/niet te lezen/.test(C.cloud.melding || "")) fout("M8: geen melding bij een onleesbare map: " + C.cloud.melding);
 if (log.slice(logM8).some(([, p]) => eigenPad(p) || p.startsWith("gebruikers/"))) fout("M8: toch geschreven in Firestore: " + JSON.stringify(log.slice(logM8)));
 if (opslag.d.taken.some(x => x.id === "t1")) fout("M8: oude gegevens getoond terwijl de map niet te lezen is");
@@ -260,7 +273,7 @@ if (!M.leegMag().mag) fout("M11: leegmaken mag niet: " + M.leegMag().waarom);
 let zonder = false; try { await M.leegmaken(); } catch { zonder = true; }
 if (!zonder || !store.has("lijsten/L1")) fout("M11: leegmaken zonder akkoord deed toch iets");
 const r11 = await M.leegmaken(true); await wacht(300);
-const arch = JSON.parse(bestanden.get(r11.archief) || "null");
+const arch = JSON.parse(alsTekst(bestanden.get(r11.archief)) || "null");
 if (!arch?.docs?.["lijsten/L1/items/t1"] || !arch?.docs?.["gebruikers/" + U]?.instellingen) fout("M11: archief in de map onvolledig");
 if (["lijsten/L1", "lijsten/L1/items/t1", "lijsten/L9", "lijsten/L9/items/n1"].some(p => store.has(p))) fout("M11: eigen lijsten nog in Firestore");
 if (!store.has("lijsten/L2/items/s1") || !store.has("lijsten/LN/items/tn") || !store.has("lijsten/LZ")) fout("M11: gedeelde lijsten weggehaald");

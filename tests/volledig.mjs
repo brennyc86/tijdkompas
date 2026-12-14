@@ -266,5 +266,53 @@ if (MS) {
 }
 
 lus.stop(); vlus.stop();
+await tot(() => !B.bestandStand.bezig && !st()?.bezig && !S.schil.bezig, 4000);
+
+// ---------- V5: nieuw bestand (groot, in delen) alleen in je map; zelfde id met een andere naam → nooit twee ----------
+console.log("V5 nieuw bestand bij een eigen taak: alleen in je map (in delen), en nooit twee bestanden met hetzelfde id");
+{
+  const f0 = fouten.length, v = S.schilVerbindingen()[0];
+  const groot = bytes(5 * 1024 * 1024 + 123, 17);
+  const r = await B.bestandenToevoegen(T("t2"), [{ name: "tekening.pdf", size: groot.length, type: "application/pdf", arrayBuffer: async () => groot.buffer.slice(0) }]);
+  const b = r.gelukt[0];
+  if (!b || r.mislukt.length) fout("V5: uploaden mislukt: " + JSON.stringify(r.mislukt));
+  else {
+    if (b.map !== V.id || b.kv !== false || !b.fid) fout("V5: niet (alleen) in je map: " + JSON.stringify(b));
+    if ([...W.kv.keys()].some(k => k.includes(b.id))) fout("V5: toch een kopie bij Tijdkompas");
+    const terug = await B.bestandBytes(T("t2"), b);
+    if (terug.length !== groot.length || terug[123456] !== groot[123456]) fout("V5: teruglezen uit je map geeft iets anders");
+    await S.bestandNaarMap(v, b.id, "tekening-nieuw.pdf", groot.slice(0, 1000), "application/pdf");
+    const n = MS ? [...od.inhoud.keys()].filter(p => p.startsWith(`Bestanden/${b.id}/`)).length : [...drive.values()].filter(f => !f.trashed && f.appProperties?.bestand === b.id).length;
+    if (n !== 1) fout(`V5: ${n} bestanden met hetzelfde id in je map`);
+    const w = B.bestandOpenWijze(T("t2").bestanden.find(x => x.id === b.id));
+    if (w.via !== "web" || !/^https:\/\/(drive\.google\.com|onedrive\.live\.com)\//.test(w.url || "")) fout("V5: openen niet via je " + (MS ? "OneDrive" : "Drive") + ": " + JSON.stringify(w));
+  }
+  if (fouten.length === f0) ok("5 MB in delen naar je map, teruggelezen; opnieuw met een andere naam = hetzelfde bestand; openen in je " + (MS ? "OneDrive" : "Drive"));
+
+  // ---------- V6: weghalen = prullenbak ----------
+  console.log("V6 weghalen = naar de prullenbak (nooit definitief)");
+  const f6 = fouten.length;
+  if (b) {
+    await B.bestandOveralWeg(T("t2"), T("t2").bestanden.find(x => x.id === b.id));
+    T("t2").bestanden = T("t2").bestanden.filter(x => x.id !== b.id);
+    if (MS ? !od.prullenbak.some(([p]) => p.startsWith(`Bestanden/${b.id}/`)) || [...od.inhoud.keys()].some(p => p.startsWith(`Bestanden/${b.id}/`))
+           : ![...drive.values()].some(f => f.trashed && f.appProperties?.bestand === b.id)) fout("V6: niet in de prullenbak");
+  }
+  if (fouten.length === f6) ok(MS ? "OneDrive: in de prullenbak van OneDrive" : "Google: in de prullenbak van Drive");
+}
+
+// ---------- V7: de hele map weggegooid ----------
+console.log("V7 de map Tijdkompas weggegooid → melding (en Tijdkompas werkt verder)");
+{
+  const f7 = fouten.length, meldingen = []; S.opSchil(() => { if (S.schil.melding) { meldingen.push(S.schil.melding); S.schil.melding = ""; } });
+  if (MS) { for (const p of [...od.inhoud.keys()]) { od.prullenbak.push([p, od.inhoud.get(p)]); od.inhoud.delete(p); } }
+  else { for (const f of drive.values()) if (f.mimeType === MAPTYPE && f.name === "Tijdkompas") f.trashed = true; S.vergeetMapGeheugen(); }
+  await S.kopieerAlles({ altijd: true });
+  if (!S.schil.prullenbak[V.id] || !meldingen.some(m => /prullenbak/.test(m))) fout("V7: geen melding dat de map in de prullenbak staat: " + JSON.stringify([S.schil.prullenbak, meldingen]));
+  if (!leesMap("tijdkompas-kopie.json")) fout("V7: Tijdkompas werkt niet verder (geen nieuwe kopie)");
+  if (MS && !/^https:\/\//.test(S.schil.stand[V.id]?.web || "")) fout("V7: geen link 'Map openen' voor OneDrive");
+  if (fouten.length === f7) ok("melding 'staat in de prullenbak' + nieuwe kopie" + (MS ? "; link naar de map in OneDrive" : ""));
+}
+
 console.log(fouten.length ? `✗ volledig (${MS ? "OneDrive" : "Google Drive"}) MISLUKT:\n- ` + fouten.join("\n- ") : `✓ volledig (${MS ? "OneDrive" : "Google Drive"}) geslaagd`);
 process.exit(fouten.length ? 1 : 0);

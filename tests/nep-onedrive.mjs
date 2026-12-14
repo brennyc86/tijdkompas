@@ -20,7 +20,7 @@ export function nepOneDrive({ inhoud = new Map(), token = "ms-tok" } = {}) {
   };
   const item = (p) => {
     const naam = p.split("/").pop() || "approot", basis = { id: idVan(p), name: naam, parentReference: { id: idVan(ouder(p)), path: "/drive/special/approot:/" + ouder(p) } };
-    if (!inhoud.has(p)) return { ...basis, folder: { childCount: kinderen(p).length } };
+    if (!inhoud.has(p)) return { ...basis, folder: { childCount: kinderen(p).length }, webUrl: `https://onedrive.live.com/?id=${idVan(p)}` };
     return { ...basis, size: bytes(inhoud.get(p)).length, eTag: etag(p), lastModifiedDateTime: new Date().toISOString(), file: {},
       webUrl: `https://onedrive.live.com/?id=${idVan(p)}`, "@microsoft.graph.downloadUrl": `https://dl.onedrive.nep/${idVan(p)}` };
   };
@@ -56,12 +56,14 @@ export function nepOneDrive({ inhoud = new Map(), token = "ms-tok" } = {}) {
       return antw({ error: "niet nagebootst: " + m + " " + u.pathname }, 400);
     }
     if (u.pathname.startsWith(IT)) {
-      const id = decodeURIComponent(u.pathname.slice(IT.length).split("/")[0]), p = paden.get(id);
+      const [ruwId, sub = ""] = u.pathname.slice(IT.length).split("/"), id = decodeURIComponent(ruwId), p = paden.get(id);
       if (p === undefined || (!inhoud.has(p) && !isMap(p))) return antw({ error: { code: "itemNotFound" } }, 404);
+      if (m === "PUT" && sub === "content") { inhoud.set(p, await lijf(o.body)); return antw(item(p)); }
+      if (m === "POST" && sub === "createUploadSession") { const plek = "/s" + ++nr; sessies.set(plek, { pad: p, delen: [] }); return antw({ uploadUrl: "https://upload.onedrive.nep" + plek }); }
       if (m === "GET") return antw(item(p));
       if (m === "DELETE") {   // OneDrive: naar de prullenbak
         for (const k of [...inhoud.keys()]) if (k === p || k.startsWith(p + "/")) { prullenbak.push([k, inhoud.get(k)]); inhoud.delete(k); }
-        return antw("", 204);
+        return new Response(null, { status: 204 });
       }
       if (m === "PATCH") {
         const b = JSON.parse(o.body || "{}");

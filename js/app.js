@@ -3335,10 +3335,14 @@ function schilBlok() {
         ${stuk("map", ms ? "Map (Apps › Tijdkompas)" : "Map Tijdkompas", ms ? "OneDrive → Apps → Tijdkompas: kopie van je lijsten, taken en instellingen" : "Zichtbare map Tijdkompas in je Google Drive: kopie van je lijsten, taken en instellingen")}
         ${stuk("taken", ms ? "To Do" : "Google Taken", "Je takenlijsten, projecten staan er als taak")}${heeft(v, "taken") ? `<span class="hint">${nLijst} ${nLijst === 1 ? "lijst" : "lijsten"} gekoppeld</span>` : ""}
         ${stuk("agenda", ms ? "Outlook-agenda" : "Google Agenda", "Afspraken lezen en ingeplande blokken in je agenda zetten")}
-      </div>${kaart}${heeft(v, "map") ? volledigRegel(v) : ""}${schil.toestemming[v.id] ? toestemmingPaneel(v, schil.toestemming[v.id]) : ""}${schil.prullenbak[v.id] ? `<div class="paneel waarschuwing schilprullenbak">⚠️ Je map Tijdkompas staat in de prullenbak van Google Drive. Tijdkompas werkt intussen met een nieuwe map,
+      </div>${kaart}${heeft(v, "map") ? volledigRegel(v) : ""}${schil.toestemming[v.id] ? toestemmingPaneel(v, schil.toestemming[v.id]) : ""}${schil.prullenbak[v.id]?.ms ? `<div class="paneel waarschuwing schilprullenbak">⚠️ Je map <b>Apps › Tijdkompas</b> in OneDrive was leeg. Staat hij in de prullenbak van OneDrive?
+        Zet hem daar terug (OneDrive → Prullenbak → selecteer de map Tijdkompas of de bestanden → Terugzetten): je bestanden bij taken staan erin.
+        Tijdkompas zet je gegevens intussen opnieuw in de map; de volledigheidscontrole hieronder laat zien wat er nog ontbreekt.</div>`
+      : schil.prullenbak[v.id] ? `<div class="paneel waarschuwing schilprullenbak">⚠️ Je map Tijdkompas staat in de prullenbak van Google Drive. Tijdkompas werkt intussen met een nieuwe map,
         maar in de oude staan je bestanden en je kluis. <button class="knop klein" data-actie="schilMapTerug" data-verb="${esc(v.id)}">♻️ Oude map terugzetten</button>
         <span class="hint">Daarna voegt Tijdkompas de twee mappen vanzelf samen; er gaat niets verloren.</span></div>` : ""}${heeft(v, "map") ? schilLijstDeel(v) : ""}</div>
-    ${heeft(v, "map") ? `<div class="schilknop">${!ms && st.map && st.map !== "approot" ? `<a class="knop klein" href="https://drive.google.com/drive/folders/${encodeURIComponent(st.map)}" target="_blank" rel="noopener">📁 Map openen</a>` : ""}
+    ${heeft(v, "map") ? `<div class="schilknop">${!ms && st.map && st.map !== "approot" ? `<a class="knop klein" href="https://drive.google.com/drive/folders/${encodeURIComponent(st.map)}" target="_blank" rel="noopener">📁 Map openen</a>`
+        : ms && /^https:\/\/[^"'<>\s]+$/.test(String(st.web || "")) ? `<a class="knop klein" href="${esc(st.web)}" target="_blank" rel="noopener">📁 Map openen</a>` : ""}
       <button class="knop klein" data-actie="schilNu" ${schil.bezig ? "disabled" : ""}>Nu kopiëren</button>
       <button class="knop klein gevaar" data-actie="schilUit" title="Stopt met kopiëren op dit apparaat; de map en de bestanden blijven staan">Uit</button></div>` : ""}
   </div>`; };

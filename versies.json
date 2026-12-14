@@ -1,6 +1,11 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 222, "datum": "2026-12-14", "wijzigingen": [
+      "OneDrive werkt nu net zo als Google Drive: bestanden bij je taken in Apps › Tijdkompas › Bestanden (ook grote bestanden, openen in OneDrive, weghalen naar de prullenbak), kopieën van gedeelde lijsten, de volledigheidscontrole en de testversie 'Firestore niet meer gebruiken'.",
+      "Nooit twee bestanden voor hetzelfde bestand in je OneDrive: zet Tijdkompas een bestand opnieuw in je map, dan werkt het het bestaande bij.",
+      "Is je map Apps › Tijdkompas in OneDrive ineens leeg (weggegooid?), dan zegt Tijdkompas dat en legt het uit hoe je hem uit de prullenbak van OneDrive terugzet. Met 'Map openen' ga je meteen naar de map in OneDrive."
+    ] },
     { "v": 221, "datum": "2026-12-14", "wijzigingen": [
       "Echt alles in je eigen map: naast je lijsten, taken (met de gesprekken met je AI-agenten), projecten, mappen, koers, planning, locaties, werktijden, boodschappen en instellingen staan nu ook je afspraken, je gekoppelde accounts, je agenten, je abonnementen en je meldingen in de kopie. Geheime links en sleutels nooit: daar staat 'in je kluis'.",
       "Nieuw onder Instellingen → Agenda's & accounts → Je eigen opslag: een volledigheidscontrole. Tijdkompas leest je map terug en vergelijkt hem met wat de app heeft, bijvoorbeeld 'Alles staat in je map ✓ — 123 taken, 8 lijsten, 14 bestanden'. Ontbreekt er iets, dan zie je precies wat.",

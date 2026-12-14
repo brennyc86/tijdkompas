@@ -561,13 +561,16 @@ export async function bestandNaarMap(v, bid, naam, bytes, type = "application/oc
     const m = await api(v, `${GD}/${id}?fields=id,size,webViewLink`);
     return { fid: id, web: String(m?.webViewLink || webGoogle(id)), grootte: +m?.size || bytes.length };
   });
-  const pad = `${MG}:/${BESTANDENMAP}/${bid}/${encodeURIComponent(naam)}`;
+  // v222: staat er al een bestand met dit id (ook met een andere naam), dan dat bijwerken: nooit twee in Bestanden/<id>
+  const er = await zoekBestandInMap(v, bid).catch(e => { if (e instanceof VerlopenFout || isNetwerkFout(e)) throw e; return null; });
+  const pad = er ? MI + encodeURIComponent(er.fid) : `${MG}:/${BESTANDENMAP}/${bid}/${encodeURIComponent(naam)}`;
+  const sep = er ? "/" : ":/";
   let item;
   if (bytes.length > GROOT) {
-    const s = await api(v, `${pad}:/createUploadSession`, { method: "POST", body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "replace" } }) });
+    const s = await api(v, `${pad}${sep}createUploadSession`, { method: "POST", body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "replace" } }) });
     if (!s?.uploadUrl) throw new Error("OneDrive gaf geen uploadadres");
     item = await delenNaar(s.uploadUrl, bytes, "OneDrive");
-  } else item = await api(v, `${pad}:/content`, { method: "PUT", body: bytes, headers: { "Content-Type": type } });
+  } else item = await api(v, `${pad}${sep}content`, { method: "PUT", body: bytes, headers: { "Content-Type": type } });
   if (!MSID.test(String(item?.id || ""))) throw new Error("OneDrive gaf geen bestand terug");
   return { fid: String(item.id), web: String(item.webUrl || ""), grootte: +item.size || bytes.length };
 }
@@ -658,6 +661,16 @@ export async function kopieer(v, d = opslag.d, { altijd = false, achter = "" } =
     });
   } else {
     st.map = "approot";
+    // v222: OneDrive maakt een weggegooide app-map bij de volgende keer stil opnieuw (leeg). Was er al een gecontroleerde kopie en
+    // is nu alles weg, dan staat de oude map (met je bestanden) waarschijnlijk in de prullenbak van OneDrive: melden, niet stil doorgaan.
+    if (!achter && st.gecontroleerd && st.t) {
+      const leeg = !(await api(v, `${MG}:/${encodeURIComponent(KOPIE)}?$select=id`, { weg: true })) && !(await api(v, `${MG}:/${encodeURIComponent(LEESMIJ)}?$select=id`, { weg: true }));
+      if (leeg) {
+        if (!schil.prullenbak[v.id]) zegHersteld("Je map Apps › Tijdkompas in OneDrive is leeg: staat hij in de prullenbak van OneDrive? Zet hem daar terug (je bestanden staan erin). Tijdkompas zet je gegevens intussen opnieuw in de map.");
+        schil.prullenbak[v.id] = { ms: true, t: Date.now() };
+      } else if (schil.prullenbak[v.id]?.ms) delete schil.prullenbak[v.id];
+    }
+    if (!st.web) { const r = await api(v, `${MG}?$select=webUrl`, { weg: true }).catch(() => null); if (/^https:\/\//.test(String(r?.webUrl || ""))) st.web = String(r.webUrl); }
     if (!achter) await msZet(v, LEESMIJ, leesmij(v), "text/plain");
     await msZet(v, overzichtNaam(achter), maakOverzicht(k, gd), "text/plain");
     await msZet(v, kopieNaam(achter), tekst, "application/json");

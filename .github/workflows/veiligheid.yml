@@ -120,6 +120,9 @@ jobs:
       - name: Je eigen map als enige bron (testversie, v218)
         working-directory: tests
         run: node mapbron.mjs
+      - name: Je eigen map als enige bron, met OneDrive (v222; Graph en MSAL nagebootst)
+        working-directory: tests
+        run: TK_DIENST=ms node mapbron.mjs
       - name: Test doorgeefluik — bestanden (KV nagebootst, zonder uitrollen)
         working-directory: tests
         run: node worker-bestanden.mjs
