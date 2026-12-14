@@ -5,7 +5,8 @@
 // Ingelogde gebruikers merken er niets van: zolang Firebase nog niet weet of je bent ingelogd en je hier eerder was ingelogd
 // (tk_account, of een kopie van je account in tijdkompas_v1), blijft je planning gewoon in beeld.
 // De keuze van modus en opslag zelf staat in toestemming.js (geen DOM).
-import { modus, kiesModus, GROEPEN, ITEMS, toestemming, mag, pasToe, bewaarKeuze, alles, ruimOp, itemNaam } from "./toestemming.js";
+import { modus, kiesModus, GROEPEN, ITEMS, toestemming, mag, pasToe, bewaarKeuze, alles, ruimOp, itemNaam, FUNCTIES, functieNodig, functieMag, functieAan } from "./toestemming.js";
+import { beleid } from "./omgeving.js";
 import { oudeLokalePlanning } from "./data.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -44,9 +45,9 @@ function welkomHtml() {
     <div class="welkomkop"><span class="kompas groot" aria-hidden="true"></span><h1 id="welkomTitel">Tijdkompas</h1></div>
     <p class="welkomsub">Je planner voor werk, privé en hobby: taken, projecten, je agenda en je AI-agenten op één plek, en automatisch ingepland in je vrije tijd.</p>
     <p class="welkomsub welkomuitleg">Koppel je Google Agenda en Google Taken (of Outlook en To Do): je ziet je afspraken naast je taken, taken worden in je vrije tijd ingepland en je takenlijsten blijven gelijk. <a href="privacy.html" target="_blank" rel="noopener">Wat we met je gegevens doen</a></p>
-    <button type="button" class="knop prim welkomgoogle" data-welkom="google"${inlogUit ? " disabled" : ""}>${GOOGLE}<span>Inloggen met Google</span></button>
-    <button type="button" class="knop prim welkomgoogle welkomms" data-welkom="microsoft"${inlogUit ? " disabled" : ""}>${MICROSOFT}<span>Inloggen met Microsoft</span></button>
-    ${inlogUit ? `<p class="hint welkomhint">Inloggen staat uit in je cookie-instellingen. <button type="button" class="linkknop" data-welkom="cookies">Aanzetten</button> of gebruik Lokaal of Demo.</p>`
+    <button type="button" class="knop prim welkomgoogle" data-welkom="google">${GOOGLE}<span>Inloggen met Google</span></button>
+    <button type="button" class="knop prim welkomgoogle welkomms" data-welkom="microsoft">${MICROSOFT}<span>Inloggen met Microsoft</span></button>
+    ${inlogUit ? `<p class="hint welkomhint">Inloggen staat uit in je cookie-instellingen. <button type="button" class="linkknop" data-welkom="inlogcookies">Aanzetten</button> of gebruik Lokaal of Demo.</p>`
       : `<p class="hint welkomhint">Je planning staat veilig in je account en is op al je apparaten hetzelfde. <button type="button" class="linkknop" data-welkom="anders">Andere manier van inloggen</button></p>`}
     ${melding ? `<p class="welkommelding" role="status">${melding}</p>` : ""}
     <div class="welkomkeuzes">
@@ -77,13 +78,16 @@ async function klik(e) {
   if (w === "lokaal") { if (modus === "lokaal") { open = false; toonWelkom(); } else kiesModus("lokaal"); return; }
   if (w === "demo") { if (modus === "demo") { open = false; toonWelkom(); } else kiesModus("demo"); return; }
   if (w === "cookies") { cookieVenster(); return; }
-  if (w === "anders") { if (modus !== "cloud") { naarInloggen(); return; } if (!inlogToestaan()) return; if (!app.cloud.geladen) app.cloudStart(); app?.accountVenster?.(); return; }
+  if (w === "inlogcookies") { cookieVenster({ functie: "inlog" }); return; }   // v228: met de knop 'Cookies voor inloggen activeren' bovenaan
+  if (w === "anders") { if (modus !== "cloud") { naarInloggen(); return; } if (!inlogToestaan("inlog", anders)) return; anders(); return; }
   if (w === "google" || w === "microsoft") inloggen(b, w);
 }
-/** Nog niets gekozen: op inloggen klikken is je keuze voor inloggen (en wat dat nodig heeft). Uitgezet: het venster. → mag het? */
-function inlogToestaan() {
+function anders() { if (!app.cloud.geladen) app.cloudStart(); app?.accountVenster?.(); }
+/** Nog niets gekozen: op inloggen klikken is je keuze voor inloggen (en wat dat nodig heeft). v228: staat het uit (je koos eerder),
+ *  dan geen stille weigering maar het venster "Dit kan nu niet door je cookie-instellingen" (opnieuw = daarna opnieuw proberen). → mag het nu? */
+function inlogToestaan(functie = "inlog", opnieuw = null) {
   if (mag("inlog.sessie")) return true;
-  if (toestemming.gekozen) { cookieVenster(); return false; }
+  if (toestemming.gekozen) return vraagCookies(functie, opnieuw);
   const r = pasToe(toestemming.aan, ITEMS.filter(i => i.groep === "inlog").map(i => i.id), true); bewaarKeuze(r.aan);
   app?.toast?.("Inloggen en synchronisatie staan nu aan (cookies en opslag)");
   return true;
@@ -92,7 +96,7 @@ function inlogToestaan() {
 function naarInloggen() { try { sessionStorage.setItem("tk_naInlog", "1"); } catch {} kiesModus("cloud"); }
 /** Inloggen met Google of (v227) Microsoft, via Firebase (cloud.js: login) */
 async function inloggen(knop, soort) {
-  if (!inlogToestaan()) return;
+  if (!inlogToestaan("inlog-" + soort, () => inloggen(document.querySelector(`#welkom [data-welkom="${soort}"]`) || knop, soort))) return;
   if (modus !== "cloud") { naarInloggen(); return; }
   knop.disabled = true;
   try {
@@ -125,7 +129,9 @@ export function inlogMelding(e, soort) {
 
 // ---------- balk bovenin bij Lokaal en Demo ----------
 export function modusBalk() {
-  if (modus === "lokaal") return `<div class="banner modusbalk lokaal" role="note">💻 <span><b>Je werkt lokaal in deze browser.</b> Alles blijft op dit apparaat en gaat niet naar de cloud.</span>
+  // v228: korte uitleg over je eigen opslag (de vaste melding daarover is er alleen voor wie is ingelogd)
+  if (modus === "lokaal") return `<div class="banner modusbalk lokaal" role="note">💻 <span><b>Je werkt lokaal in deze browser.</b> Alles blijft op dit apparaat en gaat niet naar de cloud.
+    <small>Log je in, dan kan Tijdkompas je gegevens bewaren in je eigen Google Drive of OneDrive.</small></span>
     <button type="button" class="knop klein" data-modus="inloggen">Inloggen</button><button type="button" class="knop klein" data-modus="welkom">Welkomstpagina</button></div>`;
   if (modus === "demo") return `<div class="banner modusbalk demo" role="note">👀 <span><b>Je kijkt naar de demo.</b> Je werkt lokaal in deze browser; wat je verandert, wordt niet onthouden.</span>
     <button type="button" class="knop klein prim" data-modus="lokaal">Zelf proberen (Lokaal)</button><button type="button" class="knop klein" data-modus="inloggen">Inloggen</button></div>`;
@@ -151,23 +157,74 @@ function cookieBalk() {
     ${toestemming.voorlopig ? "<br><small>Tijdkompas vraagt nu om je keuze. Tot je kiest, staat alles aan zoals je gewend was.</small>" : ""}</div>
     <div class="cookieknoppen"><button type="button" class="knop klein" data-ck="nodig">Alleen noodzakelijk</button><button type="button" class="knop klein" data-ck="kies">Zelf kiezen</button><button type="button" class="knop klein prim" data-ck="alles">Alles toestaan</button></div>`;
 }
+// ---------- v228: "Dit kan nu niet door je cookie-instellingen" ----------
+// Eén route voor elke functie die iets nodig heeft dat uit staat (FUNCTIES in toestemming.js): inloggen met Google of Microsoft, je eigen
+// opslag, koppelingen, herstelpunten … In plaats van een stille weigering een venster met uitleg en twee knoppen: Naar cookie-instellingen
+// (daar bovenaan 'Cookies voor <functie> activeren': zet alleen dat aan en probeert het daarna opnieuw) en Annuleren (doet niets).
+let vraag = null;    // { functie, opnieuw } van het open venster
+let route = null;    // { functie, opnieuw } als je via dat venster in Cookies en opslag kwam
+/** Mag <functie> met je cookie-instellingen? Ja → true (ga gewoon door). Nee → het venster, en false.
+ *  opnieuw = wat de app opnieuw moet proberen zodra de cookies voor deze functie aan staan (bijv. het inlogvenster openen). */
+export function vraagCookies(functie, opnieuw = null) {
+  const f = FUNCTIES[functie];
+  if (!f || functieMag(functie)) return true;
+  let d = document.getElementById("cookievraag");
+  if (!d) { d = document.createElement("dialog"); d.id = "cookievraag"; d.className = "cookiedlg cookievraag"; document.body.appendChild(d);
+    d.setAttribute("aria-labelledby", "cookievraagTitel");
+    d.addEventListener("click", vraagKlik); d.addEventListener("close", () => { vraag = null; }); }
+  vraag = { functie, opnieuw };
+  const nodig = functieNodig(functie);
+  d.innerHTML = `<form method="dialog"><div class="dkop"><h2 id="cookievraagTitel">Dit kan nu niet door je cookie-instellingen</h2><button type="button" class="sluit" data-ckv="annuleer" aria-label="Annuleren">×</button></div>
+  <div class="dlijf">
+    <p style="margin-top:0">Voor <b>${esc(f.naam)}</b> moet Tijdkompas iets in je browser mogen bewaren dat nu uit staat:</p>
+    <ul class="cknodig">${nodig.map(id => `<li>${esc(itemNaam(id))}</li>`).join("")}</ul>
+    <p class="hint">${esc(f.waarom)}</p>
+    <p class="hint">In de cookie-instellingen zet één knop alleen dit aan. Je kunt het later altijd weer uitzetten.</p>
+    <div class="ckknoppen"><button type="button" class="knop" data-ckv="annuleer">Annuleren</button><button type="button" class="knop prim" data-ckv="naar">Naar cookie-instellingen</button></div>
+  </div></form>`;
+  if (!d.open) d.showModal?.();
+  return false;
+}
+function vraagKlik(e) {
+  const b = e.target.closest("[data-ckv]"); if (!b) return;
+  const v = vraag; document.getElementById("cookievraag")?.close(); vraag = null;
+  if (b.dataset.ckv === "naar" && v) cookieVenster(v);      // Annuleren: niets veranderen, niets zeggen
+}
+/** De functies met een eigen knop in Cookies en opslag (voor wie zo min mogelijk wil toestaan) */
+function knopFuncties() {
+  const opslag = modus !== "demo" && beleid.eigenOpslag !== false, koppel = modus !== "demo";
+  return ["inlog-google", "inlog-microsoft", ...(opslag ? ["opslag-google", "opslag-microsoft"] : []), ...(koppel ? ["koppel-google", "koppel-microsoft"] : []), "herstelpunten", "gesloten"];
+}
+
 let werk = null, meldingen = {};
-/** Het venster met alle groepen en wat er precies bewaard wordt */
-export function cookieVenster() {
+/** Het venster met alle groepen en wat er precies bewaard wordt. v228: { functie, opnieuw } = je kwam via "Dit kan nu niet …":
+ *  dan bovenaan de knop "Cookies voor <functie> activeren". */
+export function cookieVenster({ functie = "", opnieuw = null } = {}) {
   let d = document.getElementById("cookiedlg");
   if (!d) { d = document.createElement("dialog"); d.id = "cookiedlg"; d.className = "cookiedlg"; document.body.appendChild(d);
-    d.addEventListener("change", wijzig); d.addEventListener("click", dlgKlik); }
+    d.addEventListener("change", wijzig); d.addEventListener("click", dlgKlik); d.addEventListener("close", () => { route = null; }); }
+  route = FUNCTIES[functie] ? { functie, opnieuw } : null;
   werk = new Set(toestemming.aan); meldingen = {};
   tekenVenster();
   if (!d.open) d.showModal?.();
+  d.scrollTop = 0; d.querySelector(".dlijf")?.scrollTo?.(0, 0);
 }
 function tekenVenster() {
   const d = document.getElementById("cookiedlg"); if (!d) return;
   const aanGr = (g) => ITEMS.filter(i => i.groep === g.id).every(i => g.vast || werk.has(i.id));
   const deels = (g) => !aanGr(g) && ITEMS.some(i => i.groep === g.id && werk.has(i.id));
+  const r = route && !functieMag(route.functie) ? route : null, rf = r && FUNCTIES[r.functie];
+  const functieKnop = (f) => functieMag(f) ? `<span class="tag ckfaan">✓ ${esc(FUNCTIES[f].naam)}</span>`
+    : `<button type="button" class="knop klein" data-ckd="functie" data-f="${esc(f)}">Cookies voor ${esc(FUNCTIES[f].naam)} activeren</button>`;
   d.innerHTML = `<form method="dialog"><div class="dkop"><h2>🍪 Cookies en opslag</h2><button type="button" class="sluit" data-ckd="sluit" aria-label="Sluiten">×</button></div>
   <div class="dlijf">
+    ${r ? `<div class="ckroute" role="note"><p style="margin:0">Voor <b>${esc(rf.naam)}</b> is nodig: ${functieNodig(r.functie).map(id => esc(itemNaam(id))).join(", ")}.</p>
+      <div class="ckknoppen"><button type="button" class="knop prim ckactiveer" data-ckd="functie" data-f="${esc(r.functie)}">Cookies voor ${esc(rf.naam)} activeren</button><button type="button" class="knop" data-ckd="sluit">Annuleren</button></div>
+      <p class="hint" style="margin:6px 0 0">Alleen dit gaat aan; de rest blijft zoals je het had. Of kies hieronder zelf.</p></div>` : ""}
     <p class="hint" style="margin-top:0">Tijdkompas heeft geen advertenties en volgt je niet. Hieronder staat alles wat het in je browser bewaart (of wat Google en Microsoft zetten als je inlogt of koppelt), met wat het doet. Zet per groep aan of uit, of klap een groep open voor de losse onderdelen. Heeft iets een ander onderdeel nodig, dan gaat dat mee aan; zet je iets uit waar andere onderdelen van afhangen, dan gaan die mee uit.</p>
+    <section class="ckgroep ckfuncties"><b>Alleen wat je nodig hebt</b>
+      <p class="hint">Wil je zo min mogelijk toestaan? Zet per functie alleen aan wat daarvoor nodig is.</p>
+      <div class="ckfknoppen">${knopFuncties().map(functieKnop).join("")}</div></section>
     ${GROEPEN.map(g => { const items = ITEMS.filter(i => i.groep === g.id);
       return `<section class="ckgroep" data-groep="${g.id}">
       <label class="ckkop"><input type="checkbox" data-ckgroep="${g.id}"${aanGr(g) ? " checked" : ""}${g.vast ? " disabled" : ""}${deels(g) ? " data-deels" : ""}> <b>${esc(g.naam)}</b>${g.vast ? ' <span class="tag">altijd aan</span>' : deels(g) ? ' <span class="tag">deels aan</span>' : ""}</label>
@@ -199,14 +256,25 @@ function dlgKlik(e) {
   const b = e.target.closest("[data-ckd]"); if (!b) return;
   const w = b.dataset.ckd, d = document.getElementById("cookiedlg");
   if (w === "sluit") { d.close(); return; }
-  const nieuw = w === "alles" ? alles() : w === "nodig" ? new Set() : werk;
-  slaOp(nieuw).then(ok => { if (ok) d.close(); });
+  if (w === "functie") { activeer(b.dataset.f); return; }
+  const r = route, nieuw = w === "alles" ? alles() : w === "nodig" ? new Set() : werk;
+  slaOp(nieuw).then(ok => { if (!ok) return; d.close(); if (r && functieMag(r.functie)) r.opnieuw?.(); });   // via de route: daarna opnieuw proberen
+}
+/** v228: "Cookies voor <functie> activeren": alleen wat die functie nodig heeft erbij (met wat dat weer nodig heeft), meteen opslaan.
+ *  Kwam je via "Dit kan nu niet …", dan gaat het venster dicht en probeert de app opnieuw wat je wilde doen. */
+async function activeer(f) {
+  if (!FUNCTIES[f]) return;
+  const r = route?.functie === f ? route : null, d = document.getElementById("cookiedlg");
+  if (!await slaOp(functieAan(f), { melding: `Cookies voor ${FUNCTIES[f].naam} staan aan` })) return;
+  werk = functieAan(f, werk); meldingen = {};
+  if (r) { route = null; d?.close(); r.opnieuw?.(); }
+  else tekenVenster();
 }
 /**
  * Je keuze opslaan en uitvoeren. Wat uitgaat wordt echt opgeruimd; wat gevolgen heeft (uitloggen, koppelingen los,
  * herstelpunten weg) vraagt eerst. → false als je annuleerde
  */
-export async function slaOp(nieuw) {
+export async function slaOp(nieuw, { melding: klaarMelding = "" } = {}) {
   const voor = toestemming.aan, uit = [...voor].filter(id => !nieuw.has(id)), aan = [...nieuw].filter(id => !voor.has(id));
   const houd = new Set();
   const c = app?.cloud;
@@ -220,7 +288,7 @@ export async function slaOp(nieuw) {
   await ruimOp(uit.filter(id => !houd.has(id)));
   if (aan.includes("inlog.sessie") && modus === "cloud" && !c?.geladen) app?.cloudStart?.();
   if (aan.some(id => id === "koppel.google" || id === "koppel.microsoft")) { try { app?.voorbereiden?.(); } catch {} }
-  app?.toast?.(uit.length || aan.length ? "Je keuze voor cookies en opslag is opgeslagen" : "Opgeslagen");
+  app?.toast?.(klaarMelding || (uit.length || aan.length ? "Je keuze voor cookies en opslag is opgeslagen" : "Opgeslagen"));
   if (uit.includes("inlog.sessie") && c?.gebruiker) { setTimeout(() => location.reload(), 700); return true; }
   toonWelkom(); app?.render?.();
   return true;

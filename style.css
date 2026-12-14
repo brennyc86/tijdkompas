@@ -1367,3 +1367,21 @@ body.welkomopen{overflow:hidden}
 .updatebalk .updatewat{flex-basis:100%;max-height:40vh;overflow:auto;text-align:left}
 .updatewat ul,#updateWat ul{margin:4px 0 8px 18px;padding:0}
 .updatebox{border:1px solid var(--rand,#ccc);border-radius:10px;padding:8px 12px;margin:6px 0}
+/* v228: vaste melding zolang je eigen opslag niet werkt, en de cookie-route ("Dit kan nu niet door je cookie-instellingen") */
+.opslagbalk{flex-wrap:wrap;border-color:var(--oranje);gap:8px 10px}
+.opslagbalk>span{flex:1 1 260px;line-height:1.45}
+.opslagbalk small,.modusbalk small{display:block;color:var(--meta);font-size:12.5px;margin-top:2px}
+.opslagbalk .knop{margin-left:0}
+.opslagbalk .knop:first-of-type{margin-left:auto}
+@media (max-width:600px){.opslagbalk{padding:10px 12px}.opslagbalk>span{flex-basis:100%}.opslagbalk .knop:first-of-type{margin-left:0}.opslagbalk .knop{flex:1 1 auto;justify-content:center;min-height:40px}}
+.cookievraag{max-width:520px}
+.cknodig{margin:6px 0 10px;padding-left:20px}
+.cknodig li{margin:2px 0}
+.ckroute{border:2px solid var(--accent);border-radius:12px;padding:12px 14px;background:var(--kaart2);margin-bottom:12px;display:flex;flex-direction:column;gap:10px}
+.ckroute .ckknoppen{justify-content:flex-start}
+.ckactiveer{font-weight:700}
+.ckfuncties b{font-size:15px}
+.ckfknoppen{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.ckfknoppen .tag{align-self:center}
+.opslagnieuw{margin:8px 0}
+#eigenOpslag{scroll-margin-top:84px}

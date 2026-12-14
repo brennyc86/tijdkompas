@@ -96,6 +96,11 @@ export const ITEMS = [
   { id: "koppel.microsoft", groep: "koppel", naam: "Outlook, To Do en OneDrive", waar: "localStorage/sessionStorage: msal.*; cookies van login.microsoftonline.com",
     wat: "De inlogbibliotheek van Microsoft (MSAL) onthoudt je Microsoft-sessie, zodat de koppeling blijft werken zonder steeds opnieuw in te loggen.", vereist: ["koppel.verbindingen"],
     sleutels: [/^msal\./, /login\.(windows\.net|microsoftonline\.com)/] },
+  // v228: de schakelaar en stand van "Je eigen opslag" (de map Tijdkompas) hoorden tot v227 stilletjes bij Voorkeuren (tk_*): wie alleen
+  // koppelingen toestond, kon zijn map niet aanzetten. erf: wie vóór v228 koos (keuze v1), krijgt dit mee als dat oude onderdeel aan stond.
+  { id: "koppel.map", groep: "koppel", naam: "Je eigen opslag (map Tijdkompas)", waar: "localStorage: tk_schilacc, tk_schil, tk_schillijst",
+    wat: "Dat je op dit apparaat je gegevens in je eigen map Tijdkompas in Google Drive of OneDrive bewaart (welk account), wanneer daar voor het laatst een gecontroleerde kopie in kwam, en de stand van je schil-lijsten. Zonder dit kan Tijdkompas niets in je eigen opslag zetten.",
+    vereist: ["koppel.verbindingen"], sleutels: ["tk_schilacc", "tk_schil", "tk_schillijst"], erf: "voorkeur.weergave" },
   { id: "koppel.schijf", groep: "koppel", naam: "Lijsten in je eigen Drive/OneDrive", waar: "localStorage: tk_schijf, tk_bron",
     wat: "Welke versie van een lijst in je eigen Drive of OneDrive dit apparaat het laatst zag, zodat twee apparaten elkaars werk niet overschrijven. Op de testomgeving ook of je eigen map op dit apparaat de enige bron is (tk_bron).", vereist: ["koppel.verbindingen"], sleutels: ["tk_schijf", "tk_bron"] },
   // sneller laden
@@ -129,8 +134,16 @@ export const itemVanDb = (n) => ITEMS.find(i => (i.db || []).some(p => past(p, S
 export const itemVanCache = (n) => ITEMS.find(i => (i.caches || []).some(p => past(p, String(n))))?.id || null;
 
 // ---------- je keuze ----------
-const KEUZE = "tk_toestemming";
-function leesKeuze() { try { const x = JSON.parse(lees(globalThis.localStorage, KEUZE) || "null"); return x && Array.isArray(x.aan) ? x : null; } catch { return null; } }
+const KEUZE = "tk_toestemming", KEUZE_V = 2;
+function leesKeuze() { try { const x = JSON.parse(lees(globalThis.localStorage, KEUZE) || "null"); return x && Array.isArray(x.aan) ? erfNieuw(x) : null; } catch { return null; } }
+/** v228: een keuze van vóór een nieuw onderdeel (v < KEUZE_V): het nieuwe onderdeel staat aan als het oude onderdeel waar zijn sleutels
+ *  eerst onder vielen (erf) aan stond, en alles wat het nodig heeft ook. Zo verandert er voor niemand iets door de nieuwe indeling. */
+function erfNieuw(x) {
+  if ((x.v || 1) >= KEUZE_V) return x;
+  const aan = new Set(x.aan);
+  for (const i of ITEMS) if (i.erf && aan.has(i.erf) && (i.vereist || []).every(v => aan.has(v))) aan.add(i.id);
+  return { ...x, aan: [...aan] };
+}
 /** Al eerder gebruikt (van vóór deze keuze): dan stond alles aan. Tot je kiest blijft dat zo, zodat er niets wegvalt. */
 function bestaandeGebruiker() {
   try { const ls = globalThis.localStorage; if (!ls) return false;
@@ -169,11 +182,51 @@ export function pasToe(huidig, ids, aan) {
 }
 /** Je keuze vastleggen (alleen optionele items) */
 export function bewaarKeuze(aan) {
-  keuze = { v: 1, t: new Date().toISOString(), aan: [...aan].filter(id => OPTIONEEL.includes(id)).sort() };
+  keuze = { v: KEUZE_V, t: new Date().toISOString(), aan: [...aan].filter(id => OPTIONEEL.includes(id)).sort() };
   try { localStorage.setItem(KEUZE, JSON.stringify(keuze)); } catch {}
   return keuze;
 }
 export const alles = () => new Set(OPTIONEEL);
+
+// ---------- v228: per functie wat er precies nodig is ----------
+// Wil je iets gebruiken waarvoor iets uit staat, dan geen stille weigering maar het venster "Dit kan nu niet door je cookie-instellingen"
+// (welkom.js: vraagCookies), en in Cookies en opslag een knop "Cookies voor <naam> activeren" die alleen deze onderdelen aanzet
+// (met wat ze nodig hebben, via pasToe). naam = zoals in die knop; waarom = in gewone taal waarom het nodig is.
+export const FUNCTIES = {
+  "inlog-google": { naam: "inloggen met Google", items: ["inlog.sessie"],
+    waarom: "Google opent een eigen inlogvenster (met eigen cookies) en Firebase bewaart een beveiligd inlogbewijs, zodat je ingelogd blijft. Deze browser houdt een kopie van je planning bij, zodat Tijdkompas snel opent." },
+  "inlog-microsoft": { naam: "inloggen met Microsoft", items: ["inlog.sessie"],
+    waarom: "Microsoft opent (via Firebase) een eigen inlogvenster met eigen cookies, en Firebase bewaart een beveiligd inlogbewijs, zodat je ingelogd blijft. Deze browser houdt een kopie van je planning bij, zodat Tijdkompas snel opent." },
+  "inlog": { naam: "inloggen", items: ["inlog.sessie"],
+    waarom: "Bij het inloggen zetten Google of Microsoft eigen cookies en bewaart Firebase een beveiligd inlogbewijs, zodat je ingelogd blijft. Deze browser houdt een kopie van je planning bij, zodat Tijdkompas snel opent." },
+  "opslag-google": { naam: "Google Drive", items: ["koppel.google", "koppel.map"], opslag: true,
+    waarom: "Tijdkompas bewaart je gegevens in de map Tijdkompas in je eigen Google Drive. Daarvoor opent Google een eigen venster (met eigen cookies), en onthoudt dit apparaat de koppeling en dat je map aan staat. De toegangssleutel blijft op dit apparaat." },
+  "opslag-microsoft": { naam: "OneDrive", items: ["koppel.microsoft", "koppel.map"], opslag: true,
+    waarom: "Tijdkompas bewaart je gegevens in de map Apps › Tijdkompas in je eigen OneDrive. Daarvoor onthoudt de inlog van Microsoft je sessie, en onthoudt dit apparaat de koppeling en dat je map aan staat. De toegangssleutel blijft op dit apparaat." },
+  "opslag": { naam: "Google Drive / OneDrive", items: ["koppel.google", "koppel.microsoft", "koppel.map"], opslag: true,
+    waarom: "Tijdkompas bewaart je gegevens in een map Tijdkompas in je eigen Google Drive of OneDrive. Daarvoor zetten Google of Microsoft eigen cookies, en onthoudt dit apparaat de koppeling en dat je map aan staat. De toegangssleutel blijft op dit apparaat." },
+  "koppel-google": { naam: "Google Agenda en Google Taken", items: ["koppel.google"], koppel: true,
+    waarom: "Om je Google Agenda en Google Taken te koppelen opent Google een eigen venster (met eigen cookies), en onthoudt dit apparaat welke koppelingen je hebt, met de toegangssleutels (alleen op dit apparaat)." },
+  "koppel-microsoft": { naam: "Outlook en To Do", items: ["koppel.microsoft"], koppel: true,
+    waarom: "Om Outlook en To Do te koppelen onthoudt de inlog van Microsoft je sessie, en onthoudt dit apparaat welke koppelingen je hebt, met de toegangssleutels (alleen op dit apparaat)." },
+  "schijf-google": { naam: "lijsten in je Google Drive", items: ["koppel.google", "koppel.schijf"], koppel: true,
+    waarom: "Een lijst in je eigen Google Drive: Google opent een eigen venster (met eigen cookies), en dit apparaat onthoudt welke versie van de lijst het laatst zag, zodat twee apparaten elkaars werk niet overschrijven." },
+  "schijf-microsoft": { naam: "lijsten in je OneDrive", items: ["koppel.microsoft", "koppel.schijf"], koppel: true,
+    waarom: "Een lijst in je eigen OneDrive: de inlog van Microsoft onthoudt je sessie, en dit apparaat onthoudt welke versie van de lijst het laatst zag, zodat twee apparaten elkaars werk niet overschrijven." },
+  "herstelpunten": { naam: "herstelpunten", items: ["herstel.punten"],
+    waarom: "Elke paar uur een kopie van je gegevens op dit apparaat, zodat je verdwenen projecten kunt terughalen, en vóór een update of een grote wijziging een extra kopie." },
+  "gesloten": { naam: "gesloten lijsten terugzetten", items: ["herstel.gesloten"],
+    waarom: "Een lijst die je sluit, kun je dan 30 dagen lang terugzetten, ook na het herladen." },
+};
+/** Wat er voor deze functie nog aan moet (met wat het nodig heeft), in de volgorde van ITEMS; [] = het mag al */
+export function functieNodig(f, huidig = toestemming.aan) {
+  const x = FUNCTIES[f]; if (!x) return [];
+  const na = pasToe(huidig, x.items, true).aan;
+  return ITEMS.filter(i => na.has(i.id) && !huidig.has(i.id)).map(i => i.id);
+}
+export const functieMag = (f) => !functieNodig(f).length;
+/** De stand na "Cookies voor <functie> activeren": alleen wat nodig is erbij, de rest blijft zoals het was */
+export const functieAan = (f, huidig = toestemming.aan) => pasToe(huidig, FUNCTIES[f]?.items || [], true).aan;
 
 /** Wat van uitgezette items nog in de browser staat weggooien (sleutels, databases, caches). Geen gegevens van je account:
  *  die staan in de cloud. Lokale planning (Lokaal) en Demo zijn noodzakelijk en blijven altijd. */

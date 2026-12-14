@@ -167,6 +167,21 @@ export function koppelenUit(soort) {
   if (!mag("koppel." + soort)) return `Koppelen met ${soort === "google" ? "Google" : "Microsoft"} staat uit in je cookie-instellingen (Instellingen → Cookies en opslag).`;
   return "";
 }
+/** v228: de fout bij koppelenUit, met e.cookies = de functie (toestemming.js FUNCTIES) als het aan de cookie-instellingen ligt: de app
+ *  toont dan het venster "Dit kan nu niet door je cookie-instellingen" (welkom.js vraagCookies) in plaats van alleen deze tekst. */
+function uitFout(soort) {
+  const e = new Error(koppelenUit(soort));
+  if (modus !== "demo") e.cookies = soort === "google" ? "koppel-google" : "koppel-microsoft";
+  return e;
+}
+/** v228: na het aanzetten van de cookies: wacht (kort) tot de inlog van Google of Microsoft geladen is, zodat een nieuwe poging meteen
+ *  het venster kan openen (de browser staat dat alleen vlak na een klik toe). Lukt het niet binnen ms, dan gewoon door. */
+export function klaarVoorKoppelen(soort, ms = 4000) {
+  if (koppelenUit(soort === "ms" ? "microsoft" : soort)) return Promise.resolve(false);
+  const p = (soort === "ms" ? (ids().microsoft ? msClient() : null) : (ids().google ? googleClient() : null));
+  if (!p) return Promise.resolve(false);
+  return Promise.race([p.then(() => true, () => false), new Promise(ok => setTimeout(() => ok(false), ms))]);
+}
 
 // ================= Google =================
 let gClient = null, gWacht = null, gStart = 0;
@@ -187,7 +202,7 @@ export function gVensterFout(e, sinds, standaard) {
 }
 async function googleClient() {
   if (gClient) return gClient;
-  if (koppelenUit("google")) throw new Error(koppelenUit("google"));
+  if (koppelenUit("google")) throw uitFout("google");
   await laadScript("https://accounts.google.com/gsi/client");
   gClient = google.accounts.oauth2.initTokenClient({
     client_id: ids().google, scope: scopesVoor(G_SCOPES, ["agenda"]).join(" "), include_granted_scopes: true,
@@ -198,7 +213,7 @@ async function googleClient() {
 }
 function vraagGoogleToken(opties) {
   if (!ids().google) return Promise.reject(new Error("Google-koppeling is nog niet ingesteld (client-ID ontbreekt)"));
-  if (koppelenUit("google")) return Promise.reject(new Error(koppelenUit("google")));
+  if (koppelenUit("google")) return Promise.reject(uitFout("google"));
   if (!gClient) { googleClient().catch(() => {}); return Promise.reject(new Error("Google wordt nog geladen — klik nog een keer")); }
   return new Promise((ok, fout) => {
     gWacht = (r) => { gWacht = null; r.fout ? fout(r.fout) : r.error ? fout(new Error(r.error_description || r.error)) : ok(r); };
@@ -419,7 +434,7 @@ function msVrijmaken() {
 }
 async function msClient() {
   if (msal) return msal;
-  if (koppelenUit("microsoft")) throw new Error(koppelenUit("microsoft"));
+  if (koppelenUit("microsoft")) throw uitFout("microsoft");
   await laadScript(MSAL_URL, MSAL_SRI);
   const pca = new window.msal.PublicClientApplication({
     auth: { clientId: ids().microsoft, authority: "https://login.microsoftonline.com/common", redirectUri: new URL("auth.html", location.href).href },
@@ -431,7 +446,7 @@ async function msClient() {
 /** Koppelt een Microsoft-account (werk/school of persoonlijk) voor de gevraagde doelen. Bestaande doelen blijven behouden. */
 export async function koppelMs(doelen = ["agenda"], email = "") {
   if (!ids().microsoft) throw new Error("Microsoft-koppeling is nog niet ingesteld (client-ID ontbreekt)");
-  if (koppelenUit("microsoft")) throw new Error(koppelenUit("microsoft"));
+  if (koppelenUit("microsoft")) throw uitFout("microsoft");
   if (!msal) { msClient().catch(() => {}); throw new Error("Microsoft wordt nog geladen — klik nog een keer"); }
   const oudV = email ? verbindingen().find(x => x.id === "ms:" + email.toLowerCase()) : null;
   const alle = [...new Set([...(oudV ? doelenVan(oudV) : []), ...doelen])];

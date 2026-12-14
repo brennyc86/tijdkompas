@@ -1,6 +1,12 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 228, "datum": "2026-12-14", "wijzigingen": [
+      "Zolang je Google Drive of OneDrive niet (goed) gekoppeld is, staat er bovenin een melding: nog niet alles wordt in je eigen opslag bewaard. Tijdkompas bewaart je gegevens voor je privacy en controleerbaarheid in je eigen Google Drive of OneDrive. Met een knop koppel je hem meteen, of je gaat naar Instellingen → Agenda's & accounts → Je eigen opslag. Werkt je opslag, dan verdwijnt de melding vanzelf.",
+      "Wil je iets gebruiken waarvoor je cookie-instellingen iets uit hebben staan (inloggen met Google of Microsoft, je eigen opslag, koppelingen, herstelpunten), dan zegt Tijdkompas dat nu met een venster: 'Dit kan nu niet door je cookie-instellingen', met Naar cookie-instellingen of Annuleren.",
+      "In de cookie-instellingen staat dan bovenaan een knop als 'Cookies voor OneDrive activeren'. Die zet alleen aan wat daarvoor nodig is, en daarna probeert Tijdkompas het meteen opnieuw. Ook in het gewone scherm zit per functie zo'n knop, voor wie zo min mogelijk wil toestaan.",
+      "'Je eigen opslag' heeft nu een eigen plek in de cookie-instellingen (bij Koppelingen). Had je Voorkeuren en Koppelingen al aan staan, dan staat dit ook aan: er verandert niets voor je."
+    ] },
     { "v": 227, "datum": "2026-12-14", "wijzigingen": [
       "Op de welkomstpagina staat onder 'Inloggen met Google' nu een even grote knop 'Inloggen met Microsoft'. Lokaal en Demo blijven klein eronder.",
       "Gebruik je met dat e-mailadres al Tijdkompas met Google, dan zegt Tijdkompas dat duidelijk en wijst het je naar 'Inloggen met Google'. Er wordt dan niets aangemaakt of veranderd.",

@@ -1,8 +1,8 @@
 // Tijdkompas — gebruikersinterface
 import "./kader.js";   // eerst: niet starten in een frame van een andere site (clickjacking)
 import { isTest, beleid, BEHEERDER_UITLEG } from "./omgeving.js";   // v192: test/testbv: balk bovenin, titel en manifest met de naam van de omgeving
-import { modus, mag } from "./toestemming.js";   // v182: modus (cloud/lokaal/demo) en wat er bewaard mag worden; bewaakt de opslag vanaf het begin
-import { startWelkom, modusBalk, openWelkom, cookieVenster, toonWelkom } from "./welkom.js";
+import { modus, mag, functieMag } from "./toestemming.js";   // v182: modus (cloud/lokaal/demo) en wat er bewaard mag worden; bewaakt de opslag vanaf het begin
+import { startWelkom, modusBalk, openWelkom, cookieVenster, toonWelkom, vraagCookies } from "./welkom.js";
 import { opslag, bewaar, bewaarStil, KWADRANTEN, kwadrant, IMPACTVAKKEN, impactVak, isAi, aiStatus, AISTATUS, aiProject, aiAgent, agentNaam, HANDMATIG, HANDNAAM, isHandmatig, afwijkendVan, overzicht, project, taak, takenVan, projectVoortgang, isLang, deelprojecten, ouderVan, projectIcoon, zelfInTePlannen, allesVan,
          nieuweTaak, nieuwProject, werkBij, verwijder, koppel, rondAf, heropen, voorAfVan, linkInfo, kalibratie, uid, locatie, effectieveLocatie, sessie,
          map, submappen, lijstenIn, lijstenOnder, mappenOnder, mapPad, boom, lijstVolgorde, idsVan,
@@ -10,7 +10,7 @@ import { opslag, bewaar, bewaarStil, KWADRANTEN, kwadrant, IMPACTVAKKEN, impactV
 import { aiLogo, aiSoort } from "./ailogo.js";
 import { familieHaak, planAutomatisch, werkGeplandBij, doelDatum, harde, prioriteit, googleLink, outlookLink, maakIcs, leesIcs, dagStr, dagIndeling, eventSoort, SOORTEN,
   AFWIJKING, aftrekken, maakRuimte, magWijkenVoor, wijkbaar, plekGebonden, plaatsMetWijken, telt, isHerinnering, buitenBeschikbaarheid, regelVoor, rolKeuze, afspraakSleutel, standaardTijden, afwijkingOp, afwijkingDatums, zetAfwijking, dagTijden, tijdenZonder, tijdenMet, effLijst, rolBotsingen, planStatus, grootsteGat, voorstellen as planVoorstellen, botsingen, raster, metVoorrang, plaatsVanaf, vrijkomend, vrijeTijd, trekAllesNaarVoren, nogNodig, plaatsBlok, haalBlokWeg, plekVan, doorGelinktIngepland, reisRond, plaatsVan, herkenLocatie } from "./plan.js";
-import { ids, verbindingen as alleVerbindingen, heeft, isVerlopen, voorbereiden, koppelGoogle, koppelMs, vernieuw, ontkoppel, zonderDoel, koppelHaak, neemGedeeldeOver, blijvendHaak, maakBlijvend, blijvendMogelijk, vernieuwStil, vergeetSleutels, toestemmingOpnieuw } from "./koppeling.js";
+import { ids, verbindingen as alleVerbindingen, heeft, isVerlopen, voorbereiden, koppelGoogle, koppelMs, vernieuw, ontkoppel, zonderDoel, koppelHaak, neemGedeeldeOver, blijvendHaak, maakBlijvend, blijvendMogelijk, vernieuwStil, vergeetSleutels, klaarVoorKoppelen, toestemmingOpnieuw } from "./koppeling.js";
 import { schijf, opSchijf, startSchijf, schijfVerbindingen, verplaats, synchroniseerAlles, naamVan, lijstWeg } from "./schijf.js";
 import { schil, opSchil, schilHaak, startSchil, kopieerAlles, eigenOpslagMag, schilVerbindingen, schrijfInMap, maakKopie, dienstNaam, mapTerugUitPrullenbak, schrijfMappen, hoofdMap } from "./schil.js";   // v193: kopie in je eigen Drive/OneDrive (schil fase 1)
 import { beheerd, kanaal as updateKanaal, kanaalUitleg, updateHaak, updateStaat, controleerUpdate, bijwerken as updateBijwerken, swStand, kortV, leesVersies, wijzigingenTussen, wijzigingenHtml } from "./update.js";   // v210: updatekanaal per omgeving
@@ -33,7 +33,7 @@ import { busUrl, busFout } from "./cloud.js";   // v196: versleutelde brievenbus
 import { workerKanVergeet, bronVullen, bronMagAan } from "./cloud.js";   // v216: na 'Nu kopiëren' opnieuw vragen wat de Worker kan; v218 bron
 import { bronStand, bronKeuze, zetBronKeuze, opBron, bronBijwerken, bronOvernemen, verborgen as bronVerborgen, BRON, leegMag, leegmaken, leegGemaakt, terugInFirestore } from "./mapbron.js";   // v218: schil fase 4 (testversie)
 import { geheimStaat, opGeheimen, startGeheimen, kopieerNaarKluis, wissenMag, wisCloudKopie, zetTerugInCloud, nietBevestigd, ontbrekend } from "./geheimen.js";   // v211: geheimen uit de cloud naar de kluis
-import { profielMag, isHoofdHier, opslagOpties, hoofdopslag, toegangStand, toegangNodig, toegangStaat, geefToegang, trekToegangIn, wachtrij, verwerkRij, rijOpruimen, famKluis, famKluisWachtwoord, kiesHoofdopslag, startProfiel, opProfiel, verhuisStand, verhuisVergeet } from "./profiel.js";   // v212: koppelen fase 2/3 (hoofdopslag, toegang, wachtrij)
+import { profielMag, isHoofdHier, opslagOpties, hoofdopslag, verbindingVoor, toegangStand, toegangNodig, toegangStaat, geefToegang, trekToegangIn, wachtrij, verwerkRij, rijOpruimen, famKluis, famKluisWachtwoord, kiesHoofdopslag, startProfiel, opProfiel, verhuisStand, verhuisVergeet } from "./profiel.js";   // v212: koppelen fase 2/3 (hoofdopslag, toegang, wachtrij)
 import { familieControle } from "./geheimen.js";
 import { kluis, kluisStart, kluisMaak, kluisOpen, kluisDicht, kluisVernieuw, kluisWachtwoordZet, kluisZonderWachtwoord, kluisOpnieuw, itemErbij, itemWeg, itemWaarde, neemOver, opKluis, SOORTEN as KLUISSOORTEN } from "./kluis.js";   // v201: sleutelkluis
 import { appStaat, laadFouten, allesEchtGeladen, alleAgenten, aiSein, seinVastleggen, aiLijstMag, aiGedeeldAan, lijstAlleenFamilie, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieBotsKeuzes, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, losVanHoofd, losVanHoofdMogelijk, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink,
@@ -741,6 +741,7 @@ function navNaarActief() {
   navRanden();
 }
 try { document.getElementById("nav")?.addEventListener("scroll", navRanden, { passive: true }); window.addEventListener("resize", navRanden); } catch {}
+let opslagGetekend = "";   // v228: stand van de melding over je eigen opslag bij de laatste weergave (opslagSleutel)
 function render() {
   deelKoppelingen();
   renderChips();
@@ -758,7 +759,7 @@ function render() {
   // Een fout in één onderdeel mag de pagina niet laten 'hangen' (knop wel gekleurd, maar je bleef op de vorige pagina):
   // dan de pagina tóch tonen met een melding wat er misging, zodat het te herstellen is.
   let banner = "", inhoud = "";
-  try { banner = modusBalk() + sessieBanner(); } catch (e) { console.error(e); banner = ""; }
+  try { opslagGetekend = opslagSleutel(); banner = modusBalk() + sessieBanner(); } catch (e) { console.error(e); banner = ""; }
   try { inhoud = weergaves[v](); }
   catch (e) {
     console.error(e);
@@ -822,6 +823,8 @@ schilHaak.klaar = () => !ingelogd() || (allesEchtGeladen() && !laadFouten().leng
 opSchil(() => { if (location.hash.startsWith("#instellingen") && !document.activeElement?.matches?.("input,select,textarea")) render(); });
 // v215: zelf hersteld (dubbele map of dubbele bestanden in je map Tijdkompas): één korte melding
 opSchil(() => { if (schil.melding) { const t = schil.melding; schil.melding = ""; toast(t); } });
+// v228: de vaste melding over je eigen opslag volgt de stand (eerste kopie gelukt, toestemming of verbinding weg) op elke pagina
+opSchil(() => { if (opslagSleutel() !== opslagGetekend && !document.activeElement?.matches?.("input,select,textarea")) render(); });
 opSchilLijst(() => { if (location.hash.startsWith("#instellingen") && !document.activeElement?.matches?.("input,select,textarea")) render(); });
 
 function demoBanner() {
@@ -3356,13 +3359,20 @@ function schilBlok() {
       <button class="knop klein" data-actie="schilNu" ${schil.bezig ? "disabled" : ""}>Nu kopiëren</button>
       <button class="knop klein gevaar" data-actie="schilUit" title="Stopt met kopiëren op dit apparaat; de map en de bestanden blijven staan">Uit</button></div>` : ""}
   </div>`; };
-  return `<h3>Je eigen opslag <span class="tag">nieuw · test</span></h3>
+  // v228: nog geen map → meteen een knop om hem te koppelen (de vaste melding bovenin wijst hierheen)
+  const kid = ids(), aanb = cloud.gebruiker?.aanbieders || [], hint = (s) => aanb.find(x => (x.soort === "microsoft" ? "ms" : x.soort) === s)?.email || "";
+  const nieuweMap = acc.some(v => heeft(v, "map")) ? "" : `<div class="paneel opslagnieuw"><b>Nog geen map:</b> kies waar Tijdkompas je gegevens bewaart.
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+      ${kid.google ? `<button type="button" class="knop" data-actie="opslagKoppel" data-soort="google" data-email="${esc(hint("google"))}">${googleLogo} Google Drive koppelen</button>` : ""}
+      ${kid.microsoft ? `<button type="button" class="knop" data-actie="opslagKoppel" data-soort="ms" data-email="${esc(hint("ms"))}">${msLogo} OneDrive koppelen</button>` : ""}</div></div>`;
+  return `<h3 id="eigenOpslag">Je eigen opslag <span class="tag">nieuw · test</span></h3>
   <p class="hint">Je gegevens ook in je eigen Google Drive of OneDrive, zichtbaar en van jou: een map <b>Tijdkompas</b> met een LEESMIJ, een leesbaar overzicht
     en een kopie van je eigen lijsten, projecten, taken, koers en instellingen, en van de lijsten die anderen met je delen (tijdkompas-gedeeld.json). Tijdkompas ziet alleen die map, niet je andere bestanden.
     Taken staan in Google Taken / To Do (projecten als taak), afspraken in je agenda.
     <b>Alleen kopiëren en parallel:</b> de Tijdkompas-cloud blijft gewoon bijgewerkt en er wordt niets gewist; na elke kopie leest Tijdkompas het bestand terug ter controle.
     Geheime links en sleutels gaan nooit mee.</p>
-  ${acc.length ? `<div class="lijst">${acc.map(rij).join("")}</div>` : `<div class="leeg">Koppel eerst hierboven een Google- of Microsoft-account.</div>`}
+  ${acc.length ? `<div class="lijst">${acc.map(rij).join("")}</div>` : ""}
+  ${nieuweMap}
   ${bestandenMapBlok()}
   ${isTest && ingelogd() ? bronBlok() : ""}`;
 }
@@ -3505,6 +3515,7 @@ async function kluisActie(a, el) {
     else if (a === "kluisWwWeg") { if (confirm("Kluiswachtwoord weghalen?\n\nDan opent de kluis weer vanzelf op elk apparaat waar je met dit account bent ingelogd.")) { await kluisZonderWachtwoord(); toast("Kluis werkt weer zonder wachtwoord"); } }
     else if (a === "kluisToestemming") {
       const v = kluis.v; if (!v) return;
+      if (!koppelCookies(opslagFunctie(v.soort), v.soort, () => toestemmingGeven(v, "schijf"))) return;   // v228
       await toestemmingOpnieuw(v, "schijf");   // v220: blijvende koppeling → nieuwe vernieuwsleutel mét de app-opslag
       await kluisStart(); toast(kluis.status === "open" || kluis.status === "geen" ? "Toestemming gegeven ✓" : "Kluis: " + (kluis.fout || kluis.status));
     }
@@ -3631,7 +3642,10 @@ function profielBlok() {
 async function profielActie(a, el) {
   const id = el.dataset.w, m = [...opslagOpties(), ...toegangNodig()].find(x => x.id === id);
   try {
-    if (a === "profielToegang" && m) { await geefToegang(m, { blijvend: blijvendKan && m.soort === "google" }); toast(`Toegang tot ${m.email} ✓`); }
+    if (a === "profielToegang" && m) {
+      // v228: koppelen staat uit in je cookie-instellingen → het venster; na activeren opnieuw
+      if (!koppelCookies(m.soort === "ms" ? "koppel-microsoft" : "koppel-google", m.soort, () => profielActie(a, el))) return;
+      await geefToegang(m, { blijvend: blijvendKan && m.soort === "google" }); toast(`Toegang tot ${m.email} ✓`); }
     else if (a === "profielKies" && m) {
       if (!confirm(`${m.email} (${m.soort === "ms" ? "OneDrive" : "Google Drive"}) de hoofdopslag van je profiel maken?\n\nTijdkompas zet eerst alles op die plek: de kopie van je gegevens, je sleutelkluis, je schil-lijsten, de bestanden bij je taken, je herstelpunten en de andere bestanden uit je map. Elk stuk wordt teruggelezen en gecontroleerd. Pas dan wisselt het.\n\nOp de oude plek wordt niets gewist; daar komt alleen een briefje Tijdkompas-verhuisd.txt. Mislukt er onderweg iets, dan verandert er niets en kun je het later opnieuw proberen.`)) return;
       el.disabled = true; const r = await kiesHoofdopslag(m); toast("Hoofdopslag gewisseld ✓"); alert(r.map(x => "• " + x).join("\n"));
@@ -3641,7 +3655,7 @@ async function profielActie(a, el) {
     else if (a === "profielRijLeeg") rijOpruimen();
     else if (a === "profielIntrekken" && m) { if (confirm(`Toegang tot ${m.email} op dit apparaat weghalen?`)) trekToegangIn(m.id); }
     else if (a === "profielFamWw") { await famKluisWachtwoord(id, document.querySelector("#famWw")?.value || ""); toast("Kluis open ✓"); }
-  } catch (e) { toast("⚠️ Hoofdopslag: " + (e.message || e)); }
+  } catch (e) { if (!cookieFout(e, m?.soort, () => profielActie(a, el))) toast("⚠️ Hoofdopslag: " + (e.message || e)); }
   profielControle = null;
 }
 opProfiel(() => { profielControle = null; if (location.hash.startsWith("#instellingen") && !document.activeElement?.matches?.("input,select,textarea")) render(); });
@@ -4291,7 +4305,7 @@ function koppelBlok() {
 const WELKOMWEG = "tk_welkomweg";
 function welkomOntbreekt() {
   const g = cloud.gebruiker; if (!g || !ingelogd() || beleid.koppelenAlleenBeheerder || localStorage.getItem(WELKOMWEG)) return null;
-  const id = ids(), map = eigenOpslagMag();
+  const id = ids(), map = eigenOpslagMag() && !opslagStand();   // v228: ontbreekt je eigen opslag, dan vraagt de vaste melding daarom (niet twee keer)
   for (const a of g.aanbieders || []) {
     const soort = a.soort === "google" ? "google" : a.soort === "microsoft" ? "ms" : ""; if (!soort || !id[soort] || !a.email) continue;
     const v = alleVerbindingen().find(x => x.soort === soort && x.email?.toLowerCase() === a.email.toLowerCase());
@@ -4309,6 +4323,54 @@ function welkomBanner() {
     <button class="knop klein prim" data-actie="welkomKoppel" data-soort="${w.soort}" data-email="${esc(w.email)}" data-w="${w.nodig.join("+")}">Toestemming geven</button>
     <button class="knop klein" data-actie="welkomWeg" style="margin-left:0">Niet nu</button></div>`;
 }
+// ---------- v228: vaste melding zolang je eigen opslag niet werkt ----------
+// Zolang de ingelogde gebruiker geen werkende map Tijdkompas heeft (Google Drive of OneDrive: aan, en hij werkt), om welke reden ook
+// (nooit aangezet, niet op dit apparaat, cookies uit, toestemming ontbreekt, verbinding verlopen). Niet in Demo of Lokaal (daar de eigen
+// balk) en niet in een beheerde omgeving (beleid.eigenOpslag false). Verdwijnt vanzelf zodra de opslag werkt.
+const opslagFunctie = (soort) => soort === "ms" ? "opslag-microsoft" : soort === "google" ? "opslag-google" : "opslag";
+/** Waarom werkt deze map niet? "" = hij werkt */
+function mapReden(v) {
+  if (!functieMag(opslagFunctie(v.soort))) return "cookies";
+  if (schil.toestemming[v.id]) return "toestemming";
+  if (verlopenSessies.has(v.id) || schijf.verlopen.has(v.id) || schil.fout[v.id] === "verbinding verlopen") return "verlopen";
+  return "";
+}
+/** null = je eigen opslag werkt (of de melding hoort hier niet); anders { reden, soort, email, v } */
+function opslagStand() {
+  if (modus !== "cloud" || !ingelogd() || !eigenOpslagMag() || d().demo) return null;
+  const mappen = [...schrijfMappen()], hm = hoofdMap();
+  if (hm && !mappen.some(v => v.id === hm.id)) mappen.push(hm);
+  // een gelinkt account schrijft (via de wachtrij) in de hoofdopslag van het profiel; heeft dit apparaat daar toegang, dan werkt het ook
+  let ho = null; try { ho = profielMag() ? hoofdopslag() : null; } catch {}
+  let hoofdHier = true; try { hoofdHier = isHoofdHier(); } catch {}
+  if (ho?.id && !hoofdHier) { const v = verbindingVoor(ho); if (v && !mappen.some(x => x.id === v.id)) mappen.push(v); }
+  let eerste = null;
+  for (const v of mappen) { const r = mapReden(v); if (!r) return null; eerste ||= { reden: r, soort: v.soort, email: v.email, v }; }
+  if (eerste) return eerste;
+  // nog geen map op dit apparaat: met welk account? De gekozen hoofdopslag van je profiel, anders waarmee je bent ingelogd
+  const g = cloud.gebruiker, a = (g.aanbieders || []).find(x => x.soort === "google" || x.soort === "microsoft");
+  let soort = a ? (a.soort === "google" ? "google" : "ms") : "", email = a?.email || g.email || "";
+  if (ho?.id) { soort = ho.soort; email = ho.email; }
+  const anders = !!ho?.id && String(ho.email).toLowerCase() !== String(a?.email || g.email || "").toLowerCase() && !(alleVerbindingen().some(v => v.id === ho.id));
+  if (soort && !ids()[soort === "ms" ? "microsoft" : soort]) soort = "";
+  return { reden: anders ? "toegang" : functieMag(opslagFunctie(soort)) ? "nooit" : "cookies", soort, email };
+}
+function opslagBanner() {
+  const st = opslagStand(); if (!st) return "";
+  const dienst = st.soort === "ms" ? "OneDrive" : st.soort === "google" ? "Google Drive" : "Google Drive of OneDrive";
+  const waarom = { nooit: `je ${dienst} is${st.soort ? "" : " hier"} nog niet gekoppeld`, cookies: `je ${dienst} koppelen kan nu niet door je cookie-instellingen`,
+    toestemming: `Tijdkompas mist toestemming voor je map in ${dienst}`, verlopen: `de verbinding met je ${dienst} is verlopen`,
+    toegang: `dit apparaat kan nog niet bij je hoofdopslag (${dienst})` }[st.reden];
+  const knop = st.reden === "verlopen" ? `<button type="button" class="knop klein prim" data-actie="vernieuw" data-verbid="${esc(st.v.id)}">Opnieuw verbinden</button>`
+    : st.reden === "toestemming" ? `<button type="button" class="knop klein prim" data-actie="schilToestemming" data-verb="${esc(st.v.id)}" data-w="${esc(schil.toestemming[st.v.id] || "map")}">Toestemming geven</button>`
+    : st.reden !== "toegang" && st.soort ? `<button type="button" class="knop klein prim" data-actie="opslagKoppel" data-soort="${st.soort}" data-email="${esc(st.email)}">${st.soort === "ms" ? "OneDrive" : "Google Drive"} koppelen</button>`
+    : st.reden === "cookies" ? `<button type="button" class="knop klein prim" data-actie="opslagCookies">Cookies activeren</button>` : "";
+  return `<div class="banner opslagbalk" role="status" data-opslag="${st.reden}"><span>💾 <b>Nog niet alles wordt in je eigen opslag bewaard:</b> ${esc(waarom)}.
+    <small>Tijdkompas bewaart je gegevens voor je privacy en controleerbaarheid in je eigen Google Drive of OneDrive.</small></span>
+    ${knop}<button type="button" class="knop klein" data-actie="naarEigenOpslag">Instellen</button></div>`;
+}
+/** Sleutel van de stand van de melding: verandert hij (bijv. na de eerste kopie of een verlopen verbinding), dan opnieuw tekenen */
+const opslagSleutel = () => { try { const st = opslagStand(); return st ? st.reden + "|" + st.soort + "|" + (st.v?.id || "") : ""; } catch { return ""; } };
 function koppelBanner() {
   const kb = koppelStaat.b; if (kb?.status !== "verzocht") return "";
   return `<div class="banner">🔗 <span><b>${esc(kb.van?.email || "")}</b> wil dit account linken aan het Tijdkompas van dat account. Herken je dat adres niet? Weiger dan.</span>
@@ -4417,12 +4479,29 @@ function sessieBanner() {
   const dub = cloudGeladen() || !ingelogd() ? dubbelePlan().weg.length : 0;
   return (dub >= 3 ? `<div class="banner">🧹 <span>Er staan <b>${dub} taken dubbel</b> in Tijdkompas: de koppeling met je takenlijst haalde ze opnieuw binnen.</span> <button class="knop klein prim" data-actie="dubbelOpruimen">Dubbele taken opruimen</button></div>` : "")
     + (laad.length ? `<div class="banner">⚠️ <span><b>Niet al je lijsten konden worden geladen</b> (${esc(laad[0])}). Tot dat lukt, stemt Tijdkompas niets af met je takenlijsten en agenda's, zodat er niets dubbel of kwijt raakt. Herlaad de pagina of probeer het later nog eens.</span></div>` : "")
-    + (cloud.melding ? `<div class="banner">⚠️ <span>${esc(cloud.melding)}</span></div>` : "") + koppelBanner() + welkomBanner() + uitnodigingBanner() + lijst.map(v => `<div class="banner">🔑 ${v.token ? `De koppeling met <b>${esc(v.email)}</b> is verlopen.` : `<span>De koppeling met <b>${esc(v.email)}</b> is op dit apparaat (nog) niet verbonden.</span>`}<button class="knop klein" data-actie="vernieuw" data-verbid="${esc(v.id)}">${v.token ? "Opnieuw verbinden" : "Verbinden"}</button></div>`).join("")
+    + (cloud.melding ? `<div class="banner">⚠️ <span>${esc(cloud.melding)}</span></div>` : "") + koppelBanner() + opslagBanner() + welkomBanner() + uitnodigingBanner() + lijst.map(v => `<div class="banner">🔑 ${v.token ? `De koppeling met <b>${esc(v.email)}</b> is verlopen.` : `<span>De koppeling met <b>${esc(v.email)}</b> is op dit apparaat (nog) niet verbonden.</span>`}<button class="knop klein" data-actie="vernieuw" data-verbid="${esc(v.id)}">${v.token ? "Opnieuw verbinden" : "Verbinden"}</button></div>`).join("")
     + schijfVerl.map(v => `<div class="banner">🔑 De verbinding met je ${esc(naamVan(v.id))} is verlopen — wijzigingen staan veilig op dit apparaat en gaan mee zodra je opnieuw verbindt.<button class="knop klein" data-actie="vernieuw" data-verbid="${esc(v.id)}">Opnieuw verbinden</button></div>`).join("");
 }
 // doel: "agenda" of "schijf"; lijstId: na het koppelen van een schijf deze lijst er meteen naartoe verplaatsen
 // doel: "agenda", "taken", "agenda+taken" of "schijf"; email: een bestaand account uitbreiden
+/** v228: welke functie (cookies) een koppeling nodig heeft: je eigen map → opslag, een lijst in je Drive → schijf, anders koppelen */
+const koppelFunctie = (soort, doel) => { const s = soort === "ms" ? "microsoft" : "google", d = String(doel).split("+");
+  return d.includes("map") ? "opslag-" + s : d.length === 1 && d[0] === "schijf" ? "schijf-" + s : "koppel-" + s; };
+/** v228: staat er iets uit in je cookie-instellingen? Dan het venster "Dit kan nu niet …"; na 'Cookies voor … activeren' eerst de inlog
+ *  van Google/Microsoft laden en dan opnieuw (het venster moet vlak na de klik open). → true = ga door */
+function koppelCookies(functie, soort, opnieuw) {
+  if (modus === "demo") return true;   // in de Demo zegt koppelenUit waarom het niet kan (geen cookiekwestie)
+  return vraagCookies(functie, () => { klaarVoorKoppelen(soort).then(() => opnieuw()); });
+}
+/** v228: een fout omdat iets uit staat in je cookie-instellingen (e.cookies, zie koppeling.js) → het venster in plaats van een melding */
+function cookieFout(e, soort, opnieuw) {
+  if (!e?.cookies) return false;
+  vraagCookies(e.cookies, () => { klaarVoorKoppelen(soort).then(() => opnieuw()); });
+  return true;
+}
 async function doeKoppel(soort, doel = "agenda+taken", lijstId = null, email = "") {
+  const opnieuw = () => doeKoppel(soort, doel, lijstId, email);
+  if (!koppelCookies(koppelFunctie(soort, doel), soort, opnieuw)) return;
   try {
     const doelen = doel.split("+");
     const v = await (soort === "ms" ? koppelMs(doelen, email) : koppelGoogle(doelen, email));
@@ -4448,7 +4527,7 @@ async function doeKoppel(soort, doel = "agenda+taken", lijstId = null, email = "
       startSchijf(); await synchroniseerAlles();
       if (lijstId) await doeVerplaats(lijstId, v.id);
     }
-  } catch (e) { toast(e.message || String(e)); }
+  } catch (e) { if (!cookieFout(e, soort, opnieuw)) toast(e.message || String(e)); }
   render();
 }
 async function doeVerplaats(lijstId, vId) {
@@ -4461,12 +4540,13 @@ async function doeVerplaats(lijstId, vId) {
 }
 async function doeVernieuw(v) {
   if (!v) return;
+  if (!koppelCookies(v.soort === "ms" ? "koppel-microsoft" : "koppel-google", v.soort, () => doeVernieuw(v))) return;   // v228
   try {
     await vernieuw(v); verlopenSessies.delete(v.id); schijf.verlopen.delete(v.id); toast("Opnieuw verbonden");
     if (heeft(v, "agenda")) await doeOphalen(true);
     if (heeft(v, "schijf")) await synchroniseerAlles();
     if (heeft(v, "taken")) await doeTakenSync(true);
-  } catch (e) { toast(e.message); }
+  } catch (e) { if (!cookieFout(e, v.soort, () => doeVernieuw(v))) toast(e.message); }
   render();
 }
 /** Afstemmen (takenlijsten, agenda's) alleen als alles geladen is: met half geladen gegevens lijkt een lijst leeg en haalt de koppeling alles opnieuw binnen */
@@ -5078,7 +5158,8 @@ function downloadBytes(u, b) {
  *  melding bij een bestand dat niet uit je map te openen is) */
 async function toestemmingGeven(v0, doel = "map") {
   const v = v0 && alleVerbindingen().find(x => x.id === v0.id); if (!v) return;
-  try { await toestemmingOpnieuw(v, doel); } catch (e) { toast(`⚠️ Toestemming geven lukte niet: ${e.message || e}`); return; }
+  if (!koppelCookies(opslagFunctie(v.soort), v.soort, () => toestemmingGeven(v, doel))) return;   // v228: map of app-opslag (kluis) = je eigen opslag
+  try { await toestemmingOpnieuw(v, doel); } catch (e) { if (!cookieFout(e, v.soort, () => toestemmingGeven(v, doel))) toast(`⚠️ Toestemming geven lukte niet: ${e.message || e}`); return; }
   delete schil.toestemming[v.id]; delete schil.fout[v.id];
   toast("Toestemming gegeven ✓ — Tijdkompas kopieert nu alles naar je map");
   workerKanVergeet(); render();
@@ -5095,11 +5176,12 @@ function mapFoutMelden(e) {
   if (e?.actie === "prullenbak" && e.prullenbak) acties.push({ label: "Prullenbak openen", f: () => window.open(e.prullenbak, "_blank", "noopener") });
   toast(tekst, acties.length ? acties : undefined);
 }
-/** Naar Instellingen → Agenda's & accounts (daar staat Je eigen opslag) */
+/** Naar Instellingen → Agenda's & accounts (daar staat Je eigen opslag); v228: meteen naar dat kopje */
 function naarEigenOpslag() {
   voorkeur.zet("instTab", "koppelingen");
   if (dlg.open) dlg.close();
   if (location.hash === "#instellingen") render(); else location.hash = "#instellingen";
+  setTimeout(() => document.getElementById("eigenOpslag")?.scrollIntoView?.({ block: "start", behavior: "smooth" }), 80);
 }
 /** Een bestand uit je map openen (web = in je Drive/OneDrive) of downloaden (de inhoud ophalen met je koppeling) */
 async function uitMapOpenen(x, b, wijze, download) {
@@ -5340,12 +5422,17 @@ function lijstVerwijderen(o) {
 }
 // ---------- gesloten lijsten: 30 dagen terug te zetten (op dit apparaat) ----------
 const GESLOTEN = "tijdkompas_gesloten";
+// v228: staat 'Gesloten lijsten' uit in je cookie-instellingen, dan bewaart de browser niets (toestemming.js); dan houdt dit tabblad de
+// kopie vast, zodat 'Ongedaan maken' toch werkt (na herladen is hij weg)
+let geslotenGeheugen = null;
 function geslotenLijsten() {
+  if (geslotenGeheugen) return geslotenGeheugen.filter(x => x && Date.now() - x.t < 30 * 864e5);
   try { return (JSON.parse(localStorage.getItem(GESLOTEN) || "[]") || []).filter(x => x && Date.now() - x.t < 30 * 864e5); } catch { return []; }
 }
 function bewaarGesloten(kopie) {
   kopie.t = Date.now();
   const l = [kopie, ...geslotenLijsten()].slice(0, 10);
+  if (!mag("herstel.gesloten")) { geslotenGeheugen = l; return; }
   try { localStorage.setItem(GESLOTEN, JSON.stringify(l)); } catch { try { localStorage.setItem(GESLOTEN, JSON.stringify(l.slice(0, 2))); } catch {} }
 }
 function zetGeslotenTerug(t) {
@@ -5361,7 +5448,8 @@ function zetGeslotenTerug(t) {
   for (const [id, v] of Object.entries(k.doelen || {})) { const x = overzicht(id); if (x) Object.assign(x, v); }
   if (k.nieuw && !D.taken.some(x => x.overzicht === k.nieuw) && !D.projecten.some(x => x.overzicht === k.nieuw)) D.overzichten = D.overzichten.filter(x => x.id !== k.nieuw);
   if (actief && !actief.includes(k.o.id)) { actief = [...actief, k.o.id]; voorkeur.zet("actief", actief); }
-  try { localStorage.setItem(GESLOTEN, JSON.stringify(l.filter(x => x !== k))); } catch {}
+  if (geslotenGeheugen) geslotenGeheugen = l.filter(x => x !== k);
+  else try { localStorage.setItem(GESLOTEN, JSON.stringify(l.filter(x => x !== k))); } catch {}
   bewaar(); render(); toast(`Lijst „${k.o.naam}” staat weer terug, met alles wat erin zat`);
 }
 function geslotenBlok() {
@@ -7010,6 +7098,9 @@ async function maakHerstelpunt(reden = "", extra = {}) {
 setTimeout(maakHerstelpunt, 20e3); setInterval(maakHerstelpunt, 30 * 6e4);
 let hpLijst = null;
 function herstelpuntenBlok() {
+  // v228: staan herstelpunten uit in je cookie-instellingen, dan dat zeggen (met de knop) in plaats van "bewaart voortaan …"
+  if (modus !== "demo" && !functieMag("herstelpunten")) return `<p class="hint">🛟 Herstelpunten staan uit in je cookie-instellingen: Tijdkompas maakt op dit apparaat geen reservekopieën.
+    <button type="button" class="linkknop" data-actie="cookieFunctie" data-w="herstelpunten">Cookies voor herstelpunten activeren</button></p>`;
   if (!hpLijst) { herstelpunten().then(l => { hpLijst = l; if (l.length) render(); }); return ""; }
   if (!hpLijst.length) return `<p class="hint">🛟 Herstelpunten: Tijdkompas bewaart voortaan elke paar uur een kopie op dit apparaat, zodat je verdwenen projecten kunt terughalen.</p>`;
   return `<details class="herstelpunten"><summary>🛟 Herstelpunten op dit apparaat (${hpLijst.length})</summary>
@@ -7165,6 +7256,7 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
     }
     else if (a === "demo") { if (confirm("Huidige gegevens vervangen door voorbeelddata?")) opslag.demo(); }
     else if (a === "cookies") cookieVenster();
+    else if (a === "cookieFunctie" && w) { if (vraagCookies(w)) render(); }   // v228: via "Dit kan nu niet …"; mag het al, dan alleen bijwerken
     else if (a === "lokaalOverzetten") lokaalVraag();
     else if (a === "nieuwProject") openEditor(null, { type: "project" });
     else if (a === "nieuweAfspraak") openAfspraak();
@@ -7316,6 +7408,9 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
     else if (a === "koppelGoogle") doeKoppel("google", w || "agenda+taken", null, el.dataset.email || "");
     else if (a === "welkomKoppel") doeKoppel(el.dataset.soort === "ms" ? "ms" : "google", w || "agenda+taken", null, el.dataset.email || "");
     else if (a === "welkomWeg") { localStorage.setItem(WELKOMWEG, "1"); render(); }
+    else if (a === "opslagKoppel") doeKoppel(el.dataset.soort === "ms" ? "ms" : "google", el.dataset.soort === "ms" ? "map" : "map+schijf", null, el.dataset.email || "");   // v228: vaste melding
+    else if (a === "opslagCookies") { if (vraagCookies("opslag", () => naarEigenOpslag())) naarEigenOpslag(); }
+    else if (a === "naarEigenOpslag") naarEigenOpslag();
     else if (a === "koppelMs") doeKoppel("ms", w || "agenda+taken", null, el.dataset.email || "");
     else if (a === "vernieuw") { const id = el.dataset.verbid || el.closest("[data-verb]")?.dataset.verb; doeVernieuw(alleVerbindingen().find(v => v.id === id)); }
     else if (a === "aiProj" && w) {   // v188: project op het AI-scherm aan/uit (gaat mee naar je andere apparaten)
@@ -7332,8 +7427,8 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
       const v = alleVerbindingen().find(x => x.id === el.closest("[data-verb]")?.dataset.verb); if (!v) return;
       const doe = () => maakBlijvend(v).then(() => { verlopenSessies.delete(v.id); toast("🔒 Blijvend verbonden: je hoeft niet meer opnieuw te verbinden"); render(); })
         // v187: venster dicht of tegengehouden is geen storing (geen ⚠️-melding/fouttaak), maar uitleg met 'Opnieuw' (een nieuwe klik mag een venster openen)
-        .catch(e => e?.venster ? toast("🔒 Blijvend verbinden: " + e.message, { label: "Opnieuw proberen", f: doe }) : toast("⚠️ Blijvend verbinden lukte niet: " + (e?.message || e)));
-      doe();
+        .catch(e => cookieFout(e, "google", doe) || (e?.venster ? toast("🔒 Blijvend verbinden: " + e.message, { label: "Opnieuw proberen", f: doe }) : toast("⚠️ Blijvend verbinden lukte niet: " + (e?.message || e))));
+      if (koppelCookies("koppel-google", "google", doe)) doe();   // v228
     }
     else if (a === "ontkoppel") {
       const v = alleVerbindingen().find(x => x.id === el.closest("[data-verb]").dataset.verb);
