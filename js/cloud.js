@@ -32,7 +32,7 @@ import { veiligIcoon, veiligeKleur, veiligId, GRENS } from "./veilig.js";
 import { vergeetSleutels, koppelHaak } from "./koppeling.js";
 import { busId, versleutel, ontsleutel } from "./bus.js";
 import { isTest } from "./omgeving.js";   // v196: versleutelde brievenbus voor de AI-link (schil-fase 4)
-import { maakBronF, bronStart, bronStand, bronHaak, bronVergeet } from "./mapbron.js";   // v218: schil fase 4 (testversie): je eigen map als enige bron
+import { maakBronF, bronStart, bronStand, bronHaak, bronVergeet, bronOpDitApparaat } from "./mapbron.js";   // v218: schil fase 4 (testversie): je eigen map als enige bron
 import { metGeheimen, zonderGeheimen, geheimHaak, geheimStaat, geheimOntbreekt, SCHEMA_GEHEIM, metFamilieGeheimen } from "./geheimen.js";   // v211: geheimen naar de kluis
 
 const B = "https://www.gstatic.com/firebasejs/10.14.1/";
@@ -76,8 +76,9 @@ export async function cloudStart(test) {
     auth = a.getAuth(fb);
     try { db = f.initializeFirestore(fb, { localCache: f.persistentLocalCache({ tabManager: f.persistentMultipleTabManager() }) }); }
     catch { db = f.getFirestore(fb); }
-    // v218: op de testomgeving kan je eigen map de enige bron zijn (js/mapbron.js); op live blijft Firestore zoals het was
-    if (bronHaak.isTest()) { F = maakBronF(f, db); bronLaag = true; }
+    // v218: op de testomgeving kan je eigen map de enige bron zijn (js/mapbron.js); op live blijft Firestore zoals het was.
+    // Alleen als iemand het op dit apparaat aanzette, zit de tussenlaag ertussen; voor alle anderen verandert er niets.
+    if (bronHaak.isTest() && bronOpDitApparaat()) { F = maakBronF(f, db); bronLaag = true; }
     a.onAuthStateChanged(auth, (u) => {
       if (u && gesloten) { herstelPagina(); return; }       // ingelogd na uitloggen zonder herladen: verse pagina
       (u ? aangemeld(u) : afgemeld()).catch(e => { cloud.fout = foutTekst(e); meld(); });
@@ -858,7 +859,7 @@ export async function bronVullen(v) {
   return vulUitFirestore(F, db, sessie.ik, { geheimen: "kluis", schema: SCHEMA_GEHEIM }, v,
     (doc) => zonderGeheimen(doc, { ...geheimStaat, actief: true }, null));
 }
-export const bronMagAan = () => !!cloud.gebruiker && bronLaag && allesEchtGeladen() && familie().length <= 1 && !cloud.hoofdUid && !gebruikerDoc?.hoofd;
+export const bronMagAan = () => !!cloud.gebruiker && bronHaak.isTest() && allesEchtGeladen() && familie().length <= 1 && !cloud.hoofdUid && !gebruikerDoc?.hoofd;
 /** v218: in de testversie met je map als bron doet de server alleen wat je per functie toestaat (Instellingen → Je eigen opslag) */
 export const serverMag = (k) => !bronStand.actief || opslag.d.instellingen?.serverMag?.[k] === true;
 export async function feedsBijwerken() {

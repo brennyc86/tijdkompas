@@ -36,6 +36,8 @@ export const bronHaak = {
 // ---------- de keuze op dit apparaat ----------
 const vlaggen = () => { try { return JSON.parse(localStorage.getItem(VLAG) || "{}") || {}; } catch { return {}; } };
 export const bronKeuze = (uid) => vlaggen()[uid] || null;
+/** Staat op dit apparaat voor een account de map als bron? Alleen dan zit de tussenlaag ertussen (anders verandert er niets) */
+export const bronOpDitApparaat = () => Object.values(vlaggen()).some(x => x?.bron === "map");
 export function zetBronKeuze(uid, waarde) {
   const v = vlaggen(); if (waarde) v[uid] = waarde; else delete v[uid];
   try { localStorage.setItem(VLAG, JSON.stringify(v)); } catch {}
