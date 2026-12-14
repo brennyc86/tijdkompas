@@ -274,7 +274,7 @@ async function aangemeld(u) {
   // na de eerste opbouw, en die komt ná de controle van het gebruikersdocument (abonneer).
   schemaStand.teNieuw = false; schemaStand.schema = 0;
   if (bronLaag && await bronStart(u.uid) === false && bronStand.actief) {
-    cloud.melding = "Je map Tijdkompas (de bron in deze testversie) is niet te lezen: " + (bronStand.fout || "onbekend") + ". Er is niets veranderd; Tijdkompas probeert het elke 20 seconden opnieuw (is je koppeling verlopen, kies dan hieronder 'Opnieuw verbinden'). Of zet in Instellingen → Koppelingen 'Firestore niet meer gebruiken' uit.";
+    cloud.melding = "Je map Tijdkompas (de bron in deze testversie) is niet te lezen: " + (bronStand.fout || "onbekend") + ". Er is niets veranderd; Tijdkompas probeert het elke 20 seconden opnieuw (is je koppeling verlopen, kies dan hieronder 'Opnieuw verbinden'). Of zet in Instellingen → Agenda's & accounts → Je eigen opslag 'Firestore niet meer gebruiken' uit.";
     meld();
     bronOpnieuw = setTimeout(() => { if (auth.currentUser?.uid === u.uid) aangemeld(u).catch(fout); }, 20e3);
     return;
@@ -1401,7 +1401,7 @@ function schemaControle(doc) {
   if (s <= SCHEMA || schemaStand.teNieuw) return;
   schemaStand.teNieuw = true; schemaStand.schema = s; appStaat.verouderd = !doc?.bron;
   if (doc?.bron === "map") {   // v219: Firestore is leeggemaakt; je gegevens staan alleen in je eigen map
-    cloud.melding = "Je gegevens staan niet meer in Firestore maar alleen in je eigen map (Drive/OneDrive). Dit apparaat leest nog uit Firestore en slaat daarom niets op. Zet in Instellingen → Koppelingen 'Firestore niet meer gebruiken' aan, of zet je gegevens op het andere apparaat terug in Firestore.";
+    cloud.melding = "Je gegevens staan niet meer in Firestore maar alleen in je eigen map (Drive/OneDrive). Dit apparaat leest nog uit Firestore en slaat daarom niets op. Zet in Instellingen → Agenda's & accounts → Je eigen opslag 'Firestore niet meer gebruiken' aan, of zet je gegevens op het andere apparaat terug in Firestore.";
     meld(); return;
   }
   cloud.melding = "Er is een nieuwere versie van Tijdkompas gebruikt voor deze gegevens. Deze versie slaat daarom niets meer op, zodat er niets verkeerd komt te staan. Ververs de pagina (of vraag je beheerder om de update).";

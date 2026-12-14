@@ -133,7 +133,7 @@ samenvoegers.set(BRON, async (v, versies) => {
 // ---------- lezen en schrijven in je map ----------
 let schrijfTimer = null, schrijftNu = null, vuil = false, mislukt = 0;
 async function leesBestand() {
-  if (!bronHaak.verbinding()) throw new Error("de koppeling met je map staat niet aan op dit apparaat (Instellingen → Koppelingen)");
+  if (!bronHaak.verbinding()) throw new Error("de koppeling met je map staat niet aan op dit apparaat (Instellingen → Agenda's & accounts → Je eigen opslag)");
   const t = await bronHaak.lees(bronHaak.verbinding(), BRON);
   if (t == null || t === "") return null;
   const j = JSON.parse(t);
@@ -195,7 +195,7 @@ export async function bronStart(uid) {
   Object.assign(bronStand, { actief: true, uid, vId: k.v || "", geladen: false, fout: "" });
   klaar();
   try {
-    if (!bronHaak.verbinding()) throw new Error("de koppeling met je map staat niet aan op dit apparaat (Instellingen → Je eigen opslag)");
+    if (!bronHaak.verbinding()) throw new Error("de koppeling met je map staat niet aan op dit apparaat (Instellingen → Agenda's & accounts → Je eigen opslag)");
     const b = await leesBestand();
     if (!b) throw new Error(`${BRON} staat niet (meer) in je map. Zet hem terug uit je prullenbak, of zet 'Firestore niet meer gebruiken' uit`);
     docs.clear(); weg.clear(); lid.clear();
