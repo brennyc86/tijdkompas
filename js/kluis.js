@@ -17,7 +17,7 @@
 //    geheimen en koppelingen (komt met de kantoor-backend). Dan staat de kluis hier uit (status 'beheerder').
 import { schilVerbindingen, schrijfInMap, leesUitMap, appdataAlle, appdataZet, samenvoegers, slot } from "./schil.js";
 import { beleid } from "./omgeving.js";
-import { heeft } from "./koppeling.js";
+import { heeft, isToestemmingFout } from "./koppeling.js";
 
 export const KLUISBESTAND = "tijdkompas-kluis.json";
 export const SLEUTELBESTAND = "tijdkompas-kluissleutel.json";
@@ -44,6 +44,8 @@ export const opKluis = (f) => luisteraars.add(f);
 const meld = () => { for (const f of luisteraars) try { f(); } catch {} };
 // ---------- de accountsleutel in de app-opslag van je account ----------
 class GeenToestemming extends Error {}
+// v220: ook als Google de sleutel zonder drive.appdata gaf (403 "granted scopes"): status 'toestemming' (knop), niet 'dicht'
+const geenToestemming = (e) => e instanceof GeenToestemming || (isToestemmingFout(e) && e.doel === "schijf");
 // v215: het sleutelbestand in de app-opslag (appdataAlle/appdataZet in schil.js). Maakten twee tabbladen of apparaten het tegelijk,
 // dan staan er twee: lezen voegt ALLE sleutels samen (voorheen las Tijdkompas er één, dan leek een sleutel kwijt: 'sleutelWeg').
 async function sleutelTekstGoogle(v) {
@@ -158,11 +160,11 @@ export async function kluisStart() {
         kluis.status = "open"; kluis.fout = ""; meld(); return;
       } catch (e) {
         kluis.fout = String(e?.message || e);
-        kluis.status = e instanceof GeenToestemming ? "toestemming" : e.weg ? "sleutelWeg" : "dicht"; meld(); return;
+        kluis.status = geenToestemming(e) ? "toestemming" : e.weg ? "sleutelWeg" : "dicht"; meld(); return;
       }
     }
     kluis.status = "dicht"; meld();
-  } catch (e) { kluis.fout = String(e?.message || e); kluis.status = e instanceof GeenToestemming ? "toestemming" : "dicht"; meld(); }
+  } catch (e) { kluis.fout = String(e?.message || e); kluis.status = geenToestemming(e) ? "toestemming" : "dicht"; meld(); }
 }
 /** Kluis maken. Zonder wachtwoord (standaard): accountsleutel in de app-opslag van je account. Met wachtwoord: extra beveiliging. */
 /** Accountsleutel kwijt (status sleutelWeg): het oude bestand bewaren onder een andere naam en een nieuwe lege kluis beginnen.
@@ -419,7 +421,7 @@ async function openVan(v, wachtwoord = "") {
   const leeg = (status, fout = "") => ({ status, fout });
   if (!kluisHaak.mag()) return leeg("beheerder");
   let b;
-  try { b = await leesBestand(v); } catch (e) { return leeg(e instanceof GeenToestemming ? "toestemming" : "fout", String(e?.message || e)); }
+  try { b = await leesBestand(v); } catch (e) { return leeg(geenToestemming(e) ? "toestemming" : "fout", String(e?.message || e)); }
   if (!b) return leeg("geen");
   const plek = "fam:" + v.id, km = await kenmerkVan(v.id, b.kdf);
   let key = null;
@@ -428,7 +430,7 @@ async function openVan(v, wachtwoord = "") {
   try {
     if (!key && b.kdf.alg === "accountsleutel") key = await accountSleutel(v, b.kdf.id);
     if (!key && wachtwoord) key = await afleiden(wachtwoord, unb64(b.kdf.zout), +b.kdf.iter);
-  } catch (e) { return leeg(e instanceof GeenToestemming ? "toestemming" : e.weg ? "sleutelWeg" : "fout", String(e?.message || e)); }
+  } catch (e) { return leeg(geenToestemming(e) ? "toestemming" : e.weg ? "sleutelWeg" : "fout", String(e?.message || e)); }
   if (!key) return leeg("dicht", "deze kluis heeft een kluiswachtwoord");
   let x;
   try { x = await open(key, b); } catch { await idbWeg(plek); return leeg("dicht", wachtwoord ? "verkeerd kluiswachtwoord" : "de kluis kon niet worden geopend"); }

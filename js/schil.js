@@ -9,7 +9,7 @@
 // De verwijzing (dienst-account + map-id) staat op dit apparaat; elk apparaat vindt de map terug op naam (Google) of vast pad (MS).
 // Geheime dingen (agenda-abonneerlinks, AI-toegang, koppelingen met tokens) gaan nooit mee in de kopie.
 import { opslag, isIk } from "./data.js";
-import { verbindingen, heeft, api, VerlopenFout, isNetwerkFout } from "./koppeling.js";
+import { verbindingen, heeft, api, VerlopenFout, isNetwerkFout, isToestemmingFout } from "./koppeling.js";
 import { modus, sfx } from "./toestemming.js";
 import { omgeving, beleid } from "./omgeving.js";
 
@@ -21,7 +21,8 @@ export const NIET_MEE = ["feeds", "aiToegang", "agendaLinks", "koppelingen", "be
 
 // stand[vId] = { map, mapT, gecontroleerd, tellers, t }; melding = korte tekst voor één toast (bijv. na zelf herstellen)
 // prullenbak[vId] = { id, t }: v216 de map Tijdkompas van dat account staat in de prullenbak van Google Drive (terugzetten aanbieden)
-export const schil = { bezig: false, fout: {}, stand: {}, melding: "", herstelFout: "", prullenbak: {} };
+// toestemming[vId] = doel ("map" / "schijf"): v220 Google gaf de sleutel zonder die toestemming (scope); knop Toestemming geven
+export const schil = { bezig: false, fout: {}, stand: {}, melding: "", herstelFout: "", prullenbak: {}, toestemming: {} };
 const luisteraars = new Set();
 export const opSchil = (f) => luisteraars.add(f);
 const meld = () => luisteraars.forEach(f => { try { f(); } catch {} });
@@ -635,8 +636,12 @@ export function kopieerAlles({ altijd = false } = {}) {
     try {
       let alles = true;
       for (const v of schilVerbindingen()) {
-        try { await kopieer(v, opslag.d, { altijd }); delete schil.fout[v.id]; }
-        catch (e) { alles = false; schil.fout[v.id] = e instanceof VerlopenFout ? "verbinding verlopen" : isNetwerkFout(e) ? "even geen verbinding" : e.message || String(e); }
+        try { await kopieer(v, opslag.d, { altijd }); delete schil.fout[v.id]; delete schil.toestemming[v.id]; }
+        catch (e) {
+          alles = false;
+          if (isToestemmingFout(e)) schil.toestemming[v.id] = e.doel;   // v220: geen onleesbare "Google 403", maar een knop
+          schil.fout[v.id] = e instanceof VerlopenFout ? "verbinding verlopen" : isNetwerkFout(e) ? "even geen verbinding" : e.message || String(e);
+        }
       }
       if (alles) laatsteHash = h;
     } finally { schil.bezig = false; loopt = null; meld(); }

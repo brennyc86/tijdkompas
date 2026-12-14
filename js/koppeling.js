@@ -58,6 +58,29 @@ export class VerlopenFout extends Error {
 export class NetwerkFout extends Error {
   constructor(v) { super(`${v?.soort === "ms" ? "Microsoft" : "Google"} was even niet bereikbaar${v?.email ? ` voor ${v.email}` : ""} (geen internet?) — Tijdkompas probeert het straks opnieuw`); this.name = "NetwerkFout"; this.verbinding = v; }
 }
+/** v220: Google weigert omdat de toegangssleutel een toestemming (scope) mist, bijv. "The granted scopes do not give access to all of
+ *  the requested spaces." Gebeurt als een blijvende koppeling (vernieuwsleutel) gemaakt is vóór de map Tijdkompas er was: elke
+ *  vernieuwde sleutel heeft dan wel de agenda en de app-opslag (drive.appdata), maar niet de map (drive.file). Geen fout van een
+ *  bestand: alles wat dat doel nodig heeft lukt pas na één keer opnieuw toestemming geven (toestemmingOpnieuw). */
+export class ToestemmingFout extends Error {
+  constructor(v, doel, tekst = "") {
+    super(`Google gaf Tijdkompas geen toegang (meer) tot ${DOELNAAM[doel] || doel} voor ${v?.email || "dit account"}. Geef één keer opnieuw toestemming: Instellingen → Agenda's & accounts → Je eigen opslag → Toestemming geven.`);
+    this.name = "ToestemmingFout"; this.status = 403; this.doel = doel; this.verbinding = v; this.google = String(tekst).slice(0, 300);
+    this.sleutel = String(v?.token || "").slice(-12);   // welke toegangssleutel het was (een nieuwe sleutel = opnieuw proberen)
+  }
+}
+const SCOPEFOUT = /granted scopes do not|insufficient authentication scopes|ACCESS_TOKEN_SCOPE_INSUFFICIENT|"insufficientScopes"/i;
+/** Welk doel had deze Google-aanroep nodig? (voor de melding en de knop Toestemming geven) */
+function doelVanUrl(url, opties) {
+  const u = String(url), body = typeof opties?.body === "string" ? opties.body : "";
+  if (/appDataFolder/.test(u) || /"appDataFolder"/.test(body)) return "schijf";
+  if (/googleapis\.com\/(upload\/)?drive\//.test(u)) return "map";
+  if (/googleapis\.com\/calendar\//.test(u)) return "agenda";
+  if (/googleapis\.com\/tasks\//.test(u)) return "taken";
+  return "map";
+}
+/** Is dit een fout door een ontbrekende toestemming (scope)? */
+export const isToestemmingFout = (e) => e instanceof ToestemmingFout || e?.name === "ToestemmingFout";
 /** Is dit een netwerkfout (fetch kwam niet aan of het antwoord werd onderweg geblokkeerd)? */
 export const isNetwerkFout = (e) => e instanceof NetwerkFout || (e instanceof TypeError && /failed to fetch|networkerror|load failed|network request failed|netwerk/i.test(e.message || ""));
 const pauze = (ms) => new Promise(ok => setTimeout(ok, ms));
@@ -223,13 +246,13 @@ export function blijvendMogelijk() {
   return blijvendStand;
 }
 /** Blijvend verbinden: moet binnen een klik starten (Google opent een venster). */
-export function maakBlijvend(v) {
+export function maakBlijvend(v, extra = []) {   // v220 extra: doelen die er nu bij komen (bijv. "schijf" na een ontbrekende toestemming)
   if (!ids().google) return Promise.reject(new Error("Google-koppeling is nog niet ingesteld"));
   if (!window.google?.accounts?.oauth2) { googleClient().catch(() => {}); return Promise.reject(new Error("Google wordt nog geladen — klik nog een keer")); }
   const start = Date.now();
   const code = new Promise((ok, fout) => {
     google.accounts.oauth2.initCodeClient({
-      client_id: ids().google, scope: scopesVoor(G_SCOPES, doelenVan(v)).join(" "), ux_mode: "popup", select_account: false,
+      client_id: ids().google, scope: scopesVoor(G_SCOPES, [...new Set([...doelenVan(v), ...extra])]).join(" "), ux_mode: "popup", select_account: false,
       login_hint: v.email, hint: v.email, include_granted_scopes: true,
       callback: (r) => r.error ? fout(new Error(r.error_description || r.error)) : ok(r.code),
       error_callback: (e) => fout(gVensterFout(e, start, "Verbinden mislukt")),
@@ -241,6 +264,7 @@ export function maakBlijvend(v) {
     const r = await doorgeefluik("ruil", { code: c, idToken });
     if (r.email && r.email.toLowerCase() !== String(v.email).toLowerCase()) throw new Error(`Je koos ${r.email}; kies ${v.email}`);
     const nv = { ...(verbindingen().find(x => x.id === v.id) || v), blijvend: r.blob, blijvendHier: false };   // nieuw: wel naar de cloud (of de kluis)
+    if (extra.length) nv.doelen = [...new Set([...(nv.doelen || ["agenda"]), ...extra])];
     bewaarToken(nv, r); return werkV(nv);
   });
 }
@@ -359,6 +383,19 @@ export async function vraagToegang(meta, { stil = false, blijvend = false } = {}
   return metToken(await tokenVraag({ prompt: "", hint: meta.email, login_hint: meta.email }));
 }
 
+/**
+ * v220: één keer opnieuw toestemming geven voor een doel (moet binnen een klik starten: Google opent een venster).
+ * Blijvende Google-koppeling: een nieuwe vernieuwsleutel mét dit doel (maakBlijvend vraagt alle doelen van de koppeling, met
+ * include_granted_scopes); alleen een gewone sleutel zou na een uur weer worden vervangen door een sleutel zonder dit doel.
+ */
+export function toestemmingOpnieuw(v, doel) {
+  const nu = verbindingen().find(x => x.id === v?.id) || v;
+  if (!nu?.email) return Promise.reject(new Error("onbekende koppeling"));
+  if (nu.soort === "ms") return koppelMs([doel], nu.email);
+  if (nu.blijvend) return maakBlijvend(nu, heeft(nu, doel) ? [] : [doel]);
+  return koppelGoogle([doel], nu.email);
+}
+
 export async function vernieuw(v) {
   if (v.soort === "ms") { await msToken(v, true); return v; }
   const stil = await vernieuwStil(v); if (stil) return stil;
@@ -473,6 +510,11 @@ export async function api(v, url, opties = {}) {
       if (v.blijvend && !opties._nogmaals) { const nv = await vernieuwStil({ ...v, verloopt: 0 }); if (nv) return api(nv, url, { ...opties, _nogmaals: true }); }
     }
     throw new VerlopenFout(v);
+  }
+  // v220: ontbrekende toestemming (scope) bij Google → ToestemmingFout (ook bij ruw), niet een onleesbare "Google 403: {…}"
+  if (r.status === 403 && v.soort === "google") {
+    const t = await r.clone().text().catch(() => "");
+    if (SCOPEFOUT.test(t)) throw new ToestemmingFout({ ...v, token }, doelVanUrl(url, opties), t);
   }
   if (opties.ruw) return r;   // v193: het hele antwoord (kopteksten, 308 bij uploaden in delen)
   if ((r.status === 404 || r.status === 410) && opties.weg) return null;

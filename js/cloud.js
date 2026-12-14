@@ -1304,11 +1304,15 @@ let alleenBusStand = { tot: 0, ja: false }, workerKanStand = { tot: 0, kan: [] }
 /** v202: wat het live doorgeefluik kan (GET /versie → kan[]), 6 uur onthouden */
 /** v216: wat het doorgeefluik kan opnieuw vragen (bijv. na 'Nu kopiëren': misschien is de Worker net bijgewerkt) */
 export const workerKanVergeet = () => { workerKanStand = { tot: 0, kan: [] }; };
+/** v220: kan de Worker iets (nog) niet, dan na 5 minuten opnieuw vragen (niet pas na 6 uur): een net bijgewerkte Worker
+ *  (bijv. 202 → 216 'bestand-cors') wordt zo vanzelf opgemerkt, ook in een tabblad dat al lang openstaat */
+export const WORKER_OPNIEUW = 5 * 60e3;
 export async function workerKan(iets) {
-  if (Date.now() >= workerKanStand.tot) {
+  const nu = Date.now();
+  if (nu >= workerKanStand.tot || (!workerKanStand.kan.includes(iets) && nu - (workerKanStand.t || 0) >= WORKER_OPNIEUW)) {
     let kan = [], ok = false;
-    try { const j = await (await fetch(`${CONFIG.icsProxy}/versie`)).json(); kan = Array.isArray(j?.kan) ? j.kan : []; ok = true; } catch {}
-    workerKanStand = { tot: Date.now() + (ok ? 6 * 36e5 : 30 * 60e3), kan };
+    try { const j = await (await fetch(`${CONFIG.icsProxy}/versie`, { cache: "no-store" })).json(); kan = Array.isArray(j?.kan) ? j.kan : []; ok = true; } catch {}
+    workerKanStand = { tot: Date.now() + (ok ? 6 * 36e5 : 30 * 60e3), kan, t: Date.now() };
   }
   return workerKanStand.kan.includes(iets);
 }

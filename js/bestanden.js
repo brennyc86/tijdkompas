@@ -15,9 +15,9 @@ import { CONFIG } from "./config.js";
 import { idToken, lijstAlleenFamilie, opAiLink, workerKan, cloud } from "./cloud.js";
 import { GRENS, veiligBestandId } from "./veilig.js";
 import { actueel, bewaar, opslag } from "./data.js";
-import { schilVerbindingen, eigenOpslagMag, bestandNaarMap, bestandUitMap, bestandUitMapWeg, zoekBestandInMap, bestandIdInMap, schilHaak, dienstNaam } from "./schil.js";
+import { schil, schilVerbindingen, eigenOpslagMag, bestandNaarMap, bestandUitMap, bestandUitMapWeg, zoekBestandInMap, bestandIdInMap, schilHaak, dienstNaam } from "./schil.js";
 import { isTest } from "./omgeving.js";
-import { VerlopenFout, isNetwerkFout } from "./koppeling.js";
+import { VerlopenFout, isNetwerkFout, isToestemmingFout, verbindingen } from "./koppeling.js";
 
 export const BESTAND_MAX = 20 * 1000 * 1000;   // KV: hooguit 25 MiB per waarde; wij houden marge (ook voor je map: zelfde grens)
 // Zelfde lijst als BESTAND_TYPES in het doorgeefluik (geen html, svg of programma's)
@@ -268,7 +268,11 @@ export function bestandOpenWijze(b) {
 // ---------- v216: bestaande bestanden naar je map, en de kopieën bij Tijdkompas opruimen ----------
 // stand: tellers voor Instellingen → Je eigen opslag. Alleen bestanden in lijsten van je eigen Tijdkompas (jij + gelinkte accounts);
 // bestanden in een lijst die iemand anders met je deelt horen bij die lijst (zie de kopie van gedeelde lijsten, fase 3).
-export const bestandStand = { bezig: false, fout: "", gedeeld: 0, inMap: 0, alleenTijdkompas: 0, opruimbaar: 0, beide: 0, wachtWorker: false, laatst: 0, opgeruimd: 0 };
+// v220: mislukt = [{ naam, reden }] van de laatste ronde (één fout houdt de rest niet tegen); gekopieerd = aantal in die ronde;
+// toestemming = { v, doel, sleutel } als Google de map weigerde omdat de sleutel die toestemming mist (dan wachten tot er een
+// nieuwe sleutel is: na 'Toestemming geven', of de volgende vernieuwde sleutel).
+export const bestandStand = { bezig: false, fout: "", gedeeld: 0, inMap: 0, alleenTijdkompas: 0, opruimbaar: 0, beide: 0, wachtWorker: false, laatst: 0, opgeruimd: 0,
+  mislukt: [], gekopieerd: 0, toestemming: null };
 const luisteraars = new Set();
 export const opBestanden = (f) => luisteraars.add(f);
 const meld = () => luisteraars.forEach(f => { try { f(); } catch {} });
@@ -293,30 +297,41 @@ function zetBij(x, id, w) {
   for (const k of Object.keys(w)) if (w[k] === undefined) delete b[k];
   return true;
 }
+const sleutelVan = (v) => String(verbindingen().find(x => x.id === v?.id)?.token || "").slice(-12);
+/** Wacht dit account op toestemming (en is er sindsdien geen nieuwe sleutel)? Dan heeft opnieuw proberen geen zin. */
+const wachtOpToestemming = (v) => !!bestandStand.toestemming && bestandStand.toestemming.v === v.id && bestandStand.toestemming.sleutel === sleutelVan(v) && !!sleutelVan(v);
+const kort = (e) => String(e?.message || e).replace(/^„[^”]*”:?\s*/, "").slice(0, 300) || "onbekende fout";
 let loopt = null;
 /**
- * Alles bijwerken (vanzelf na het laden en na wijzigingen; meerdere aanroepen tegelijk worden er één):
+ * Alles bijwerken (vanzelf na het laden, na wijzigingen en elke paar minuten zolang er iets te doen is; meerdere aanroepen tegelijk
+ * worden er één):
  *  1. bestanden die alleen bij Tijdkompas staan → kopie in je map, teruggelezen en vergeleken (de kopie bij Tijdkompas blijft);
  *  2. een bestand dat alleen in je map staat, bij een taak die (nu) op de AI-link van een agent staat → ook een kopie bij
  *     Tijdkompas, anders kan de agent hem niet downloaden.
- * Niets wordt hier weggehaald.
+ * Niets wordt hier weggehaald. v220: een fout bij één bestand houdt de rest niet tegen (aan het eind: bestandStand.mislukt);
+ * weigert Google de map omdat de sleutel die toestemming mist (ToestemmingFout), dan stopt het kopiëren naar de map (de rest
+ * zou om dezelfde reden mislukken) en komt er één duidelijke melding met de knop Toestemming geven.
  */
-export function bestandenBijwerken() {
+export function bestandenBijwerken({ handmatig = false } = {}) {
   if (loopt) return loopt;
   loopt = (async () => {
     const v = mapVoorBestanden();
     if (!v || !cloud.gebruiker || !schilHaak.klaar()) { telBestanden(); return bestandStand; }
+    if (!handmatig && wachtOpToestemming(v)) { telBestanden(); return bestandStand; }
     bestandStand.bezig = true; bestandStand.fout = ""; meld();
+    const mislukt = [], fout = (b, e, extra = "") => mislukt.push({ naam: String(b.naam || "bestand") + extra, reden: kort(e) });
+    let gekopieerd = 0, geweigerd = null;
     try {
       const kanCors = await workerKan("bestand-cors");
       bestandStand.wachtWorker = !kanCors && eigenItems().some(x => x.bestanden.some(b => !b.map));
       for (const x of eigenItems()) for (const b of [...x.bestanden]) {
+        if (geweigerd) break;
         try {
           if (!b.map && kanCors) {                             // 1. van Tijdkompas naar je map
             const bytes = await bestandBytes(x, b);
             if (b.grootte && bytes.length !== b.grootte) throw new Error(`„${b.naam}” kwam niet compleet binnen`);
             const m = await naarMapGecontroleerd(v, b.id, b.naam, bytes, b.type);
-            if (zetBij(x, b.id, { ...m, kv: true })) bewaar();
+            if (zetBij(x, b.id, { ...m, kv: true })) { bewaar(); gekopieerd++; }
           } else if (b.map && !staatBijTijdkompas(b) && kopieBijTijdkompasNodig(x) === "AI-agent" && CONFIG.icsProxy) {   // 2. de agent moet erbij
             const bv = verbindingVan(b); if (!bv) continue;
             const bytes = await bestandBytes(x, b);
@@ -327,24 +342,60 @@ export function bestandenBijwerken() {
           }
         } catch (e) {
           if (e instanceof VerlopenFout) throw e;
-          bestandStand.fout = `„${b.naam}”: ${e?.message || e}`;
+          if (isToestemmingFout(e)) { geweigerd = e; break; }
+          fout(b, e);
         }
       }
       // 3. v217: bestanden in lijsten die iemand anders met je deelt → ook een kopie in je map (de taak zelf blijft van de ander:
       //    daar verandert niets; in je map te vinden op bestand-id, zie tijdkompas-gedeeld.json). Eens per sessie per bestand.
-      if (kanCors) for (const x of gedeeldeItems()) for (const b of x.bestanden) {
-        if (gedeeldKlaar.has(b.id)) continue;
+      if (kanCors && !geweigerd) for (const x of gedeeldeItems()) for (const b of x.bestanden) {
+        if (gedeeldKlaar.has(b.id) || geweigerd) continue;
         try {
-          if (!(await zoekBestandInMap(v, b.id))) await naarMapGecontroleerd(v, b.id, b.naam, await bestandBytes(x, b), b.type);
+          if (!(await zoekBestandInMap(v, b.id))) { await naarMapGecontroleerd(v, b.id, b.naam, await bestandBytes(x, b), b.type); gekopieerd++; }
           gedeeldKlaar.add(b.id);
-        } catch (e) { if (e instanceof VerlopenFout) throw e; bestandStand.fout = `„${b.naam}” (gedeelde lijst): ${e?.message || e}`; }
+        } catch (e) { if (e instanceof VerlopenFout) throw e; if (isToestemmingFout(e)) { geweigerd = e; break; } fout(b, e, " (gedeelde lijst)"); }
       }
       bestandStand.gedeeld = gedeeldKlaar.size;
+      if (geweigerd) {
+        bestandStand.toestemming = { v: v.id, doel: geweigerd.doel, sleutel: geweigerd.sleutel || sleutelVan(v) };
+        schil.toestemming[v.id] = geweigerd.doel;
+        bestandStand.fout = geweigerd.message;
+      } else {
+        if (bestandStand.toestemming?.v === v.id) { bestandStand.toestemming = null; if (schil.toestemming[v.id] === "map") delete schil.toestemming[v.id]; }
+        bestandStand.fout = mislukt.length ? (mislukt.length === 1 ? `„${mislukt[0].naam}”: ${mislukt[0].reden}` : `${mislukt.length} bestanden niet gekopieerd: ${mislukt.map(m => `„${m.naam}”`).join(", ")}`) : "";
+      }
     } catch (e) { bestandStand.fout = e instanceof VerlopenFout ? "de koppeling met je map is verlopen" : isNetwerkFout(e) ? "even geen verbinding" : String(e?.message || e); }
-    finally { bestandStand.bezig = false; bestandStand.laatst = Date.now(); telBestanden(); loopt = null; meld(); }
+    finally { bestandStand.mislukt = mislukt; bestandStand.gekopieerd = gekopieerd; bestandStand.bezig = false; bestandStand.laatst = Date.now(); telBestanden(); loopt = null; meld(); }
     return bestandStand;
   })();
   return loopt;
+}
+/** Is er nog iets te doen voor bestandenBijwerken? (bestanden alleen bij Tijdkompas, wachten op de Worker, of iets mislukt) */
+export const bestandenTeDoen = () => { telBestanden(); return !!(bestandStand.alleenTijdkompas || bestandStand.wachtWorker || bestandStand.mislukt.length); };
+/**
+ * v220: vanzelf, zonder klik. Na het laden (zodra alles echt geladen is), na wijzigingen (hooguit eens per minuut) en zolang er
+ * nog iets te doen is elke paar minuten opnieuw (een net bijgewerkte Worker of een nieuwe sleutel wordt zo vanzelf opgemerkt).
+ * app.js roept start() één keer aan en wijziging() bij elke wijziging. Geeft { wijziging, nu, stop }.
+ */
+export function bestandenAuto({ na = 60e3, elke = 3 * 60e3, kijk = 15e3, zichtbaar = () => globalThis.document?.visibilityState !== "hidden" } = {}) {
+  let timer = null, wanneer = 0, eerste = false, laatsteRonde = 0, zonder = 0;
+  // zonder = rondes achter elkaar waarin alleen iets mislukte: dan steeds wat langer wachten (hooguit 8× zo lang)
+  const draai = () => { timer = null; wanneer = 0; laatsteRonde = Date.now();
+    bestandenBijwerken().then(st => { zonder = st.mislukt.length && !st.gekopieerd ? zonder + 1 : 0; }).catch(() => {}); };
+  const straks = (ms) => {
+    const t = Date.now() + ms;
+    if (timer && wanneer <= t) return;                   // er staat al een eerdere ronde klaar
+    clearTimeout(timer); wanneer = t; timer = setTimeout(draai, ms);
+  };
+  const hartslag = setInterval(() => {
+    const v = mapVoorBestanden();
+    if (!v || !cloud.gebruiker || !schilHaak.klaar() || bestandStand.bezig) return;
+    if (!eerste) { eerste = true; straks(1e3); return; }  // net alles geladen: meteen (niet wachten op een wijziging)
+    if (!zichtbaar()) return;
+    if (bestandStand.toestemming && !wachtOpToestemming(v)) { straks(1e3); return; }   // nieuwe sleutel (toestemming gegeven?)
+    if (Date.now() - laatsteRonde >= elke * 2 ** Math.min(zonder, 3) && bestandenTeDoen()) straks(1e3);
+  }, kijk);
+  return { wijziging: () => straks(na), nu: () => straks(0), stop: () => { clearInterval(hartslag); clearTimeout(timer); } };
 }
 /** Mag je de kopieën bij Tijdkompas opruimen? → { mag, waarom }. Zelfde soort poort als bij de geheimen (js/geheimen.js):
  *  niet op de testomgeving (die deelt de database met tijdkompas.nl, dat tot v216 alleen de kopie bij Tijdkompas kan openen). */

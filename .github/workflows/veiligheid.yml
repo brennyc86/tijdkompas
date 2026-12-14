@@ -111,6 +111,9 @@ jobs:
       - name: Test bestanden in je eigen map (v216; Drive en Worker nagebootst, niets weg zonder akkoord)
         working-directory: tests
         run: node bestanden-map.mjs
+      - name: Bestanden vanzelf naar je map, ook zonder Drive-toestemming in de sleutel (v220; scopes, Worker 202 → 216)
+        working-directory: tests
+        run: node bestanden-toestemming.mjs
       - name: Je eigen map als enige bron (testversie, v218)
         working-directory: tests
         run: node mapbron.mjs
