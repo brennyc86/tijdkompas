@@ -36,7 +36,7 @@ import { geheimStaat, opGeheimen, startGeheimen, kopieerNaarKluis, wissenMag, wi
 import { profielMag, isHoofdHier, opslagOpties, hoofdopslag, verbindingVoor, toegangStand, toegangNodig, toegangStaat, geefToegang, trekToegangIn, wachtrij, verwerkRij, rijOpruimen, famKluis, famKluisWachtwoord, kiesHoofdopslag, startProfiel, opProfiel, verhuisStand, verhuisVergeet } from "./profiel.js";   // v212: koppelen fase 2/3 (hoofdopslag, toegang, wachtrij)
 import { familieControle } from "./geheimen.js";
 import { kluis, kluisStart, kluisMaak, kluisOpen, kluisDicht, kluisVernieuw, kluisWachtwoordZet, kluisZonderWachtwoord, kluisOpnieuw, itemErbij, itemWeg, itemWaarde, neemOver, opKluis, SOORTEN as KLUISSOORTEN } from "./kluis.js";   // v201: sleutelkluis
-import { appStaat, laadFouten, allesEchtGeladen, alleAgenten, aiSein, seinVastleggen, aiLijstMag, aiGedeeldAan, lijstAlleenFamilie, aiLater, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieBotsKeuzes, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, losVanHoofd, losVanHoofdMogelijk, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink, inlogHaak, wachtendBewijs,
+import { appStaat, laadFouten, allesEchtGeladen, alleAgenten, aiSein, seinVastleggen, aiLijstMag, aiGedeeldAan, lijstAlleenFamilie, aiLater, aiSnel, seinWachtVoor, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieBotsKeuzes, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, losVanHoofd, losVanHoofdMogelijk, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink, inlogHaak, wachtendBewijs,
          koppel as koppelStaat, vraagKoppelcode, gebruikKoppelcode, beantwoordKoppel, stopKoppelcode, stuurBevestiging, controleerBevestiging } from "./cloud.js";
 familieHaak.agenda = familieAgenda;
 familieHaak.instVan = (o) => (ingelogd() && gelinkteInfo(o)?.inst) || null;
@@ -1560,7 +1560,7 @@ function aiBericht(x, tekst) {
   x.ai = { ...x.ai, chat: [...(x.ai?.chat || []), { id: "c" + Date.now().toString(36), t, van: "ik", ...ikUid(), tekst }].slice(-100) };
   aiLog(x, "Teruggestuurd: " + tekst);
   x.ai = { ...x.ai, status: "open", opmerking: tekst.slice(0, 2000) };
-  bewaar(); return "terug";
+  bewaar(); aiSnel(); return "terug";
 }
 // ---------- v184: concept-antwoorden aan een agent ----------
 // Wat je in een antwoordvak typt, wordt (na een korte pauze) bewaard in je gebruikersdocument (eigen veld aiConcept, alleen jouw
@@ -2029,7 +2029,7 @@ function aiStuur(x, tekst) {
   if (!x || !tekst) return false;
   conceptWeg(x.id);
   x.ai = { status: "open", deeltaken: [], log: [], opmerking: "", ...(x.ai || {}), chat: [...(x.ai?.chat || []), { id: "c" + Date.now().toString(36), t: new Date().toISOString(), van: "ik", ...ikUid(), tekst }].slice(-100) };
-  bewaar(); return true;
+  bewaar(); aiSnel(); return true;   // v231: de AI-link (en het seintje) meteen, niet pas na 3 s: na een 🚀 klik je de app vaak meteen weg
 }
 function aiVoortgang(c) {
   if (c.status === "klaar") return `<div class="aistatus">Status: <b>✓ ${c.ai?.log?.some(l => l.door === "jij" && /^Goedgekeurd/.test(l.tekst || "")) ? "goedgekeurd en afgerond" : "afgerond"}</b>${c.klaarOp ? ` <small class="hint">${esc(fmtDatum(dagStr(new Date(c.klaarOp))) + " " + fmtTijd(c.klaarOp))}</small>` : ""}</div>${aiVoortgangRest(c)}`;
@@ -3863,6 +3863,7 @@ function aiToegangBlok() {
       <div class="hint">${n.length ? `${n.length} ${n.length === 1 ? "taak/project" : "taken/projecten"} gegeven${bo ? `, ${bo} ter beoordeling` : ""}` : "Nog niets aan deze agent gegeven"} · ${st.fout ? "" : st.bijgewerkt ? `✓ bijgewerkt ${esc(wanneer(st.bijgewerkt))}` : "nog niet gevuld"}</div>
       ${st.fout ? `<div class="waarsch" style="margin:0"><b>Deze AI-link werkt nog niet.</b> ${esc(st.fout)}${/permission|toestemming|rechten/i.test(st.fout) ? " — plak eerst de nieuwste Firebase-regels (zoals bij de abonneer-link)." : ""}</div>` : ""}
       ${!st.fout && st.seinFout && t.sein ? `<div class="waarsch" style="margin:0"><b>Het seintje gaat nu niet af.</b> ${esc(st.seinFout)}</div>` : ""}
+      ${(() => { const w = !st.fout && seinWachtVoor(t.aid); return w ? `<div class="waarsch" style="margin:0"><b>🔔 Het seintje naar ${esc(t.naam)} kwam nog niet aan</b>${w.fout ? ` (${esc(w.fout)})` : ""}. Tijdkompas probeert het vanzelf opnieuw.</div>` : ""; })()}
       <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="knop klein" data-actie="aiTest">🔍 Link testen</button>
         <button type="button" class="knop klein" data-actie="aiNieuw" title="Nieuwe sleutel; de oude werkt daarna niet meer">🔄 Nieuwe link</button>
         <button type="button" class="knop klein gevaar" data-actie="aiIntrekken">Agent verwijderen</button></div>

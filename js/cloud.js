@@ -378,7 +378,7 @@ function afgemeld() {
   const wasIn = !!cloud.gebruiker;
   clearTimeout(bronOpnieuw); if (bronStand.actief) bronVergeet();   // v218: het geheugen van je map niet laten staan
   stop(); cloud.gebruiker = null; cloud.uitnodigingen = []; sessie.ik = null; sessie.email = ""; cloud.melding = ""; sessie.familie = []; cloud.familie = []; cloud.aliasInfo = {}; cloud.hoofdInfo = null; cloud.hoofdUid = null;
-  if (wasIn) { vergeet(); try { localStorage.removeItem(TITELS); } catch {} opslag.demo(); }   // gegevens van het account niet op dit apparaat laten staan
+  if (wasIn) { vergeet(); seinVergeet(); try { localStorage.removeItem(TITELS); } catch {} opslag.demo(); }   // gegevens van het account niet op dit apparaat laten staan
   meld();
   return Promise.resolve();
 }
@@ -1159,11 +1159,19 @@ function aiInhoud(t) {
   const aanhaak = ah ? { wijze: ah.wijze, ...(ah.schema ? { schema: ah.schema } : {}), ...(ah.marge != null ? { marge: ah.marge } : {}), ingesteld_door: ah.door === "ai" ? "agent" : "eigenaar", ...(ah.fout ? { fout: ah.fout } : {}) } : null;
   return { agent: t.naam, aandacht: aandacht.map(({ k, ...a }) => a), uitleg: AI_UITLEG.map(r => r.replace("@@NAAM@@", t.naam)), agenten, ...(aanhaak ? { aanhaak } : {}), taken, _k: aandacht.map(a => a.k) };
 }
-let aiTimer = null;
+let aiTimer = null, aiTimerTot = 0;
+/** De AI-link straks bijwerken. v231: een ronde die al gepland staat, schuift niet meer op door elke volgende wijziging (tot v230
+ *  zette elke wijziging, ook de echo uit Firestore, de wachttijd van 3 s opnieuw; wie na een 🚀 meteen de app wegklikte, was dan
+ *  te vroeg weg). Een eerdere ronde blijft staan; een latere wijziging krijgt na die ronde vanzelf een nieuwe (zie aiBijwerken). */
 export function aiLater(ms = 3000) {
   if (!cloud.gebruiker || !alleAgenten().length) return;
-  clearTimeout(aiTimer); aiTimer = setTimeout(() => { aiTimer = null; aiBijwerken().catch(() => {}); }, ms);
+  const tot = Date.now() + ms;
+  if (aiTimer && aiTimerTot <= tot) return;
+  clearTimeout(aiTimer); aiTimerTot = tot;
+  aiTimer = setTimeout(() => { aiTimer = null; aiBijwerken().catch(() => {}); }, ms);
 }
+/** v231: na een bericht van jou of een 🚀 meteen de AI-link bijwerken (en het seintje sturen), niet pas na 3 s */
+export const aiSnel = () => aiLater(250);
 /** AI-agenten van je gekoppelde accounts: die kun je ook een taak geven (vanUid = het account dat hem maakte) */
 export function familieAgenten() {
   const uit = [], eigen = new Set((opslag.d.aiToegang || []).map(t => t.aid));
@@ -1195,7 +1203,18 @@ export function aiDocVoor(t, seinBlob, eigenaar = t.vanUid || sessie.ik, overgan
   return { _k, doc: { eigenaar, naam: String(t.naam || "AI").slice(0, 100), json, hash: h, bijgewerkt: "", ...(blob ? { seinBlob: blob } : leesbaar ? { sein: leesbaar } : {}) } };   // OVERGANG: sein alleen zonder blob
 }
 const weigering = (e) => /permission|toestemming|insufficient/i.test(String(e?.code || e?.message || e));
-export async function aiBijwerken() {
+/** v231: één ronde tegelijk per venster. Komt er een vraag bij terwijl er een loopt, dan volgt er direct daarna nog één (met de
+ *  stand van dat moment). Tot v230 konden twee rondes tegelijk dezelfde oude stand lezen. */
+let aiLoopt = null, aiNogEens = false, aiOpnieuwN = 0;
+export function aiBijwerken() {
+  if (aiLoopt) { aiNogEens = true; return aiLoopt; }
+  aiLoopt = (async () => {
+    try { do { aiNogEens = false; await aiRonde(); } while (aiNogEens); }
+    finally { aiLoopt = null; }
+  })();
+  return aiLoopt;
+}
+async function aiRonde() {
   if (!cloudGeladen()) return;
   // v218: met je map als bron (testversie) alleen als je de AI-link toestaat, en op test alleen met tk_testai (anders schrijven
   // tijdkompas.nl en test om beurten een andere stand op dezelfde AI-link)
@@ -1204,6 +1223,7 @@ export async function aiBijwerken() {
   // (en komen ze terug als 'nieuw', met een onnodig seintje). Komen de documenten binnen, dan volgt vanzelf een nieuwe ronde.
   if (!familieBinnen()) return;
   // ook de agenten van je gekoppelde accounts: wat jij hun hier geeft, moet op hún link komen, ook als dat account nu niet open is
+  let opnieuw = false;   // v231: iets lukte even niet (geen verbinding): straks vanzelf opnieuw, niet pas bij de volgende wijziging
   for (const t of alleAgenten()) {
     if (geheimOntbreekt(t.id) || t.geheimWeg) continue;   // v211: koppellink staat in je kluis (v212: of die van je gelinkte account), niet op dit apparaat: niets schrijven
     const ref = F.doc(db, "ai", t.id);
@@ -1211,12 +1231,17 @@ export async function aiBijwerken() {
     // kan zien of er iets níeuws bij kwam (en dan het seintje stuurt) — niet afhankelijk van wat dít venster onthield
     const sb = await seinBlobVoor(t);
     const { _k, doc } = aiDocVoor(t, sb.blob, undefined, sb.oud ? t.sein : ""), { json, hash: h } = doc;
+    seinNu.set(t.aid, new Set(_k));
     try {
       // v196: dezelfde inhoud ook versleuteld in de brievenbus (naast ai/<sleutel>; fout daar raakt de gewone link niet)
-      const bus = await busBijwerken(t, doc).catch(e => { busFout.set(t.id, foutTekst(e)); return null; });
-      if (aiStand.get(t.id)?.hash === h) continue;
+      // v231: het seintje wordt ingepland vóór het schrijven (en bewaard op dit apparaat), en pas verstuurd als de link bij is
+      const bus = await busBijwerken(t, doc, (oud) => { if (doc.seinBlob && oud) seinPlan(t.aid, _k.filter(k => !oud.has(k)), false); })
+        .catch(e => { busFout.set(t.id, foutTekst(e)); if (!e?.blijvend) opnieuw = true; return null; });
+      if (aiStand.get(t.id)?.hash === h) { seinKlaar(t.aid); continue; }
       if (json.length > 790000) throw new Error("te veel AI-taken voor één link (kies minder lijsten)");
-      const nu0 = await F.getDoc(ref).catch(() => null);
+      // v231: lukt het lezen even niet (offline), dan deze ronde stoppen en straks opnieuw (tot v230: 'geen document' → geen seintje)
+      let nu0 = null;
+      try { nu0 = await F.getDoc(ref); } catch (e) { if (!weigering(e)) throw e; }
       // v197: alleen nog versleuteld. Staat er een grafsteen (alleenBus), of mag het nu (live, doorgeefluik kan het: alleenBusMag),
       // dan is de brievenbus de enige bron en komt er niets leesbaars meer in ai/<sleutel>; oude /ai-links vallen in het
       // doorgeefluik vanzelf terug op de brievenbus. Lukt de grafsteen niet (oude regels), dan gewoon zoals hiervoor.
@@ -1230,12 +1255,12 @@ export async function aiBijwerken() {
         }
         if (gelukt) {
           aiStand.set(t.id, { hash: h, bijgewerkt: bus.bijgewerkt, alleenBus: true, ...(sb.fout ? { seinFout: sb.fout } : {}) });
-          if (bus.geschreven && doc.seinBlob && bus.oud && _k.some(k => !bus.oud.has(k))) busSein(t.id).catch(() => {});
+          seinKlaar(t.aid);   // de brievenbus is bij: wat er voor deze agent klaarstaat, gaat nu (via /bus/<sleutel>/sein)
           continue;
         }
       }
       // staat precies dit er al (een ander tabblad, apparaat of je gekoppelde account was je voor)? Niet nog eens schrijven, geen tweede seintje
-      if (nu0?.exists() && nu0.data().hash === h) { aiStand.set(t.id, { hash: h, bijgewerkt: nu0.data().bijgewerkt, ...(sb.fout ? { seinFout: sb.fout } : {}) }); continue; }
+      if (nu0?.exists() && nu0.data().hash === h) { aiStand.set(t.id, { hash: h, bijgewerkt: nu0.data().bijgewerkt, ...(sb.fout ? { seinFout: sb.fout } : {}) }); seinKlaar(t.aid); continue; }
       let oud = null;
       if (nu0?.exists()) { try { oud = new Set(JSON.parse(nu0.data().json || "{}").intern || []); } catch { oud = new Set(); } }
       doc.bijgewerkt = new Date().toISOString();
@@ -1257,10 +1282,95 @@ export async function aiBijwerken() {
       if (gelukt > 0) { const [geschreven, waarom] = pogingen[gelukt]; metSein = !!geschreven.sein; if (waarom) seinFout = waarom; }
       aiStand.set(t.id, { hash: h, bijgewerkt: doc.bijgewerkt, ...(seinFout ? { seinFout } : {}) });
       // Seintje: alleen als er iets bij kwam waar de agent iets mee moet (nieuwe taak, jouw bericht, teruggestuurd)
-      if (metSein && oud && _k.some(k => !oud.has(k))) aiSein(t.id).catch(() => {});
-    } catch (e) { aiStand.set(t.id, { ...(aiStand.get(t.id) || {}), fout: foutTekst(e) }); }
+      if (metSein && oud) seinPlan(t.aid, _k.filter(k => !oud.has(k)), true);
+      seinKlaar(t.aid);
+    } catch (e) { aiStand.set(t.id, { ...(aiStand.get(t.id) || {}), fout: foutTekst(e) }); if (!weigering(e)) opnieuw = true; }
   }
+  // v231: mislukte er iets dat aan de verbinding lag, dan zelf opnieuw (10 s, 20 s, … hooguit 5 min), ook zonder nieuwe wijziging
+  if (opnieuw) { aiOpnieuwN++; aiLater(Math.min(300e3, 10e3 * 2 ** (aiOpnieuwN - 1))); } else aiOpnieuwN = 0;
+  seinVerstuur();
 }
+
+// ---------- v231: het seintje komt altijd aan ----------
+// Tot v230 was het seintje een eenmalig bijeffect van de ronde die de nieuwe stand als eerste schreef: lukte het versturen niet
+// (geen netwerk, de telefoon bevroor de pagina net, ntfy of het doorgeefluik gaf een fout), dan kwam het nooit meer, want de
+// volgende ronde zag de stand al op de link staan. Nu:
+//  - wat er nieuw bij komt (sleutels uit 'aandacht') wordt vóór het schrijven ingepland en op dit apparaat bewaard (tk_seinwacht);
+//  - pas als de link bij is (klaar) gaat het seintje, met keepalive (loopt door als je de app net wegklikt);
+//  - mislukt het, dan opnieuw: 2 s, 5 s, 15 s, … hooguit 10 min, tot 24 uur; bij openen van de app ook (alleen wat nog op de agent wacht);
+//  - kwam er intussen iets nieuws bij, dan gaat daarna nog een seintje (uitgesteld, niet overgeslagen);
+//  - wat de agent al oppakte (staat niet meer in 'aandacht') wordt niet meer gestuurd.
+// Geen geheimen in tk_seinwacht: alleen de agent-id (aid) en de sleutels (taak-id + soort); de AI-link zelf komt uit je gegevens.
+const SEINWACHT = "tk_seinwacht", SEIN_MAX = 24 * 36e5, SEIN_POGINGEN = 40;
+const SEIN_WACHT = [2e3, 5e3, 15e3, 30e3, 60e3, 120e3, 300e3, 600e3];
+const seinNu = new Map();       // aid → sleutels die na de laatste ronde in 'aandacht' staan
+const seinOnderweg = new Set(); // aid's waarvoor nu een seintje onderweg is
+let seinRij = null, seinTimer = null;
+function seinLees() {
+  if (!seinRij) {
+    try { const x = JSON.parse(localStorage.getItem(SEINWACHT) || "[]"); seinRij = (Array.isArray(x) ? x : []).filter(e => e && typeof e.aid === "string" && Array.isArray(e.k)).slice(0, 50); }
+    catch { seinRij = []; }
+  }
+  return seinRij;
+}
+function seinBewaar() { try { if (seinRij.length) localStorage.setItem(SEINWACHT, JSON.stringify(seinRij)); else localStorage.removeItem(SEINWACHT); } catch {} }
+const seinWeg = (e) => { seinRij = seinLees().filter(x => x !== e); seinBewaar(); };
+/** Seintje inplannen (k = sleutels die er nieuw bij kwamen). klaar = de AI-link heeft die stand al. */
+function seinPlan(aid, k, klaar) {
+  if (!k.length) return;
+  const rij = seinLees();
+  let e = rij.find(x => x.aid === aid);
+  if (!e) rij.push(e = { aid, k: [], klaar, t: Date.now(), n: 0, na: 0 });
+  else { e.klaar = e.klaar && klaar; e.na = 0; }   // iets nieuws: niet wachten op de terugval van een vorige poging
+  e.k = [...new Set([...e.k, ...k.map(String)])].slice(-50);
+  seinBewaar();
+}
+/** Uitloggen: geen seintjes van dit account op dit apparaat laten staan */
+function seinVergeet() { clearTimeout(seinTimer); seinTimer = null; seinRij = []; seinNu.clear(); seinBewaar(); }
+/** De AI-link van deze agent is bij: wat voor hem klaarstaat mag nu verstuurd worden */
+function seinKlaar(aid) { const e = seinLees().find(x => x.aid === aid); if (e && !e.klaar) { e.klaar = true; seinBewaar(); } }
+/** Voor het AI-scherm: staat er een seintje voor deze agent dat nog niet aankwam? → { pogingen, fout } of null */
+export function seinWachtVoor(aid) { const e = seinLees().find(x => x.aid === aid); return e && e.n ? { pogingen: e.n, fout: e.fout || "" } : null; }
+/** Alles wat klaarstaat versturen (en een nieuwe poging plannen voor wat nog moet wachten) */
+export function seinVerstuur() {
+  clearTimeout(seinTimer); seinTimer = null;
+  const nu = Date.now();
+  let volgende = Infinity;
+  for (const e of [...seinLees()]) {
+    if (nu - (e.t || 0) > SEIN_MAX || e.n >= SEIN_POGINGEN) { seinWeg(e); continue; }
+    if (!e.klaar || seinOnderweg.has(e.aid)) continue;
+    if (e.na > nu) { volgende = Math.min(volgende, e.na); continue; }
+    const t = alleAgenten().find(a => a.aid === e.aid), k = seinNu.get(e.aid);
+    if (!t || !k) continue;                               // eerst een ronde (na openen; of de agent is er niet meer: dan verloopt het)
+    if (!e.k.some(x => k.has(x))) { seinWeg(e); continue; }   // de agent heeft het al opgepakt
+    const mee = [...e.k];
+    seinOnderweg.add(e.aid);
+    (aiStand.get(t.id)?.alleenBus ? busSein : aiSein)(t.id).then(() => {
+      e.k = e.k.filter(x => !mee.includes(x)); e.n = 0; e.na = 0; delete e.fout;
+      if (e.k.length) seinBewaar(); else seinWeg(e);
+    }, (fout) => {
+      const st = +fout?.status || 0;
+      // geen seintje ingesteld, link ingetrokken: opnieuw helpt niet. Automatische AI (doorgeefluik /auto): die liep al en gaf een
+      // fout (sleutel, tegoed); opnieuw zou de AI steeds opnieuw aanroepen (kosten, daglimiet). Dat meldt het AI-scherm zelf.
+      if (fout?.auto || (st >= 400 && st < 500 && st !== 408 && st !== 429)) { seinWeg(e); return; }
+      e.n = (e.n || 0) + 1; e.na = Date.now() + SEIN_WACHT[Math.min(e.n - 1, SEIN_WACHT.length - 1)];
+      e.fout = String(fout?.message || fout || "").slice(0, 200); seinBewaar();
+    }).finally(() => { seinOnderweg.delete(e.aid); seinVerstuur(); });
+  }
+  if (volgende < Infinity) seinTimer = setTimeout(seinVerstuur, Math.max(50, volgende - Date.now()));
+}
+// De app gaat naar de achtergrond (telefoon: andere app, scherm uit) of sluit: wat gepland staat nú doen, niet op een timer
+// wachten die dan niet meer afloopt. Terug, of weer verbinding: wat nog wacht opnieuw proberen.
+function aiVoorWeg() {
+  if (aiTimer) { clearTimeout(aiTimer); aiTimer = null; aiBijwerken().catch(() => {}); }
+  seinVerstuur();
+}
+function aiWeerTerug() { seinVerstuur(); if (aiOpnieuwN) aiLater(500); }
+try {
+  globalThis.document?.addEventListener?.("visibilitychange", () => (globalThis.document.visibilityState === "hidden" ? aiVoorWeg : aiWeerTerug)());
+  globalThis.addEventListener?.("pagehide", aiVoorWeg);
+  globalThis.addEventListener?.("online", aiWeerTerug);
+} catch {}
 
 // ---------- Seintje alleen versleuteld bij de AI-link (sinds v153) ----------
 // t.sein (leesbaar) blijft alleen in je eigen gebruikersdocument (jij en je gelinkte accounts). Bij de AI-link staat t.seinBlob:
@@ -1337,9 +1447,9 @@ async function seinBlobVoor(t) {
 }
 /** Het doorgeefluik roept de webhook van de agent aan (de app zelf mag niet naar willekeurige adressen) */
 export async function aiSein(sleutel) {
-  const r = await fetch(`${aiUrl(sleutel)}/sein`, { method: "POST" });
+  const r = await fetch(`${aiUrl(sleutel)}/sein`, { method: "POST", keepalive: true });   // v231: loopt door als je de app net wegklikt
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.fout || `seintje mislukt (${r.status})`);
+  if (!r.ok) throw Object.assign(new Error(j.fout || `seintje mislukt (${r.status})`), { status: r.status, auto: !!j.auto });
   return j;
 }
 // ---------- v196 versleutelde brievenbus (aibus/<id>, zie js/bus.js en firestore.rules) ----------
@@ -1351,18 +1461,21 @@ export const busFout = new Map();    // sleutel → waarom de brievenbus niet bi
  * v197: met het versleutelde seintje (seinBlob) erbij, zodat /bus/<sleutel>/sein en /auto werken; weigeren de regels dat
  * (nog niet gepubliceerd), dan zonder seintje.
  */
-async function busBijwerken(t, doc) {
+async function busBijwerken(t, doc, voorSchrijven = () => {}) {
   if (busStand.get(t.id)?.hash === doc.hash) return busStand.get(t.id).r;
-  if (busStand.get(t.id)?.hash === "x:" + doc.hash) throw new Error(busFout.get(t.id) || "de versleutelde brievenbus kon niet worden bijgewerkt");
+  if (busStand.get(t.id)?.hash === "x:" + doc.hash) throw Object.assign(new Error(busFout.get(t.id) || "de versleutelde brievenbus kon niet worden bijgewerkt"), { blijvend: true });
   const ref = F.doc(db, "aibus", await busId(t.id));
-  const nu = await F.getDoc(ref).catch(() => null);
+  // v231: even offline is niet hetzelfde als 'er staat nog niets': dan nu niets schrijven (anders ging het seintje verloren)
+  let nu = null;
+  try { nu = await F.getDoc(ref); } catch (e) { if (!weigering(e)) throw e; }
   if (nu?.exists() && nu.data().hash === doc.hash) {   // stond er al (ander venster/apparaat): geen tweede seintje
     const r = { geschreven: false, oud: null, bijgewerkt: nu.data().bijgewerkt }; busStand.set(t.id, { hash: doc.hash, r }); busFout.delete(t.id); return r;
   }
   let oud = null;
   if (nu?.exists()) { try { oud = new Set(JSON.parse(await ontsleutel(t.id, nu.data().blob)).intern || []); } catch { oud = new Set(); } }
   const blob = await versleutel(t.id, doc.json);
-  if (blob.length >= 1000000) { busStand.set(t.id, { hash: "x:" + doc.hash }); throw new Error("te veel AI-taken voor de versleutelde brievenbus (kies minder lijsten)"); }
+  if (blob.length >= 1000000) { busStand.set(t.id, { hash: "x:" + doc.hash }); throw Object.assign(new Error("te veel AI-taken voor de versleutelde brievenbus (kies minder lijsten)"), { blijvend: true }); }
+  voorSchrijven(oud);   // v231: seintje inplannen vóór het schrijven (zie seinPlan)
   const bijgewerkt = new Date().toISOString(), basis = { eigenaar: doc.eigenaar, blob, hash: doc.hash, bijgewerkt };
   const pogingen = doc.seinBlob ? [{ ...basis, seinBlob: doc.seinBlob }, basis] : [basis];
   for (let i = 0; ; i++) {
@@ -1371,16 +1484,16 @@ async function busBijwerken(t, doc) {
       if (!weigering(e)) throw e;
       if (i < pogingen.length - 1) continue;
       busStand.set(t.id, { hash: "x:" + doc.hash });
-      throw new Error("de versleutelde brievenbus staat nog niet aan: publiceer eerst de nieuwe Firebase-regels (firestore.rules)");
+      throw Object.assign(new Error("de versleutelde brievenbus staat nog niet aan: publiceer eerst de nieuwe Firebase-regels (firestore.rules)"), { blijvend: true });
     }
   }
   const r = { geschreven: true, oud, bijgewerkt }; busStand.set(t.id, { hash: doc.hash, r }); busFout.delete(t.id); return r;
 }
 /** v197: seintje via de brievenbus (als ai/<sleutel> een grafsteen is) */
 export async function busSein(sleutel) {
-  const r = await fetch(`${busUrl(sleutel)}/sein`, { method: "POST" });
+  const r = await fetch(`${busUrl(sleutel)}/sein`, { method: "POST", keepalive: true });   // v231: loopt door als je de app net wegklikt
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.fout || `seintje mislukt (${r.status})`);
+  if (!r.ok) throw Object.assign(new Error(j.fout || `seintje mislukt (${r.status})`), { status: r.status, auto: !!j.auto });
   return j;
 }
 /**

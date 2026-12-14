@@ -78,8 +78,8 @@ export const ITEMS = [
   { id: "inlog.koppel", groep: "inlog", naam: "Accounts linken", waar: "localStorage: tk_koppel_<account>",
     wat: "Een lopende koppelcode (10 minuten geldig) als je een tweede account, bijv. werk en privé, aan je Tijdkompas linkt.", vereist: ["inlog.sessie"], sleutels: [/^tk_koppel_/] },
   // synchronisatie
-  { id: "sync.kopie", groep: "sync", naam: "Kopie van je account-planning", waar: "localStorage: tijdkompas_v1, tk_titels",
-    wat: "Je lijsten, taken en instellingen uit je account, zodat Tijdkompas meteen opent en offline werkt; plus de titels van lijsten die in je eigen Drive/OneDrive staan.", sleutels: ["tijdkompas_v1", "tk_titels"] },
+  { id: "sync.kopie", groep: "sync", naam: "Kopie van je account-planning", waar: "localStorage: tijdkompas_v1, tk_titels, tk_seinwacht",
+    wat: "Je lijsten, taken en instellingen uit je account, zodat Tijdkompas meteen opent en offline werkt; plus de titels van lijsten die in je eigen Drive/OneDrive staan, en seintjes aan je AI-agenten die nog verstuurd moeten worden (alleen welke agent en welke taak, geen inhoud).", sleutels: ["tijdkompas_v1", "tk_titels", "tk_seinwacht"] },
   { id: "sync.firestore", groep: "sync", naam: "Offline-wachtrij", waar: "IndexedDB: firestore/[DEFAULT]/brennycc86-apps/main",
     wat: "Firestore (van Google) bewaart je lijsten en de wijzigingen die nog verstuurd moeten worden als je even geen internet hebt.", db: [/^firestore\//] },
   // herstelpunten

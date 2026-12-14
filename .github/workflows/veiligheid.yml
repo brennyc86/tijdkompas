@@ -96,6 +96,9 @@ jobs:
       - name: Test doorgeefluik — seintje alleen versleuteld (zonder uitrollen)
         working-directory: tests
         run: node worker-sein.mjs
+      - name: Test seintje na 🚀 of bericht komt altijd aan (app weg, opnieuw proberen, even offline)
+        working-directory: tests
+        run: node sein-raket.mjs
       - name: Test gelinkte accounts — loskoppelen aan beide kanten
         working-directory: tests
         run: node ontkoppel.mjs
