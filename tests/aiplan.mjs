@@ -195,5 +195,15 @@ console.log("13. v234: reset automatisch uit 'gebruik', eenheden en eigen resetr
   ok(budgetVoorLink(o).periodes[0].reset_bron === "gebruik" && budgetVoorLink(o).periodes[0].eenheid === "week", "op de AI-link: eenheid en waar de reset vandaan komt");
 }
 
+console.log("14. ontsmetten van de instellingen (oud en nieuw)");
+{
+  const { veiligAiPlanInst } = await import("../js/veilig.js");
+  const r = veiligAiPlanInst({ c1: { periodes: [{ uren: 168, reset: "2026-12-20T09:00:00Z", pct: 20, k: 200 }, { uren: 168, aantal: 1, eenheid: "week", eigen: { dag: 6, tijd: "13:00", utc: true, x: "<b>" } },
+    { uren: 2190, aantal: 3, eenheid: "eeuw", eigen: { datum: "gisteren" } }], grens: { tempo: 15, vanaf: { 6: 30, 9: 1 } }, uitstelTot: "x" }, "<x>": {} }).c1;
+  ok(r.periodes[0].uren === 168 && r.periodes[0].k === 200 && !r.periodes[0].eenheid, "oude periode blijft zoals hij was");
+  ok(JSON.stringify(r.periodes[1].eigen) === JSON.stringify({ tijd: "13:00", dag: 6, utc: true }) && r.periodes[1].eenheid === "week", "eigen resetregel: alleen bekende velden");
+  ok(!r.periodes[2].eenheid && !r.periodes[2].eigen && !("uitstelTot" in r) && JSON.stringify(r.grens) === JSON.stringify({ tempo: 15, vanaf: { 6: 30 } }), "onbekende eenheid, datum, klasse en uitstel vallen weg");
+}
+
 console.log(fout ? `✗ ${fout} fout(en)` : "✓ aiplan geslaagd");
 process.exit(fout ? 1 : 0);

@@ -173,9 +173,15 @@ export function veiligVerbruik(v) {
 export function veiligAiPlanInst(a) {
   return Object.fromEntries(Object.entries(obj(a)).filter(([k]) => veiligId(k)).slice(0, 20).map(([k, c]) => {
     c = obj(c);
-    const periodes = (Array.isArray(c.periodes) ? c.periodes : []).map(obj).filter(p => getalOk(p.uren, 24 * 366) > 0).slice(0, 3).map(p => ({
-      naam: tekst(p.naam, 40), uren: getalOk(p.uren, 24 * 366), reset: isoTijd(p.reset), pct: getalOk(p.pct, 100), t: isoTijd(p.t),
-      k: getalOk(p.k, 1e9), n: Math.round(getalOk(p.n, 1e6) || 0) }));
+    // v234: aantal × eenheid en een eigen resetregel; 'uren' blijft (oudere versies lezen alleen dat)
+    const EH = ["uur", "dag", "week", "maand", "jaar"];
+    const periodes = (Array.isArray(c.periodes) ? c.periodes : []).map(obj).filter(p => getalOk(p.uren, 24 * 366 * 100) > 0).slice(0, 3).map(p => {
+      const e = obj(p.eigen), eigen = { ...(/^\d{1,2}:\d{2}$/.test(e.tijd || "") ? { tijd: e.tijd } : {}), ...(Number.isInteger(e.dag) && e.dag >= 0 && e.dag <= 6 ? { dag: e.dag } : {}),
+        ...(/^\d{4}-\d{2}-\d{2}$/.test(e.datum || "") ? { datum: e.datum } : {}), ...(Number.isInteger(e.dagVanMaand) && e.dagVanMaand >= 1 && e.dagVanMaand <= 31 ? { dagVanMaand: e.dagVanMaand } : {}),
+        ...(e.utc === true ? { utc: true } : {}) };
+      return { naam: tekst(p.naam, 40), uren: getalOk(p.uren, 24 * 366 * 100), ...(EH.includes(p.eenheid) && getalOk(p.aantal, 1000) >= 1 ? { eenheid: p.eenheid, aantal: Math.round(p.aantal) } : {}),
+        ...(Object.keys(eigen).length ? { eigen } : {}), reset: isoTijd(p.reset), pct: getalOk(p.pct, 100), t: isoTijd(p.t), k: getalOk(p.k, 1e9), n: Math.round(getalOk(p.n, 1e6) || 0) };
+    });
     // v233: verbruiksgrens (start/tempo/eind in %, opmaak en vanaf in uren) en uitstel van alles vanaf Plannen
     const g = obj(c.grens), grens = {};
     for (const [n, max] of [["start", 100], ["tempo", 100], ["eind", 100], ["opmaak", 24 * 366]]) { const v = getalOk(g[n], max); if (v != null) grens[n] = v; }

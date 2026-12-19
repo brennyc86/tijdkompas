@@ -1,6 +1,11 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 234, "datum": "2026-12-19", "wijzigingen": [
+      "Planning van AI-taken: meldt een agent zijn verbruik (zoals Claude Code via de statusregel), dan staan de periodes (5 uur en week) er vanzelf, met het resetmoment en het % daaruit. Ze schuiven vanzelf mee; bij een nieuw 5-uursvenster gaat het meteen goed. Bij elke periode staat waar de reset vandaan komt: 'automatisch (uit gebruik, …)', 'eigen resetmoment' of wat er is aangenomen.",
+      "Periodes instellen is eenvoudiger: eerst de lengte (aantal × uur, dag, week, maand of jaar), dan alleen het resetveld dat daarbij past (uur: een tijdstip; dag: een tijd; week: dag en tijd, bij meer weken ook de week; maand: dag van de maand; meer maanden of jaren: een datum). Tijd in jouw tijd of in UTC.",
+      "Een eigen resetmoment kan altijd als herstel of overschrijving, ook als het automatisch gaat. De kalibratie en de verbruiksgrens staan ingeklapt onder 'Meer instellingen'. Je bestaande instellingen gaan vanzelf mee."
+    ] },
     { "v": 233, "datum": "2026-12-19", "wijzigingen": [
       "Planning van AI-taken realistischer: Plannen en Delegeren volgen nu een oplopende verbruiksgrens. Aan het begin van de periode mag er maar weinig op (standaard 5%), daarna komt er per dag wat bij (bij een week 10% per dag), en in de laatste ±30 uur loopt de grens op tot 98%, om de laatste tokens nog op te maken. 'Max %' per taak volgt uit die grens (en blijft met de hand aan te passen).",
       "Extraatjes en 'zout' beginnen pas vanaf een moment vóór het eind (standaard ±40 uur, bij een week die zaterdag 13:00 opnieuw begint is dat donderdagavond). Per soort taak in te stellen.",

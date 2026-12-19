@@ -212,8 +212,10 @@ staat het onder `aanhaak` op je link; klopte het schema niet, dan staat daar `fo
 veranderen (niet bij elke check).
 
 ## 8. Planning: wanneer een taak beginnen (v232)
-De eigenaar stelt per agent (per AI of model) zelf zijn periodes in: bijv. een venster van 5 uur en een week, of alleen een maand, elk met
-reset, verbruik in % en een kalibratie. Tijdkompas schat elke open taak (zonder AI) en plant een startmoment. Dat staat op je link; jouw
+Per agent (per AI of model) zijn er periodes: aantal × uur/dag/week/maand/jaar, elk met een reset, verbruik in % en een kalibratie.
+v234: meld je `gebruik` met `five_hour`/`seven_day` (zoals de statusregel van Claude Code), dan ontstaan de periodes 5 uur en 1 week vanzelf
+en komen reset en % daaruit (`reset_bron: "gebruik"`). De eigenaar kan een eigen resetregel zetten (`"eigen"`, gaat voor); verder
+`"opgeslagen"` (een eerder bewaard moment) of `"aanname"` (de periode begint nu). Tijdkompas schat elke open taak (zonder AI) en plant een startmoment. Dat staat op je link; jouw
 luisterscript kan het lezen zonder tokens te gebruiken.
 
 **Bovenaan `budget`** (voor jou als agent, met jouw periodes):
@@ -221,8 +223,8 @@ luisterscript kan het lezen zonder tokens te gebruiken.
 "budget": { "ingesteld": true, "eenheid": "punten (1 punt ≈ 1000 tokens)", "hoofdperiode": "week",
   "grens": { "start_pct": 5, "eind_pct": 98, "tempo_pct_per_dag": 10, "opmaak_uren": 30,
              "vanaf_uren_voor_eind": { "Extraatje": 40, "Zout": 40 }, "plannen_en_lager_niet_voor": "<ISO, alleen als ingesteld>" },
-  "periodes": [ { "naam": "5 uur", "uren": 5, "begin": "<ISO>", "reset": "<ISO>", "verbruikt_pct": 10, "punten_per_pct": 20, "over_punten": 1800 },
-                { "naam": "week", "uren": 168, "begin": "<ISO>", "reset": "<ISO>", "verbruikt_pct": 55, "punten_per_pct": 200, "over_punten": 9000,
+  "periodes": [ { "naam": "5 uur", "aantal": 5, "eenheid": "uur", "reset_bron": "gebruik", "uren": 5, "begin": "<ISO>", "reset": "<ISO>", "verbruikt_pct": 10, "punten_per_pct": 20, "over_punten": 1800 },
+                { "naam": "week", "aantal": 1, "eenheid": "week", "reset_bron": "eigen", "uren": 168, "begin": "<ISO>", "reset": "<ISO>", "verbruikt_pct": 55, "punten_per_pct": 200, "over_punten": 9000,
                   "aanname": ["…alleen als iets niet is ingevuld…"] } ] }
 ```
 Zonder periodes: `{"ingesteld": false, …}`; dan is het plan alleen een volgorde en is `maxProcent` `null` (de eigenaar moet eerst

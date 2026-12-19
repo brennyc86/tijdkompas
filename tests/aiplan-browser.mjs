@@ -62,17 +62,45 @@ for (const breedte of [1280, 390]) {
   if (b.rijen.every(r => /≈ \d+ p/.test(r.schat) && r.max === "max ?%" && r.start)) ok("schatting en start per taak; zonder periodes geen verzonnen max % (max ?%)"); else fout(JSON.stringify(b.rijen));
   if (b.breed <= breedte + 1) ok("past in de breedte"); else fout(`breder dan het scherm: ${b.breed}`);
 
-  // periodes instellen (voorbeeld 5 uur + week), week op 40%
+  // v234: Claude Code meldt 'gebruik' (5 uur + week met reset): de periodes en de reset gaan dan vanzelf
+  const nuMs = Date.now(), r5u = new Date(nuMs + 2 * 36e5).toISOString(), rWk = new Date(nuMs + 3 * 864e5).toISOString();
+  await app.evaluate(async ([r5u, rWk]) => { const m = await import("/js/data.js"); m.opslag.d.aiGebruik = { "a-claude": { dienst: "claude", t: new Date(Date.now() - 6e4).toISOString(),
+    five_hour: { pct: 30, reset: r5u }, seven_day: { pct: 40, reset: rWk } } }; m.bewaar(); }, [r5u, rWk]);
+  await app.evaluate(() => { location.hash = "#vandaag"; }); await app.waitForTimeout(150); await app.evaluate(() => { location.hash = "#ai"; }); await app.waitForTimeout(400);
+  b = await blok();
+  const claudeTekst = b.tekst.split("Grok")[0];
+  if (/5 uur:/.test(claudeTekst) && /week:/.test(claudeTekst) && (claudeTekst.match(/automatisch \(uit gebruik/g) || []).length === 2 && !/Stel eerst de periodes in/.test(claudeTekst)) ok("met gebruik: vanzelf 5 uur + week, 'automatisch (uit gebruik, …)'"); else fout("auto: " + claudeTekst.slice(0, 300));
+  if (b.rijen.filter(r => r.id.startsWith("p")).every(r => /max \d+%/.test(r.max))) ok("max % zonder iets in te stellen"); else fout("max: " + JSON.stringify(b.rijen));
+  // eigen resetmoment voor de week (herstel): za 13:00 jouw tijd; meer instellingen: tempo 15, zout vanaf 30 uur
   await app.click('[data-aipagent="a-claude"] [data-aipbudget]');
-  await app.click("#aipdlg [data-aipvoorbeeld]");
-  await app.fill('#aipdlg [name="pct1"]', "40");
-  const over3d = new Date(Date.now() + 3 * 864e5); const lok = new Date(over3d - over3d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
-  await app.fill('#aipdlg [name="reset1"]', lok);
+  const d0 = await app.evaluate(() => ({ rijen: document.querySelectorAll("#aipdlg [data-aiprij2]").length, auto: document.querySelectorAll('#aipdlg input[value="auto"]:checked').length, meerDicht: !document.querySelector("#aipdlg details").open }));
+  if (d0.rijen === 2 && d0.auto === 2 && d0.meerDicht) ok("dialoog: 5 uur + week op automatisch, meer instellingen ingeklapt"); else fout("dialoog: " + JSON.stringify(d0));
+  await app.click('#aipdlg [name="bron1"][value="zelf"]'); await app.waitForTimeout(100);
+  const velden = await app.evaluate(() => [...document.querySelectorAll('#aipdlg [data-aiprij2="1"] .aipvelden [name]')].map(x => x.name).join());
+  if (velden === "dag1,tijd1,utc1") ok("1 week: alleen dag en tijd (en UTC)"); else fout("velden week: " + velden);
+  await app.fill('#aipdlg [name="aantal0"]', "1"); await app.dispatchEvent('#aipdlg [name="aantal0"]', "change"); await app.waitForTimeout(100);
+  await app.selectOption('#aipdlg [name="eenheid0"]', "maand"); await app.waitForTimeout(100);
+  await app.click('#aipdlg [name="bron0"][value="zelf"]').catch(() => {});
+  const vm = await app.evaluate(() => [...document.querySelectorAll('#aipdlg [data-aiprij2="0"] .aipvelden [name]')].map(x => x.name).join());
+  if (vm === "dvm0,tijd0,utc0") ok("maand: dag van de maand en tijd"); else fout("velden maand: " + vm);
+  await app.fill('#aipdlg [name="aantal0"]', "3"); await app.dispatchEvent('#aipdlg [name="aantal0"]', "change"); await app.waitForTimeout(100);
+  const vm3 = await app.evaluate(() => [...document.querySelectorAll('#aipdlg [data-aiprij2="0"] .aipvelden [name]')].map(x => x.name).join());
+  if (vm3 === "datum0,tijd0,utc0") ok("3 maanden: een datum en tijd"); else fout("velden 3 maanden: " + vm3);
+  await app.fill('#aipdlg [name="aantal0"]', "5"); await app.dispatchEvent('#aipdlg [name="aantal0"]', "change"); await app.waitForTimeout(50);
+  await app.selectOption('#aipdlg [name="eenheid0"]', "uur"); await app.waitForTimeout(100);
+  await app.click('#aipdlg [name="bron0"][value="auto"]'); await app.waitForTimeout(100);
+  await app.selectOption('#aipdlg [name="dag1"]', "6"); await app.fill('#aipdlg [name="tijd1"]', "13:00");
+  if (SHOT) await app.screenshot({ path: `${SHOT}/periodes-${breedte}.png` });
+  await app.click("#aipdlg details summary");
   await app.fill('#aipdlg [name="gtempo"]', "15"); await app.fill('#aipdlg [name="gvanaf6"]', "30");
   await app.click("#aipdlg [data-aipbewaar]"); await app.waitForTimeout(300);
   const cfg = await app.evaluate(async () => (await import("/js/data.js")).opslag.d.instellingen.aiPlan?.["a-claude"]);
-  if (cfg?.periodes?.length === 2 && cfg.periodes[1].pct === 40 && cfg.periodes[1].uren === 168 && cfg.periodes[0].k === 20) ok("periodes bewaard per agent"); else fout("periodes: " + JSON.stringify(cfg));
+  if (cfg?.periodes?.length === 2 && !cfg.periodes[0].eigen && cfg.periodes[0].eenheid === "uur" && cfg.periodes[0].aantal === 5 && cfg.periodes[1].eigen?.dag === 6 && cfg.periodes[1].eigen.tijd === "13:00" && cfg.periodes[1].uren === 168) ok("bewaard: 5 uur automatisch, week met eigen reset (za 13:00); 'uren' blijft voor oudere versies"); else fout("periodes: " + JSON.stringify(cfg));
   if (cfg?.grens?.tempo === 15 && cfg.grens.vanaf?.[6] === 30 && cfg.grens.start == null) ok("verbruiksgrens: alleen wat je invult wordt bewaard (rest standaard)"); else fout("grens: " + JSON.stringify(cfg?.grens));
+  const bt = (await blok()).tekst.split("Grok")[0];
+  if (/eigen resetmoment/.test(bt) && /automatisch \(uit gebruik/.test(bt)) ok("in beeld: eigen resetmoment (week) en automatisch (5 uur)"); else fout("bron in beeld: " + bt.slice(0, 300));
+  const wkReset = await app.evaluate(async () => { const a = await import("/js/aiplan.js"), m = await import("/js/data.js"); return a.budgetVan(m.opslag.d.instellingen.aiPlan["a-claude"], m.opslag.d.aiGebruik["a-claude"], Date.now()).hoofd.reset; });
+  if (new Date(wkReset).getDay() === 6 && new Date(wkReset).getHours() === 13 && wkReset > Date.now()) ok("weekreset volgt je eigen regel: " + new Date(wkReset).toString().slice(0, 21)); else fout("weekreset " + new Date(wkReset));
   if (/grens nu \d+% · \+15%\/dag · 98% vóór de reset/.test((await blok()).tekst)) ok("grens van nu staat in beeld"); else fout("grens niet in beeld");
   b = await blok();
   if (!/Stel eerst de periodes in/.test(b.tekst.split("Grok")[0]) && /Stel eerst de periodes in/.test(b.tekst.split("Grok")[1] || "")) ok("Grok houdt zijn eigen (lege) budget"); else fout("budget per agent klopt niet");
@@ -95,7 +123,7 @@ for (const breedte of [1280, 390]) {
   // Niet deze periode (ook bij een Doen-taak)
   await app.click('[data-aiprij="p1"] [data-aipvolgende]'); await app.waitForTimeout(200);
   const vp = await app.evaluate(async () => (await import("/js/data.js")).opslag.d.taken.find(t => t.id === "p1").aiPlan);
-  if (vp?.stand === "volgendePeriode" && Math.abs(Date.parse(vp.start) - (Date.now() + 3 * 864e5)) < 2 * 6e4) ok("Doen-taak 'niet deze periode': start bij de reset"); else fout("volgende: " + JSON.stringify(vp));
+  if (vp?.stand === "volgendePeriode" && Date.parse(vp.start) === wkReset) ok("Doen-taak 'niet deze periode': start bij de reset"); else fout("volgende: " + JSON.stringify(vp));
 
   // Op/na datum + max %
   await app.click('[data-aiprij="p2"] .aipmax');
