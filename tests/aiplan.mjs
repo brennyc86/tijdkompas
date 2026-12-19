@@ -1,6 +1,6 @@
 // Test van het plannen van AI-taken (v232, js/aiplan.js): schatter, kalibratie en het planalgoritme in scenario's.
 // Draaien: node tests/aiplan.mjs (ook in Actions)
-import { grensOp, schat, formule, leerSchatting, periodeNu, budgetVan, planAgent, leerK, verbruikTussen, budgetVoorLink, planVoorLink, planVoorAgent, klasse } from "../js/aiplan.js";
+import { periodeNu as pNu, grensOp, schat, formule, leerSchatting, periodeNu, budgetVan, planAgent, leerK, verbruikTussen, budgetVoorLink, planVoorLink, planVoorAgent, klasse } from "../js/aiplan.js";
 
 let fout = 0;
 const ok = (c, m) => { if (c) console.log("  ✓ " + m); else { fout++; console.log("  ✗ ONVEILIG/FOUT: " + m); } };
@@ -41,7 +41,7 @@ console.log("4. periodes");
 const pn = periodeNu({ uren: 168, reset: "2026-12-12T12:00:00Z", pct: 80, t: "2026-12-11T00:00:00Z", k: 200 }, NU);
 ok(pn.reset === EIND && pn.pct === 0, "verlopen reset schuift door, oude stand telt niet meer");
 const pa = periodeNu({ uren: 5 }, NU);
-ok(pa.aanname.length === 3 && pa.reset === NU + 5 * UUR, "zonder instelling: aannames staan erbij");
+ok(pa.aanname.length === 2 && pa.reset === NU + 5 * UUR && pa.bron === "aanname" && !pa.kBekend, "zonder instelling: aannames staan erbij");
 ok(budgetVan({ periodes: [] }, null, NU) === null, "geen periodes = geen budget");
 const bg = budgetVan(cfg(20), { t: iso(NU + 1000), seven_day: { pct: 55, reset: "2026-12-19T12:00:00Z" } }, NU + 2000);
 ok(bg.hoofd.pct === 55 && bg.venster.uren === 5, "nieuwere stand van de agent gaat voor; langste = hoofdperiode");
@@ -160,6 +160,39 @@ console.log("12. v233: oplopende verbruiksgrens, vanaf-moment en uitstellen");
   ok(zonder.start >= woe, "uitstellen werkt ook zonder periodes");
   const bl = budgetVoorLink(budgetVan({ ...c, uitstelTot: iso(woe) }, null, NU));
   ok(bl.grens?.tempo_pct_per_dag === 10 && bl.grens.vanaf_uren_voor_eind.Zout === 40 && bl.grens.plannen_en_lager_niet_voor === iso(woe), "grens en uitstel op de AI-link");
+}
+
+console.log("13. v234: reset automatisch uit 'gebruik', eenheden en eigen resetregel");
+{
+  const nu = Date.parse("2026-12-19T14:21:00Z");   // za; Claude Code meldde: 5u 66% (reset 14:40), week 6% (reset 26 dec 12:00 UTC)
+  const gb = { t: "2026-12-19T14:21:00.000Z", dienst: "claude", five_hour: { pct: 66, reset: "2026-12-19T14:40:00Z" }, seven_day: { pct: 6, reset: "2026-12-26T12:00:00Z" } };
+  const a = budgetVan({}, gb, nu);
+  ok(a && a.periodes.length === 2 && a.periodes.every(p => p.auto && p.bron === "gebruik" && p.pctBron === "gebruik"), "zonder instelling, met gebruik: vanzelf 5 uur + week");
+  ok(a.hoofd.naam === "week" && a.hoofd.reset === Date.parse("2026-12-26T12:00:00Z") && a.hoofd.pct === 6 && a.venster === null, "week: reset en % uit gebruik (zonder kalibratie geen tempo-venster)");
+  const a2 = budgetVan({}, gb, Date.parse("2026-12-19T15:00:00Z"));
+  const v5 = a2.periodes.find(p => p.eenheid === "uur");
+  ok(v5.reset === Date.parse("2026-12-19T19:40:00Z") && v5.pct === 0, "nieuw 5-uursvenster: reset schuift mee, verbruik weer 0");
+  ok(planAgent([T("p", { punten: 400 })], a, nu).get("p").maxProcent !== null, "met gebruik: meteen een max % (ook zonder periodes in te stellen)");
+  // oude instelling (v232/v233: uren + reset) gaat over: gebruik wint van een opgeslagen reset, jouw regel wint van gebruik
+  const oud = { periodes: [{ naam: "week", uren: 168, reset: "2026-12-20T09:00:00Z", pct: 20, t: "2026-12-19T13:00:00Z", k: 200 }], grens: { tempo: 12 } };
+  const o = budgetVan(oud, gb, nu);
+  ok(o.hoofd.eenheid === "week" && o.hoofd.aantal === 1 && o.hoofd.bron === "gebruik" && o.hoofd.reset === Date.parse("2026-12-26T12:00:00Z") && o.hoofd.pct === 6 && o.hoofd.k === 200 && o.grens.tempo === 12, "oude instelling: eenheid afgeleid, kalibratie en grens blijven, reset uit gebruik");
+  ok(budgetVan(oud, null, nu).hoofd.bron === "opgeslagen" && budgetVan(oud, null, nu).hoofd.reset === Date.parse("2026-12-20T09:00:00Z"), "oude instelling zonder gebruik: bewaarde reset");
+  const eigen = budgetVan({ periodes: [{ ...oud.periodes[0], eigen: { dag: 6, tijd: "12:00", utc: true } }] }, gb, nu);
+  ok(eigen.hoofd.bron === "eigen" && eigen.hoofd.reset === Date.parse("2026-12-26T12:00:00Z"), "eigen resetregel za 12:00 UTC (na de reset van vandaag: volgende za)");
+  const vroeg = budgetVan({ periodes: [{ aantal: 1, eenheid: "week", eigen: { dag: 6, tijd: "12:00", utc: true } }] }, null, Date.parse("2026-12-19T11:00:00Z"));
+  ok(vroeg.hoofd.reset === Date.parse("2026-12-19T12:00:00Z") && vroeg.hoofd.begin === Date.parse("2026-12-12T12:00:00Z"), "vóór de reset van vandaag: reset vandaag 12:00");
+  // eenheden
+  const R = (p, t = nu) => { const x = pNu(p, t); return [new Date(x.begin).toISOString(), new Date(x.reset).toISOString()]; };
+  ok(R({ aantal: 3, eenheid: "uur", eigen: { tijd: "08:00", utc: true } })[1] === "2026-12-19T17:00:00.000Z", "uur: vanaf een tijdstip doorgerekend (08:00 + 3u-stappen → 17:00)");
+  ok(R({ aantal: 1, eenheid: "dag", eigen: { tijd: "02:00", utc: true } })[1] === "2026-12-20T02:00:00.000Z", "dag: een tijd");
+  ok(R({ aantal: 4, eenheid: "week", eigen: { dag: 1, tijd: "00:00", datum: "2026-12-01", utc: true } }).join() === "2026-11-30T00:00:00.000Z,2026-12-28T00:00:00.000Z", "4 weken: dag, tijd en de week van een reset");
+  ok(R({ aantal: 1, eenheid: "maand", eigen: { dagVanMaand: 31, tijd: "00:00", utc: true } }).join() === "2026-11-30T00:00:00.000Z,2026-12-31T00:00:00.000Z", "maand: dag van de maand (31 → 30 nov / 31 dec)");
+  ok(R({ aantal: 3, eenheid: "maand", eigen: { datum: "2026-02-15", tijd: "00:00", utc: true } }).join() === "2026-11-15T00:00:00.000Z,2027-02-15T00:00:00.000Z", "meer maanden: een datum");
+  ok(R({ aantal: 1, eenheid: "jaar", eigen: { datum: "2024-03-01", tijd: "00:00", utc: true } })[1] === "2027-03-01T00:00:00.000Z", "jaar: een datum");
+  const lok = pNu({ aantal: 1, eenheid: "week", eigen: { dag: 6, tijd: "13:00" } }, nu);
+  ok(new Date(lok.reset).getDay() === 6 && new Date(lok.reset).getHours() === 13, "zonder UTC: jouw eigen tijd");
+  ok(budgetVoorLink(o).periodes[0].reset_bron === "gebruik" && budgetVoorLink(o).periodes[0].eenheid === "week", "op de AI-link: eenheid en waar de reset vandaan komt");
 }
 
 console.log(fout ? `✗ ${fout} fout(en)` : "✓ aiplan geslaagd");

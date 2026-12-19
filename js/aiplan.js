@@ -77,26 +77,90 @@ export function schat(x, leer = leerSchatting([])) {
 
 // ---------- periodes en budget ----------
 const getal = (v) => v === null || v === "" || v === undefined || !Number.isFinite(+v) ? null : +v;
-/** Eén periode op moment nu: eerstvolgende reset, hoeveel verbruikt, met welke aannames */
-export function periodeNu(p, nu) {
-  const L = Math.max(1, +p.uren || 0) * UUR, aanname = [];
-  let reset = Date.parse(p.reset || ""), pct = getal(p.pct);
-  const t = Date.parse(p.t || "");
-  if (!Number.isFinite(reset)) { reset = nu + L; aanname.push("reset onbekend: aangenomen dat de periode nu begint"); }
-  if (reset <= nu) reset += (Math.floor((nu - reset) / L) + 1) * L;
-  if (pct != null && Number.isFinite(t) && t <= reset - L) pct = 0;         // stand van vóór deze periode: weer vol
-  if (pct == null) { pct = 0; aanname.push("verbruik onbekend: 0% aangenomen"); }
-  const k = getal(p.k) > 0 ? +p.k : null;
-  if (!k) aanname.push("kalibratie onbekend");
-  return { naam: String(p.naam || `${p.uren} uur`), uren: +p.uren, L, reset, begin: reset - L, pct: Math.min(100, Math.max(0, pct)), k: k || 1, kBekend: !!k, aanname };
+// v234: een periode = aantal × eenheid (uur, dag, week, maand, jaar). Het resetmoment komt (op volgorde):
+//   1. eigen: jouw resetregel (p.eigen; herstel of overschrijving): { tijd: "HH:MM", dag?: 0-6 (zo=0), datum?: "YYYY-MM-DD", dagVanMaand?: 1-31, utc?: bool }
+//   2. gebruik: wat de agent meldt (Claude Code: five_hour ↔ 5 uur, seven_day ↔ 1 week), schuift vanzelf mee
+//   3. opgeslagen: een eerder bewaard resetmoment (v232/v233: p.reset)
+//   4. aanname: de periode begint nu (staat er dan bij)
+export const EENHEDEN = { uur: 1, dag: 24, week: 168, maand: 730, jaar: 8766 };   // uren (maand/jaar gemiddeld; alleen voor 'uren' en de standaarden)
+/** Oude periodes (v232/v233: alleen 'uren') → aantal + eenheid */
+export function eenheidVan(p) {
+  if (EENHEDEN[p?.eenheid] && getal(p.aantal) > 0) return { aantal: +p.aantal, eenheid: p.eenheid };
+  const u = getal(p?.uren) || 0;
+  if (u > 0 && u % 168 === 0) return { aantal: u / 168, eenheid: "week" };
+  if (u > 0 && u % 24 === 0) return { aantal: u / 24, eenheid: "dag" };
+  return { aantal: u > 0 ? u : 1, eenheid: "uur" };
 }
-/** Instelling van een agent + de laatste stand die de agent zelf meldde (aiGebruik five_hour/seven_day) → periodes voor nu */
+/** Welke stand uit 'gebruik' bij deze periode hoort (of null) */
+export const gebruikSleutel = (p) => { const e = eenheidVan(p); return e.eenheid === "uur" && e.aantal === 5 ? "five_hour" : e.eenheid === "week" && e.aantal === 1 ? "seven_day" : null; };
+/** Moment k stappen na anker A (ms), in jouw tijd of UTC; maanden/jaren met de dag ingekort (31 jan + 1 maand = 28/29 feb) */
+function stap(A, e, k, utc) {
+  if (e.eenheid === "uur") return A + k * e.aantal * UUR;
+  const d = new Date(A), G = utc ? "UTC" : "";
+  if (e.eenheid === "dag" || e.eenheid === "week") { d[`set${G}Date`](d[`get${G}Date`]() + k * e.aantal * (e.eenheid === "week" ? 7 : 1)); return +d; }
+  const mnd = k * e.aantal * (e.eenheid === "jaar" ? 12 : 1), dag = d[`get${G}Date`]();
+  d[`set${G}Date`](1); d[`set${G}Month`](d[`get${G}Month`]() + mnd);
+  const lengte = new Date(Date.UTC(d[`get${G}FullYear`](), d[`get${G}Month`]() + 1, 0)).getUTCDate();
+  d[`set${G}Date`](Math.min(dag, lengte)); return +d;
+}
+/** Eerste reset na nu (en het begin van de lopende periode) vanaf anker A */
+function rondNu(A, e, nu, utc) {
+  const L = e.aantal * EENHEDEN[e.eenheid] * UUR;
+  let k = Math.floor((nu - A) / L);
+  while (stap(A, e, k, utc) <= nu) k++;
+  while (stap(A, e, k - 1, utc) > nu) k--;
+  return { reset: stap(A, e, k, utc), begin: stap(A, e, k - 1, utc) };
+}
+/** Anker (ms) uit jouw resetregel */
+export function ankerUitRegel(r, e, nu) {
+  const utc = !!r?.utc, G = utc ? "UTC" : "";
+  const [hh, mm] = /^\d{1,2}:\d{2}$/.test(r?.tijd || "") ? r.tijd.split(":").map(Number) : [0, 0];
+  const mk = (y, mo, d) => utc ? Date.UTC(y, mo, d, hh, mm) : +new Date(y, mo, d, hh, mm);
+  const n = new Date(nu), datum = /^\d{4}-\d{2}-\d{2}$/.test(r?.datum || "") ? r.datum.split("-").map(Number) : null;
+  const vandaag = [n[`get${G}FullYear`](), n[`get${G}Month`](), n[`get${G}Date`]()];
+  const meer = e.aantal > 1;
+  if (e.eenheid === "uur" || (e.eenheid === "dag" && !meer)) return mk(...vandaag);
+  if (e.eenheid === "week") {
+    const basis = meer && datum ? [datum[0], datum[1] - 1, datum[2]] : vandaag, b = new Date(mk(...basis));
+    const wd = b[`get${G}Day`](), doel = Number.isInteger(+r?.dag) ? +r.dag : wd;
+    // meer weken: die dag in de week (ma-zo) van de opgegeven datum; 1 week: de laatste keer (rondNu schuift door)
+    return meer ? mk(basis[0], basis[1], basis[2] - (wd + 6) % 7 + (doel + 6) % 7) : mk(basis[0], basis[1], basis[2] + ((doel - wd + 7) % 7) - 7);
+  }
+  if (e.eenheid === "maand" && !meer) {
+    const dvm = Math.min(31, Math.max(1, Math.round(+r?.dagVanMaand || 1)));
+    const lengte = new Date(Date.UTC(vandaag[0], vandaag[1] + 1, 0)).getUTCDate();
+    return mk(vandaag[0], vandaag[1], Math.min(dvm, lengte));
+  }
+  return datum ? mk(datum[0], datum[1] - 1, datum[2]) : mk(...vandaag);   // dag (meer), maand (meer), jaar: een datum met een reset
+}
+/** Eén periode op moment nu: begin, eerstvolgende reset, verbruik, waar die vandaan komen en wat er is aangenomen.
+ *  g = de stand uit 'gebruik' die bij deze periode hoort ({pct, reset}) met gT = wanneer die binnenkwam */
+export function periodeNu(p, nu, g = null, gT = "") {
+  const e = eenheidVan(p), aanname = [], Lnom = e.aantal * EENHEDEN[e.eenheid] * UUR;
+  let bron, A, utc = false;
+  const gReset = Date.parse(g?.reset || "");
+  if (p.eigen && typeof p.eigen === "object") { bron = "eigen"; utc = !!p.eigen.utc; A = ankerUitRegel(p.eigen, e, nu); }
+  else if (Number.isFinite(gReset)) { bron = "gebruik"; A = gReset; utc = true; }
+  else if (Number.isFinite(Date.parse(p.reset || ""))) { bron = "opgeslagen"; A = Date.parse(p.reset); utc = true; }
+  else { bron = "aanname"; A = nu + Lnom; utc = true; aanname.push("reset onbekend: aangenomen dat de periode nu begint"); }
+  const { reset, begin } = rondNu(A, e, nu, utc);
+  // verbruik: de nieuwste stand (van jou of uit 'gebruik'); van vóór deze periode = weer 0
+  let pct = getal(p.pct), t = Date.parse(p.t || ""), pctBron = "jij";
+  const tg = Date.parse(gT || "");
+  if (g && getal(g.pct) != null && Number.isFinite(tg) && !(tg <= (Number.isFinite(t) ? t : -Infinity))) { pct = +g.pct; t = tg; pctBron = "gebruik"; }
+  if (pct != null && Number.isFinite(t) && t <= begin) pct = 0;
+  if (pct == null) { pct = 0; aanname.push("verbruik onbekend: 0% aangenomen"); pctBron = "aanname"; }
+  const k = getal(p.k) > 0 ? +p.k : null;
+  const naam = String(p.naam || (e.aantal === 1 ? e.eenheid : `${e.aantal} ${e.eenheid === "maand" ? "maanden" : e.eenheid === "jaar" ? "jaar" : e.eenheid + "en"}`));
+  return { naam, ...e, uren: (reset - begin) / UUR, L: reset - begin, reset, begin, pct: Math.min(100, Math.max(0, pct)), k: k || 1, kBekend: !!k, aanname,
+    bron, pctBron, standT: Number.isFinite(t) ? t : null, gebruikT: Number.isFinite(tg) ? tg : null };
+}
+/** Periodes van een agent voor nu. Zonder eigen periodes maar mét 'gebruik' (bijv. Claude Code): vanzelf 5 uur en week. */
 export function budgetVan(cfg, gebruik, nu) {
-  const ps = (Array.isArray(cfg?.periodes) ? cfg.periodes : []).filter(p => +p?.uren > 0).slice(0, 3).map(p => {
-    const g = +p.uren === 5 ? gebruik?.five_hour : +p.uren === 168 ? gebruik?.seven_day : null;
-    // een nieuwere stand van de agent (statusregel van Claude Code) gaat voor op wat jij eerder invulde
-    return g && Date.parse(gebruik?.t || "") > (Date.parse(p.t || "") || 0) ? { ...p, pct: g.pct, ...(g.reset ? { reset: g.reset } : {}), t: gebruik.t } : p;
-  }).map(p => periodeNu(p, nu));
+  let lijst = (Array.isArray(cfg?.periodes) ? cfg.periodes : []).filter(p => (getal(p?.uren) || 0) > 0 || (EENHEDEN[p?.eenheid] && getal(p?.aantal) > 0)).slice(0, 3);
+  const auto = !lijst.length;
+  if (auto) lijst = [["five_hour", { naam: "5 uur", aantal: 5, eenheid: "uur" }], ["seven_day", { naam: "week", aantal: 1, eenheid: "week" }]].filter(([k]) => gebruik?.[k]).map(([, p]) => p);
+  const ps = lijst.map(p => { const sl = gebruikSleutel(p); return { ...periodeNu(p, nu, sl ? gebruik?.[sl] : null, gebruik?.t), auto }; });
   if (!ps.length) return null;
   const hoofd = ps.reduce((a, b) => b.L > a.L ? b : a);
   const venster = ps.filter(p => p.kBekend).reduce((a, b) => !a || b.L < a.L ? b : a, null);
@@ -271,7 +335,7 @@ export function budgetVoorLink(budget) {
     grens: { start_pct: budget.grens.start, eind_pct: budget.grens.eind, tempo_pct_per_dag: budget.grens.tempo, opmaak_uren: budget.grens.opmaak,
       vanaf_uren_voor_eind: Object.fromEntries(Object.entries(budget.grens.vanaf).filter(([, v]) => v != null).map(([kl, v]) => [KLASSEN[kl], v])),
       ...(budget.uitstelTot ? { plannen_en_lager_niet_voor: new Date(budget.uitstelTot).toISOString() } : {}) },
-    periodes: budget.periodes.map(p => ({ naam: p.naam, uren: p.uren, begin: new Date(p.begin).toISOString(), reset: new Date(p.reset).toISOString(),
+    periodes: budget.periodes.map(p => ({ naam: p.naam, aantal: p.aantal, eenheid: p.eenheid, reset_bron: p.bron, uren: Math.round(p.uren * 10) / 10, begin: new Date(p.begin).toISOString(), reset: new Date(p.reset).toISOString(),
       verbruikt_pct: Math.round(p.pct * 10) / 10, punten_per_pct: p.k, over_punten: Math.round((100 - p.pct) * p.k), ...(p.aanname.length ? { aanname: p.aanname } : {}) })) };
 }
 /** plan van één taak op de AI-link */
