@@ -305,7 +305,7 @@ service cloud.firestore {
 
       match /meldingen/{m} {
         function meldingOk(x) {
-          return x.keys().hasOnly(['taak', 'status', 'tekst', 'deeltaken', 'door', 'tijd', 'bericht', 'vraag', 'nieuw', 'wacht', 'gebruik', 'bestand', 'aanhaak'])
+          return x.keys().hasOnly(['taak', 'status', 'tekst', 'deeltaken', 'door', 'tijd', 'bericht', 'vraag', 'nieuw', 'wacht', 'gebruik', 'bestand', 'aanhaak', 'verbruik'])
             && veiligeId(x.taak) && x.tijd is timestamp
             && (!('status' in x) || x.status in ['open', 'bezig', 'beoordelen'])
             && (!('tekst' in x) || (x.tekst is string && x.tekst.size() <= 4000))
@@ -320,7 +320,9 @@ service cloud.firestore {
             // bestand = wat een agent uploadde (JSON: id, naam, grootte, type); zet het doorgeefluik, de app ontsmet het
             && (!('bestand' in x) || (x.bestand is string && x.bestand.size() <= 1000))
             // aanhaak (v181) = hoe de agent aanhaakt: meeluisteren of vaste momenten (JSON; de app controleert het schema)
-            && (!('aanhaak' in x) || (x.aanhaak is string && x.aanhaak.size() <= 1000));
+            && (!('aanhaak' in x) || (x.aanhaak is string && x.aanhaak.size() <= 1000))
+            // verbruik (v232) = wat deze taak werkelijk kostte: JSON {tokens, minuten}; de app ontsmet het
+            && (!('verbruik' in x) || (x.verbruik is string && x.verbruik.size() <= 200));
         }
         allow get, list: if aiSleutelOk();
         // geen nieuwe leesbare meldingen meer bij een grafsteen (die gaan versleuteld naar de brievenbus)

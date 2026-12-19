@@ -45,7 +45,7 @@ async function geefFeed(req, sleutel) {
 
 // ---------- AI-toegang: /ai/<sleutel> ----------
 // GET  → de gedeelde AI-taken (JSON, met uitleg voor de AI) en de meldingen die nog verwerkt moeten worden
-// POST → een melding van de AI: { taak, status?: "open"|"bezig"|"beoordelen", tekst?, deeltaken?: [{ titel, klaar }], vraag? | bericht?, door?, gebruik?, aanhaak? }
+// POST → een melding van de AI: { taak, status?: "open"|"bezig"|"beoordelen", tekst?, deeltaken?: [{ titel, klaar }], vraag? | bericht?, door?, gebruik?, aanhaak?, verbruik? }
 //        gebruik = optioneel hoe vol het tegoed/de limiet van de agent is (zie schoonGebruik); telt niet als "weer bezig"
 // Het doorgeefluik bewaart niets zelf: alles staat in Firestore, waar de beveiligingsregels het formaat afdwingen.
 // v196: /bus/<sleutel> — dezelfde AI-link, maar als versleutelde brievenbus (zie "Versleutelde brievenbus" onderaan)
@@ -71,7 +71,7 @@ async function fsGet(pad) {
  * 'grafsteen' is (alleenBus: true, gezet door de app na de live-gang). Zo werken oude links van agenten na het opruimen gewoon
  * door, zonder dat er nog iets leesbaars in de database staat, en zonder een tweede versie van dit doorgeefluik.
  */
-const WORKER_VERSIE = 216;   // v216: bestanden ook aan de app geven (CORS), om ze naar de eigen map te kopiëren
+const WORKER_VERSIE = 232;   // v216: bestanden ook aan de app geven (CORS), om ze naar de eigen map te kopiëren; v232: veld 'verbruik' in meldingen
 function aiBron(sleutel, f) {
   let inhoud = {}; try { inhoud = JSON.parse(waarde(f.json) || "{}"); } catch {}
   return { soort: "ai", sleutel, f, inhoud,
@@ -121,7 +121,7 @@ async function geefLink(req, sleutel, extra, env, ctx, via) {
     // bestanden bij de taken: elk met een tijdelijke downloadlink (24 uur; lees de link opnieuw voor een verse)
     const bestandenAan = !!(env?.BESTANDEN && env?.TK_SLEUTEL);
     if (bestandenAan) await bestandLinksErbij(inhoud.taken, env, new URL(req.url).origin);
-    return aiJson({ ...inhoud, bijgewerkt: waarde(bron.f.bijgewerkt), wachtend, ...(bron.soort === "bus" ? { versleuteld: true } : {}), kan: ["gebruik", "aanhaak", ...(bestandenAan ? ["bestand"] : [])] });
+    return aiJson({ ...inhoud, bijgewerkt: waarde(bron.f.bijgewerkt), wachtend, ...(bron.soort === "bus" ? { versleuteld: true } : {}), kan: ["gebruik", "aanhaak", "verbruik", ...(bestandenAan ? ["bestand"] : [])] });
   }
   if (req.method !== "POST") return aiJson({ fout: "Alleen GET en POST" }, 405);
   let b;
@@ -177,9 +177,15 @@ function meldingVelden(b, intern = {}) {
     if (!a) return { json: { fout: "aanhaak: geef {\"wijze\": \"luisteraar\"} of {\"wijze\": \"momenten\", \"schema\": \"ma-vr 08:00, 17:00-23:00 elk uur; za-zo 09:00-23:00 elk uur\", \"marge\": 20} (max. 300 tekens: dagen, tijden, - , ; en woorden)" }, status: 400 };
     velden.aanhaak = { stringValue: JSON.stringify(a) };
   }
+  // verbruik (v232): wat déze taak werkelijk kostte (tokens en minuten), om de schatting en de kalibratie van de planning bij te leren
+  if (b.verbruik != null) {
+    const v = schoonVerbruik(b.verbruik);
+    if (!v || b.taak === "algemeen") return { json: { fout: "verbruik: geef bij een taak {\"tokens\": 123456, \"minuten\": 12} (getallen ≥ 0; minstens tokens)" }, status: 400 };
+    velden.verbruik = { stringValue: JSON.stringify(v) };
+  }
   // bestand: alleen het doorgeefluik zelf zet dit (na een upload via POST /ai/<sleutel>/bestand), nooit uit de body van de agent
   if (intern.bestand) velden.bestand = { stringValue: JSON.stringify(intern.bestand).slice(0, 1000) };
-  if (!INHOUD.some(k => k in velden)) return { json: { fout: "Geef minstens status, tekst, deeltaken, vraag, bericht, nieuw, wacht, gebruik of aanhaak mee" }, status: 400 };
+  if (!INHOUD.some(k => k in velden)) return { json: { fout: "Geef minstens status, tekst, deeltaken, vraag, bericht, nieuw, wacht, gebruik, aanhaak of verbruik mee" }, status: 400 };
   return { velden };
 }
 /** Een melding van de AI controleren en opslaan (POST /ai/<sleutel>, en de automatische AI) → { status, json } */
@@ -210,10 +216,17 @@ function binnen20k(l, veld) {
   return t;
 }
 // Velden die een melding inhoud geven ('door' alleen is geen melding)
-const INHOUD = ["status", "tekst", "deeltaken", "bericht", "nieuw", "wacht", "gebruik", "bestand", "aanhaak"];
+const INHOUD = ["status", "tekst", "deeltaken", "bericht", "nieuw", "wacht", "gebruik", "bestand", "aanhaak", "verbruik"];
 /** Firestore-velden van een melding met alléén informatie (gebruik en/of aanhaak; geen status, tekst, vraag, wacht …): telt
  *  nergens mee als activiteit en staat niet in 'wachtend' */
-const INFO = ["gebruik", "aanhaak"];
+const INFO = ["gebruik", "aanhaak", "verbruik"];
+/** v232: verbruik van één taak { tokens, minuten? } → schoon of null */
+function schoonVerbruik(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const n = (x, max) => { const g = typeof x === "string" && x.trim() !== "" ? Number(x) : x; return typeof g === "number" && Number.isFinite(g) && g >= 0 ? Math.min(max, Math.round(g)) : null; };
+  const tokens = n(v.tokens, 1e9), minuten = n(v.minuten, 10000);
+  return tokens == null ? null : { tokens, ...(minuten != null ? { minuten } : {}) };
+}
 const alleenGebruik = (v) => INFO.some(k => !!v?.[k]) && !INHOUD.some(k => !INFO.includes(k) && k in v);
 /** Aanhaakwijze van een agent (v181): { wijze: "luisteraar" } of { wijze: "momenten", schema: "<tekst>", marge? } → schoon of null */
 function schoonAanhaak(a) {
@@ -931,7 +944,7 @@ export default {
     if (!HERKOMST.includes(origin)) return new Response("Niet toegestaan", { status: 403, headers: cors });
     if (req.method === "OPTIONS") return new Response(null, { headers: { ...cors, "Access-Control-Allow-Methods": "GET, POST", "Access-Control-Allow-Headers": "Content-Type, Authorization", "Access-Control-Max-Age": "600" } });
     // v197: de app vraagt wat dit doorgeefluik kan (bijv. of oude /ai-links op de brievenbus terugvallen; pas dan ruimt hij op)
-    if (new URL(req.url).pathname === "/versie") return new Response(JSON.stringify({ versie: WORKER_VERSIE, kan: ["bus", "bus-sein", "bus-auto", "bus-bestand", "ai-naar-bus", "handmatig", "sein-body", "feed-hash", "bestand-cors"] }), { headers: { ...cors, "Content-Type": "application/json" } });
+    if (new URL(req.url).pathname === "/versie") return new Response(JSON.stringify({ versie: WORKER_VERSIE, kan: ["bus", "bus-sein", "bus-auto", "bus-bestand", "ai-naar-bus", "handmatig", "sein-body", "feed-hash", "bestand-cors", "verbruik"] }), { headers: { ...cors, "Content-Type": "application/json" } });
     const gpad = new URL(req.url).pathname.match(/^\/google\/(status|ruil|vernieuw)$/);
     if (gpad) { try { return await geefGoogle(req, gpad[1], env, cors); } catch (e) { return new Response(JSON.stringify({ fout: "Doorgeefluik: " + String(e?.message || e).slice(0, 200) }), { status: 502, headers: { ...cors, "Content-Type": "application/json" } }); } }
     const bapp = new URL(req.url).pathname.match(/^\/bestand(?:\/(link|weg))?$/);

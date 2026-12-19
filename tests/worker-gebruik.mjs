@@ -85,12 +85,28 @@ if (r.json.gebruik) fout("melding zonder gebruik zegt gebruik: true");
 aiDoc = { json: fsVeld(JSON.stringify({ agent: "Claude", taken: [] })), bijgewerkt: fsVeld(new Date().toISOString()) };
 let res = await W.geefAi(new Request("https://x/ai/" + SL), SL, undefined, {}, {});
 let j = await res.json();
-if (!Array.isArray(j.kan) || !j.kan.includes("gebruik")) fout("GET mist kan: ['gebruik']");
+if (!Array.isArray(j.kan) || !j.kan.includes("gebruik") || !j.kan.includes("verbruik")) fout("GET mist kan: ['gebruik', 'verbruik']");
 if (j.wachtend.length !== 2) fout(`GET wachtend: ${j.wachtend.length} (verwacht 2: alleen de twee met status)`);
 // POST via de route zelf
 res = await W.geefAi(new Request("https://x/ai/" + SL, { method: "POST", body: JSON.stringify({ taak: "algemeen", door: "Claude Code", gebruik: { dienst: "claude", seven_day: { pct: 61 } } }) }), SL, undefined, {}, {});
 j = await res.json();
 if (res.status !== 200 || j.gebruik !== true) fout(`POST gebruik via route: ${res.status} ${JSON.stringify(j)}`);
+
+// ---------- 3b. v232: verbruik van één taak (tokens, minuten) ----------
+{
+  const voor = docs.size;
+  r = await W.meldingOpslaan(SL, { taak: "t9", door: "Claude", verbruik: { tokens: "152345.7", minuten: 12.4, extra: P } });
+  const f = [...docs.values()].at(-1), v = f?.verbruik ? JSON.parse(f.verbruik.stringValue) : null;
+  if (r.status !== 200 || !v || v.tokens !== 152346 || v.minuten !== 12 || Object.keys(v).length !== 2 || f.verbruik.stringValue.length > 200) fout(`verbruik niet goed opgeslagen: ${JSON.stringify(r)} ${JSON.stringify(f)}`);
+  if (!W.alleenGebruik(f)) fout("verbruik alleen telt niet als informatie (zou 'wachtend' worden)");
+  for (const b of [{ tokens: -1 }, { minuten: 5 }, "veel", [1], { tokens: "x" }])
+    if ((await W.meldingOpslaan(SL, { taak: "t9", verbruik: b })).status !== 400) fout(`ongeldig verbruik geaccepteerd: ${JSON.stringify(b)}`);
+  if ((await W.meldingOpslaan(SL, { taak: "algemeen", verbruik: { tokens: 5 } })).status !== 400) fout("verbruik zonder taak geaccepteerd");
+  if ((await W.meldingOpslaan(SL, { taak: "t9", verbruik: { tokens: 1e15 } })).status !== 200 || JSON.parse([...docs.values()].at(-1).verbruik.stringValue).tokens !== 1e9) fout("verbruik niet begrensd");
+  r = await W.meldingOpslaan(SL, { taak: "t9", status: "beoordelen", tekst: "klaar", verbruik: { tokens: 1000, minuten: 3 } });
+  if (r.status !== 200 || W.alleenGebruik([...docs.values()].at(-1))) fout("status + verbruik: niet opgeslagen of ten onrechte 'alleen informatie'");
+  for (const id of [...docs.keys()].slice(voor)) docs.delete(id);   // de telling van 'wachtend' hieronder niet veranderen
+}
 
 // ---------- 4. automatische AI: limieten en tokens meten ----------
 const taak = { id: "t1", titel: "Iets", status: "open" };

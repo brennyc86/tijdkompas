@@ -7,6 +7,7 @@
 //   T7     grenzen (titel, omschrijving, notitie, links, mensen, uitnodigingen, koerstitel) — en grote maar geldige data mag wél
 //   v161   bestanden bij taken: hooguit 30 per taak; melding van een agent met 'bestand' (zet het doorgeefluik)
 //   v181   melding met 'aanhaak' (hoe de agent aanhaakt; zet het doorgeefluik)
+//   v232   melding met 'verbruik' (tokens en minuten van één taak)
 //
 // Draaien (Java + emulator nodig):
 //   lokaal:   java -jar cloud-firestore-emulator-v1.22.0.jar --host 127.0.0.1 --port 8181 &
@@ -222,6 +223,10 @@ await zaai(FAMILIE);
     aanhaak: JSON.stringify({ wijze: "momenten", schema: "ma-vr 08:00, 17:00-23:00 elk uur; za-zo 09:00-23:00 elk uur", marge: 20 }) }));
   await mag("v181: 'aanhaak' op de grens (1000)", () => setDoc(M("ma2"), { taak: "algemeen", tijd: Timestamp.now(), aanhaak: tekst(1000) }));
   await magNiet("v181: te lange 'aanhaak' (1001)", () => setDoc(M("ma3"), { taak: "algemeen", tijd: Timestamp.now(), aanhaak: tekst(1001) }));
+  await mag("v232: melding met 'verbruik' (tokens en minuten van een taak)", () => setDoc(M("mv1"), { taak: "t1", door: "Claude", tijd: Timestamp.now(), verbruik: JSON.stringify({ tokens: 152346, minuten: 12 }) }));
+  await mag("v232: 'verbruik' op de grens (200)", () => setDoc(M("mv2"), { taak: "t1", tijd: Timestamp.now(), verbruik: tekst(200) }));
+  await magNiet("v232: te lang 'verbruik' (201)", () => setDoc(M("mv3"), { taak: "t1", tijd: Timestamp.now(), verbruik: tekst(201) }));
+  await magNiet("v232: 'verbruik' geen tekst", () => setDoc(M("mv4"), { taak: "t1", tijd: Timestamp.now(), verbruik: { tokens: 5 } }));
   await magNiet("v181: 'aanhaak' als object", () => setDoc(M("ma4"), { taak: "algemeen", tijd: Timestamp.now(), aanhaak: { wijze: "momenten" } }));
   await magNiet("T1: melding die afvinkt (status klaar)", () => setDoc(M("m4"), meld({ status: "klaar" })));
   await magNiet("T1: melding met te lange tekst (4001)", () => setDoc(M("m5"), meld({ tekst: tekst(4001) })));
