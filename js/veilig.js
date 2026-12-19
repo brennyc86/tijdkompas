@@ -187,7 +187,10 @@ export function veiligAiPlanInst(a) {
     for (const [n, max] of [["start", 100], ["tempo", 100], ["eind", 100], ["opmaak", 24 * 366]]) { const v = getalOk(g[n], max); if (v != null) grens[n] = v; }
     const vanaf = Object.fromEntries(Object.entries(obj(g.vanaf)).filter(([kl]) => /^[2-6]$/.test(kl)).map(([kl, v]) => [kl, getalOk(v, 24 * 366)]).filter(([, v]) => v != null));
     if (Object.keys(vanaf).length) grens.vanaf = vanaf;
-    return [k, { periodes, ...(Object.keys(grens).length ? { grens } : {}), ...(isoTijd(c.uitstelTot) ? { uitstelTot: isoTijd(c.uitstelTot) } : {}) }];
+    // v236: nachtvenster
+    const nc = obj(c.nacht), nacht = { ...(nc.aan === false ? { aan: false } : {}), ...(/^\d{1,2}:\d{2}$/.test(nc.van || "") ? { van: nc.van } : {}), ...(/^\d{1,2}:\d{2}$/.test(nc.tot || "") ? { tot: nc.tot } : {}),
+      ...(getalOk(nc.pct, 100) != null ? { pct: getalOk(nc.pct, 100) } : {}), ...(typeof nc.tz === "string" && /^[A-Za-z][A-Za-z0-9_+\/-]{0,59}$/.test(nc.tz) ? { tz: nc.tz } : {}) };
+    return [k, { periodes, ...(Object.keys(nacht).length ? { nacht } : {}), ...(Object.keys(grens).length ? { grens } : {}), ...(isoTijd(c.uitstelTot) ? { uitstelTot: isoTijd(c.uitstelTot) } : {}) }];
   }));
 }
 

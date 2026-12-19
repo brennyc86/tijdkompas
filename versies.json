@@ -1,6 +1,11 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 236, "datum": "2026-12-19", "wijzigingen": [
+      "Planning van AI-taken: Plannen, Delegeren en lager gaan nu 's nachts (standaard 23:00–07:00 in jouw tijdzone), hooguit ±10% van de week per nacht (bij ±2% per taak zo'n 5 taken). Overdag blijft er ruimte voor Doen; Doen begint nog steeds meteen.",
+      "Vanaf de opmaakfase (standaard ±40 uur vóór de reset, bij een reset op zaterdag 13:00 vanaf donderdagavond) mag het meer, ook overdag, om de laatste tokens op te maken. Nachtvenster, % per nacht en de opmaakfase zijn per agent in te stellen onder ⚙️ Periodes → Meer instellingen.",
+      "De planning rekent telkens opnieuw met je huidige verbruik. Zit je hoger dan verwacht (bijv. al 70%), dan schuift alles meteen naar het eerste moment waarop de grens dat toelaat; een taak valt nooit weg, maar gaat zo nodig naar de volgende periode, met de reden erbij. Uitleg onder 'ⓘ Hoe plant dit?'."
+    ] },
     { "v": 235, "datum": "2026-12-19", "wijzigingen": [
       "Planning van AI-taken: Plannen en Delegeren worden weer over de week gespreid in plaats van allemaal vanavond. Zolang Tijdkompas nog niet weet hoeveel een taak van je week kost (kalibratie), neemt hij aan dat een gemiddelde taak ±2% van de week kost (dat staat bij de taak); daarvoor telde de grootte als 0, waardoor alles meteen paste.",
       "Doen gaat nog steeds meteen. Het venster van 5 uur is alleen een plafond: past een taak er niet meer in, dan wacht hij op het volgende venster."

@@ -176,23 +176,73 @@ export function grensVan(cfg, L) {
   const c = cfg?.grens || {}, dagen = L / (24 * UUR), n = (v, min, max, std) => getal(v) != null ? Math.min(max, Math.max(min, +v)) : std;
   const vanaf = {};
   for (const kl of [2, 3, 4, 5, 6]) { const v = getal(c.vanaf?.[kl]); vanaf[kl] = v != null ? Math.max(0, v) : kl >= 5 ? Math.round(0.24 * L / UUR) : null; }
-  return { start: n(c.start, 0, 100, 5), eind: n(c.eind, 1, 100, 98), tempo: n(c.tempo, 0, 100, Math.round(Math.min(100, 70 / Math.max(dagen, 1e-9)) * 10) / 10),
-    opmaak: n(c.opmaak, 0, L / UUR, Math.round(0.18 * L / UUR)), vanaf };
+  const tempo = n(c.tempo, 0, 100, Math.round(Math.min(100, 70 / Math.max(dagen, 1e-9)) * 10) / 10);
+  // v236: nachtvenster (in de tijdzone van de gebruiker): Plannen en lager alleen 's nachts, per nacht hooguit nacht.pct % (standaard
+  // = het tempo per dag, bij een week 10%). Alleen bij een hoofdperiode van minstens een dag. Opmaakfase standaard ±24% vóór het eind
+  // (bij een week ±40 uur: do-avond bij een reset op za); daarin mag het ook overdag en meer.
+  const nc = cfg?.nacht || {}, tijd = (x, std) => /^\d{1,2}:\d{2}$/.test(x || "") ? x : std;
+  const nacht = { aan: nc.aan !== false && dagen >= 1, van: tijd(nc.van, "23:00"), tot: tijd(nc.tot, "07:00"), pct: n(nc.pct, 0, 100, tempo),
+    tz: typeof nc.tz === "string" && nc.tz ? nc.tz : (Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC") };
+  return { start: n(c.start, 0, 100, 5), eind: n(c.eind, 1, 100, 98), tempo, opmaak: n(c.opmaak, 0, L / UUR, Math.round(0.24 * L / UUR)), vanaf, nacht };
+}
+// ---------- v236: tijd in een tijdzone en de nachten van een periode ----------
+const fmts = new Map();
+function lokaal(ms, tz) {
+  let f = fmts.get(tz);
+  if (!f) { try { f = new Intl.DateTimeFormat("en-CA", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }); }
+    catch { f = new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }); }
+    fmts.set(tz, f); }
+  const o = Object.fromEntries(f.formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+  return { y: +o.year, m: +o.month - 1, d: +o.day, hh: +o.hour % 24, mm: +o.minute };
+}
+/** Lokale datum en tijd in tijdzone tz → ms (ook over de zomertijd heen) */
+export function lokaalNaarMs(y, m, d, hh, mm, tz) {
+  const doel = Date.UTC(y, m, d, hh, mm); let t = doel;
+  for (let i = 0; i < 3; i++) { const p = lokaal(t, tz); t += doel - Date.UTC(p.y, p.m, p.d, p.hh, p.mm); }
+  return t;
+}
+/** Alle nachten [start, eind] die (deels) in [begin, eind) vallen */
+export function nachten(begin, eind, nacht) {
+  const [vh, vm] = nacht.van.split(":").map(Number), [th, tm] = nacht.tot.split(":").map(Number), over = th * 60 + tm <= vh * 60 + vm ? 1 : 0;
+  const p = lokaal(begin - 864e5, nacht.tz), uit = [];
+  for (let i = 0; i < 800; i++) {
+    const s = lokaalNaarMs(p.y, p.m, p.d + i, vh, vm, nacht.tz); if (s >= eind) break;
+    const e = lokaalNaarMs(p.y, p.m, p.d + i + over, th, tm, nacht.tz); if (e > begin) uit.push([s, e]);
+  }
+  return uit;
+}
+/** De verbruiksgrens van één periode: op(t) = hoeveel % er op t verbruikt mag zijn; t0 = begin van de opmaakfase.
+ *  Met nachtvenster: start % + nacht.pct % per begonnen nacht (stapjes), vanaf t0 oplopend naar eind %. Zonder: start % + tempo %/dag. */
+export function maakGrens(g, begin, eind) {
+  const t0 = Math.max(begin, eind - g.opmaak * UUR), N = g.nacht?.aan ? nachten(begin, eind, g.nacht) : null;
+  const lijn = (x) => N ? Math.min(g.eind, g.start + g.nacht.pct * N.filter(([s]) => s <= x).length)
+    : Math.min(g.eind, g.start + g.tempo * Math.max(0, x - begin) / (24 * UUR));
+  const op = (t) => { if (t <= t0) return lijn(t); const v = lijn(t0); return Math.min(g.eind, v + (g.eind - v) * Math.min(1, (t - t0) / Math.max(1, eind - t0))); };
+  /** Eerste moment ≥ van waarop de grens minstens v % is (binnen [van, tot]); null = niet */
+  const zoek = (van, tot, v) => {
+    if (van > tot) return null;
+    if (op(van) >= v - 1e-9) return van;
+    if (op(tot) < v - 1e-9) return null;
+    let a = van, b = tot;
+    for (let i = 0; i < 40; i++) { const m = (a + b) / 2; if (op(m) >= v - 1e-9) b = m; else a = m; }
+    return b;
+  };
+  /** Vroegste start ≥ van voor een taak van e % als er al v % verwacht is verbruikt. Met nachtvenster: in een nacht vóór de
+   *  opmaakfase (met hooguit nacht.pct % per nacht: 'gebruikt' per nacht), anders in de opmaakfase (ook overdag). → { s, nacht } of null */
+  const vroegste = (van, v, e, gebruikt = new Map()) => {
+    if (!N) { const s = zoek(van, eind, v); return s == null ? null : { s, nacht: -1 }; }
+    for (let i = 0; i < N.length; i++) {
+      const [ns, ne] = N[i], s = Math.max(ns, van);
+      if (ns >= t0 || s >= t0) break;
+      if (s >= Math.min(ne, t0) || (gebruikt.get(i) || 0) + e > g.nacht.pct + 1e-9 || op(s) < v - 1e-9) continue;
+      return { s, nacht: i };
+    }
+    const s = zoek(Math.max(van, t0), eind, v); return s == null ? null : { s, nacht: -1 };
+  };
+  return { op, t0, nachten: N, vroegste };
 }
 /** Hoeveel % van de hoofdperiode er op moment t verbruikt mag zijn (periode van begin tot eind) */
-export function grensOp(g, begin, eind, t) {
-  const t0 = Math.max(begin, eind - g.opmaak * UUR), lijn = (x) => Math.min(g.eind, g.start + g.tempo * Math.max(0, x - begin) / (24 * UUR));
-  if (t <= t0) return lijn(t);
-  const v = lijn(t0); return Math.min(g.eind, v + (g.eind - v) * Math.min(1, (t - t0) / Math.max(1, eind - t0)));
-}
-/** Eerste moment ≥ van waarop de grens minstens v % is (null = niet vóór het eind) */
-function grensVanaf(g, begin, eind, van, v) {
-  if (grensOp(g, begin, eind, van) >= v - 1e-9) return van;
-  if (grensOp(g, begin, eind, eind) < v - 1e-9) return null;
-  let a = van, b = eind;
-  for (let i = 0; i < 40; i++) { const m = (a + b) / 2; if (grensOp(g, begin, eind, m) >= v - 1e-9) b = m; else a = m; }
-  return b;
-}
+export const grensOp = (g, begin, eind, t) => maakGrens(g, begin, eind).op(t);
 
 // ---------- plannen ----------
 /** Volgorde: 0 jouw "nu" · 1 Doen · 2 deadline in deze of de volgende periode (Delegeren) · 3 Plannen · 4 Delegeren · 5 Schrappen · 6 zout */
@@ -266,7 +316,7 @@ export function planAgent(taken, budget, nu, maxPeriodes = 8, opties = {}) {
     let tot = U;
     for (const o of open) {
       if (eigen(o.x) > 100) { uit.set(o.x.id, { stand: hand(o.x) || "gepland", start: null, maxProcent: 0, punten: o.x.punten, minuten: o.x.minuten, periode: -1, klasse: o.kl, reden: "groter dan een hele periode: splits de taak", handmatig: !!hand(o.x) }); continue; }
-      if (tot + eigen(o.x) <= (o.kl <= 1 ? 100 : G.eind) + 1e-9) { gekozen.push(o); tot += eigen(o.x); } else rest.push(o);
+      if (tot + eigen(o.x) <= (o.kl <= 1 ? 100 : G.eind) + 1e-9) { gekozen.push(o); tot += eigen(o.x); } else { o.door = true; rest.push(o); }
     }
     // 2. uiterlijk beginnen (van achter naar voren): eind van de periode min marge, of de deadline
     const laag = gekozen.filter(o => o.kl >= 2);
@@ -277,7 +327,9 @@ export function planAgent(taken, budget, nu, maxPeriodes = 8, opties = {}) {
       const dl = dlEind(o.x), e = Math.min(grensT, dl ?? Infinity);
       uiterlijk.set(o, e - effMax(o.x)); grensT = e - effMax(o.x);
     }
-    // 3. vooruit: Doen meteen; de rest zodra de grens het toelaat (en niet vóór het vanaf-moment of je uitstel)
+    // 3. vooruit: Doen meteen; de rest zodra de grens het toelaat (v236: 's nachts, hooguit nacht.pct % per nacht; in de opmaakfase
+    //    ook overdag), en niet vóór het vanaf-moment of je uitstel
+    const GR = maakGrens(G, begin, eind), perNacht = new Map();
     let cur = start0, winEind = V ? (i === 0 ? V.reset : -Infinity) : 0, winOver = V ? (i === 0 ? (100 - V.pct) * kv : 0) : 0;
     for (const o of gekozen) {
       const x = o.x, e = eigen(x);
@@ -285,14 +337,25 @@ export function planAgent(taken, budget, nu, maxPeriodes = 8, opties = {}) {
       if (o.kl >= 2) {
         const va = G.vanaf[o.kl] != null ? eind - G.vanaf[o.kl] * UUR : -Infinity;
         const vroegst = Math.max(cur, va, o.kl >= 2 && budget.uitstelTot ? budget.uitstelTot : -Infinity);
-        const opGrens = grensVanaf(G, begin, eind, vroegst, U + e);
+        const vr = GR.vroegste(vroegst, U + e, e, perNacht), opGrens = vr?.s ?? null;
         const laatst = uiterlijk.get(o);
-        if (opGrens == null && !(laatst >= vroegst)) { rest.push(o); continue; }
+        if (opGrens == null && !(laatst >= vroegst)) { o.door = true; rest.push(o); continue; }
         s = opGrens == null ? laatst : laatst >= vroegst ? Math.min(opGrens, laatst) : opGrens;
+        const inNacht = vr && s === opGrens && vr.nacht >= 0;
+        if (inNacht) o.nacht = vr.nacht;
+        // het verbruik zelf hield hem tegen (niet het nachtvenster of de ruimte per nacht): de eerste mogelijke plek liet de grens niet toe
+        const eerste = GR.nachten ? GR.nachten.find(([ns, ne]) => ne > vroegst && ns < GR.t0) : null, plek = eerste ? Math.max(eerste[0], vroegst) : vroegst;
+        const nuPct = i === 0 ? H.pct : 0;   // het echte verbruik van nu (niet wat de planning verwacht)
+        const teHoog = vr && s === opGrens && s > plek + MIN && GR.op(plek) < nuPct + e - 1e-9;
         reden = s === vroegst && budget.uitstelTot && vroegst === budget.uitstelTot ? "uitgesteld tot jouw moment"
           : s === vroegst && vroegst === va ? `pas vanaf ${G.vanaf[o.kl]} uur vóór het eind`
-          : s > cur + MIN ? (opGrens != null && s === opGrens ? "wacht tot de verbruiksgrens het toelaat" : "laatste moment om het nog af te krijgen")
+          : s !== opGrens ? "laatste moment om het nog af te krijgen"
+          : teHoog ? `verbruik (${Math.round(nuPct)}%) al boven de grens van nu: pas als de grens het toelaat${s >= GR.t0 ? " (opmaakfase)" : ""}`
+          : inNacht ? "'s nachts, zodat er overdag ruimte is voor Doen"
+          : s >= GR.t0 ? "opmaakfase: de laatste tokens van de periode opmaken"
+          : s > cur + MIN ? "wacht tot de verbruiksgrens het toelaat"
           : o.kl === 2 ? "deadline in deze of de volgende periode" : "past nu binnen de grens";
+        if (o.door) reden = `paste niet meer in de vorige periode · ${reden}`;
         reden += zk;
       }
       if (V) {                                                           // past het niet meer in dit venster: wachten op het volgende
@@ -300,9 +363,10 @@ export function planAgent(taken, budget, nu, maxPeriodes = 8, opties = {}) {
         if (x.punten > winOver && x.punten <= 100 * kv) { s = winEind; winEind = s + V.L; winOver = 100 * kv; }
         winOver = Math.max(0, winOver - x.punten);
       }
-      if (o.kl >= 2 && s + eff(x) > eind) { rest.push(o); continue; }  // komt niet meer af in deze periode
+      if (o.kl >= 2 && s + eff(x) > eind) { o.door = true; rest.push(o); continue; }  // komt niet meer af in deze periode
+      if (o.nacht != null) { perNacht.set(o.nacht, (perNacht.get(o.nacht) || 0) + e); delete o.nacht; }
       // maximum %: bij Doen alleen 'het moet passen'; anders de grens op het startmoment (min deze taak), nooit onder wat al verwacht is
-      const maxProcent = maxHand(x) ?? Math.max(0, Math.floor(o.kl <= 1 ? 100 - e : Math.max(grensOp(G, begin, eind, s) - e, U)));
+      const maxProcent = maxHand(x) ?? Math.max(0, Math.floor(o.kl <= 1 ? 100 - e : Math.max(GR.op(s) - e, U)));
       uit.set(x.id, { stand: o.kl === 0 ? "nu" : "gepland", start: r5(Math.max(s, nu)), maxProcent, punten: x.punten, minuten: x.minuten, periode: i, klasse: o.kl, reden, handmatig: o.kl === 0 });
       U += e; cur = s + eff(x);
     }
@@ -341,6 +405,8 @@ export function budgetVoorLink(budget) {
   if (!budget) return { ingesteld: false, eenheid: "punten (1 punt ≈ 1000 tokens)", uitleg: "Geen periodes ingesteld voor deze agent: plan = alleen een volgorde, zonder grens (maxProcent null). De eigenaar moet eerst de periodes invullen." };
   return { ingesteld: true, eenheid: "punten (1 punt ≈ 1000 tokens)", hoofdperiode: budget.hoofd.naam, ...(budget.geenK ? { kalibratie_onbekend: true } : {}),
     grens: { start_pct: budget.grens.start, eind_pct: budget.grens.eind, tempo_pct_per_dag: budget.grens.tempo, opmaak_uren: budget.grens.opmaak,
+      opmaak_vanaf: new Date(Math.max(budget.hoofd.begin, budget.hoofd.reset - budget.grens.opmaak * UUR)).toISOString(),
+      nacht: budget.grens.nacht.aan ? { van: budget.grens.nacht.van, tot: budget.grens.nacht.tot, max_pct_per_nacht: budget.grens.nacht.pct, tijdzone: budget.grens.nacht.tz } : null,
       vanaf_uren_voor_eind: Object.fromEntries(Object.entries(budget.grens.vanaf).filter(([, v]) => v != null).map(([kl, v]) => [KLASSEN[kl], v])),
       ...(budget.uitstelTot ? { plannen_en_lager_niet_voor: new Date(budget.uitstelTot).toISOString() } : {}) },
     periodes: budget.periodes.map(p => ({ naam: p.naam, aantal: p.aantal, eenheid: p.eenheid, reset_bron: p.bron, uren: Math.round(p.uren * 10) / 10, begin: new Date(p.begin).toISOString(), reset: new Date(p.reset).toISOString(),

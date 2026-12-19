@@ -1716,7 +1716,8 @@ function aiPlanBlok(agenten) {
         + `<button type="button" class="knop klein" data-aipstand="${esc(t.aid)}">Stand bewaren</button>`
       : `<span class="aipwaarsch">⚠️ Stel eerst de periodes in (⚙️ Periodes): zonder periodes is er alleen een volgorde, geen grens en geen max %.</span>`;
     // v233: de verbruiksgrens van nu en je uitstel (alles vanaf Plannen niet vóór een moment)
-    const grensNu = b ? `<span class="hint aipgrens" title="Plannen en lager beginnen pas als het verbruik daaronder blijft; de grens loopt op tot ${b.grens.eind}% vlak voor de reset">grens nu ${Math.floor(grensOp(b.grens, b.hoofd.begin, b.hoofd.reset, Date.now()))}% · +${b.grens.tempo}%/dag · ${b.grens.eind}% vóór de reset</span>` : "";
+    const N = b?.grens.nacht, opm = b ? Math.max(b.hoofd.begin, b.hoofd.reset - b.grens.opmaak * 36e5) : 0;
+    const grensNu = b ? `<span class="hint aipgrens" title="Plannen en lager beginnen pas als het verbruik daaronder blijft; de grens loopt op tot ${b.grens.eind}% vlak voor de reset">grens nu ${Math.floor(grensOp(b.grens, b.hoofd.begin, b.hoofd.reset, Date.now()))}% · ${N.aan ? `'s nachts ${esc(N.van)}–${esc(N.tot)}, max ${N.pct}%/nacht` : `+${b.grens.tempo}%/dag`} · opmaken vanaf ${esc(aiKlok(opm))} · ${b.grens.eind}% vóór de reset</span>` : "";
     const ut = Date.parse(d().instellingen?.aiPlan?.[t.aid]?.uitstelTot || "");
     const uitstel = Number.isFinite(ut) && ut > Date.now()
       ? `<span class="aipuitstel">⏸ Plannen en lager pas vanaf ${esc(aiKlok(ut))} <button type="button" class="knop klein" data-aipuitstel="${esc(t.aid)}">Wijzigen</button></span>`
@@ -1737,6 +1738,8 @@ function aiPlanBlok(agenten) {
   }).join("");
   if (!blokken) return "";
   return `<h3>Planning</h3><div class="paneel aiplan">${blokken}
+    <details class="aipinfo"><summary>ⓘ Hoe plant dit?</summary><p class="hint">Doen begint meteen. Plannen, Delegeren en lager gaan 's nachts (standaard 23:00–07:00, hooguit ±10% van de week per nacht), zodat er overdag ruimte is voor Doen; vanaf de opmaakfase (standaard ±40 uur vóór de reset) mag het meer en ook overdag, om de laatste tokens op te maken.
+      De planning wordt <b>elke keer opnieuw berekend met je huidige verbruik</b>. Zit je hoger dan verwacht (bijv. al 70%), dan schuift alles meteen naar het eerste moment waarop de grens dat toelaat, meestal de opmaakfase. Een taak valt nooit weg: past hij deze periode niet meer, dan gaat hij naar de volgende, met de reden erbij. Een agent begint een taak alleen als het verbruik op dat moment niet boven 'max %' ligt.</p></details>
     <p class="hint" style="margin:8px 0 0">Geschat zonder AI (lengte, signaalwoorden, jouw inschatting van impact en inspanning, eerdere taken); leert bij van wat de agent meldt.
     Volgorde: ${KLASSEN.map((k, i) => `${KLASSE_ICOON[i]} ${esc(k)}`).join(" · ")}. Wat niet past, schuift door naar de volgende periode.</p></div>`;
 }
@@ -1806,7 +1809,13 @@ function grensVelden(c) {
     <small class="hint" style="grid-column:1/-1">Doen gaat altijd door (tot 100%). Leeg = standaard (grijze getallen, relatief aan de langste periode).</small></fieldset>
     <fieldset class="aipper"><legend>Pas vanaf … uur vóór het eind</legend>
     ${[3, 2, 4, 5, 6].map(kl => veld("gvanaf" + kl, esc(KLASSEN[kl]), g.vanaf?.[kl], std.vanaf[kl] ?? "geen", 9999)).join("")}
-    <small class="hint" style="grid-column:1/-1">Bij een week die za 13:00 opnieuw begint, is 40 uur do-avond 21:00.</small></fieldset>`;
+    <small class="hint" style="grid-column:1/-1">Bij een week die za 13:00 opnieuw begint, is 40 uur do-avond 21:00.</small></fieldset>
+    <fieldset class="aipper"><legend>Nachtvenster (Plannen en lager)</legend>
+    <label class="schakel" style="grid-column:1/-1"><input type="checkbox" name="naan" ${c.nacht?.aan === false ? "" : "checked"}> Alleen 's nachts (vóór de opmaakfase)</label>
+    <label class="veld">Van<input type="time" name="nvan" value="${esc(c.nacht?.van || "")}" placeholder="${std.nacht.van}"></label>
+    <label class="veld">Tot<input type="time" name="ntot" value="${esc(c.nacht?.tot || "")}" placeholder="${std.nacht.tot}"></label>
+    ${veld("npct", "Hooguit % per nacht", c.nacht?.pct, std.nacht.pct)}
+    <small class="hint" style="grid-column:1/-1">Tijden in jouw tijdzone (${esc(std.nacht.tz)}). Leeg = 23:00–07:00.</small></fieldset>`;
 }
 /** v233: alles vanaf Plannen (niet Doen) pas na een moment, bijv. woensdag */
 function aiUitstelDialoog(aid) {
@@ -1901,6 +1910,9 @@ function aiBudgetDialoog(aid) {
     for (const x of ["start", "tempo", "eind", "opmaak"]) if (gr[x] == null) delete gr[x];
     if (!Object.keys(gr.vanaf).length) delete gr.vanaf;
     if (Object.keys(gr).length) c.grens = gr; else delete c.grens;
+    // v236: nachtvenster (de tijdzone van dit apparaat gaat mee, zodat elk apparaat en de AI-link hetzelfde rekenen)
+    c.nacht = { ...(f.naan.checked ? {} : { aan: false }), ...(f.nvan.value ? { van: f.nvan.value } : {}), ...(f.ntot.value ? { tot: f.ntot.value } : {}),
+      ...(f.npct.value !== "" ? { pct: Math.max(0, Math.min(100, +f.npct.value)) } : {}), tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" };
     m.close(); bewaar(); aiLater(); render();
   };
   teken();

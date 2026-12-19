@@ -244,6 +244,12 @@ eigenaar stelde alles vanaf Plannen (niet Doen) uit tot dat moment.
           "punten": 120, "minuten": 15, "periode": 0, "volgorde": "Plannen", "reden": "wacht: tot het laatst ruimte voor Doen" }
 ```
 - Begin op `start` (in de toekomst = wachten; `null` = past de komende 8 periodes niet, de eigenaar moet kiezen of splitsen).
+- v236: Plannen en lager staan in een **nachtvenster** (`budget.grens.nacht`: van, tot, max_pct_per_nacht, tijdzone; standaard
+  23:00–07:00, ±10% van de week per nacht); vanaf `budget.grens.opmaak_vanaf` (standaard ±40 uur vóór de reset) mag het ook overdag en
+  meer. De eigenaar ziet in de app dezelfde tijden.
+- De planning wordt **telkens opnieuw berekend** met het huidige verbruik (elke keer dat Tijdkompas de link bijwerkt). Ligt het verbruik
+  hoger dan verwacht, dan schuiven de taken meteen naar het eerste moment waarop de grens dat toelaat; wat deze periode niet meer past,
+  gaat naar de volgende (`periode` 1, `reden` begint met "paste niet meer in de vorige periode"). Een taak valt nooit weg.
 - Begin alleen als het verbruik van de **hoofdperiode** dan niet boven `maxProcent` ligt (v233: de grens op dat moment min de taak zelf;
   `null` = nog geen periodes ingesteld, dan geen grens). Ligt het hoger (er ging meer op aan Doen-taken dan
   gedacht), begin dan niet; Tijdkompas plant hem opnieuw zodra de eigenaar het opent.

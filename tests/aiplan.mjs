@@ -10,7 +10,7 @@ const T = (id, o = {}) => ({ id, type: "taak", titel: id, urgent: false, belangr
 // Claude-achtig: 5-uursvenster (1% = 20 punten) en week (1% = 200 punten), week reset zaterdag 12:00 UTC (alleen voorbeeld)
 const cfg = (weekPct, o = {}) => ({ periodes: [
   { naam: "5 uur", uren: 5, reset: iso(NU + 2 * UUR), pct: 10, t: iso(NU), k: 20 },
-  { naam: "week", uren: 168, reset: "2026-12-19T12:00:00Z", pct: weekPct, t: iso(NU), k: 200 }], reserve: 30, ...o });
+  { naam: "week", uren: 168, reset: "2026-12-19T12:00:00Z", pct: weekPct, t: iso(NU), k: 200 }], nacht: { aan: false }, ...o });   // secties 5-12: zonder nachtvenster (v236)
 const EIND = Date.parse("2026-12-19T12:00:00Z");
 
 console.log("1. schatter");
@@ -134,13 +134,13 @@ console.log("11. zonder budget en op de AI-link");
 console.log("12. v233: oplopende verbruiksgrens, vanaf-moment en uitstellen");
 {
   const begin = NU, reset = NU + 168 * UUR;   // de week begint nu (zoals za 13:00 bij Brendan; alleen een voorbeeld)
-  const c = { periodes: [{ naam: "week", uren: 168, reset: iso(reset), pct: 0, t: iso(NU), k: 200 }] };
+  const c = { periodes: [{ naam: "week", uren: 168, reset: iso(reset), pct: 0, t: iso(NU), k: 200 }], nacht: { aan: false } };
   const b = budgetVan(c, null, NU);
-  ok(b.grens.start === 5 && b.grens.eind === 98 && b.grens.tempo === 10 && b.grens.opmaak === 30 && b.grens.vanaf[5] === 40 && b.grens.vanaf[3] === null, "standaarden relatief aan een week: 5% → 10%/dag → 98%, opmaken 30 uur, lager vanaf 40 uur");
+  ok(b.grens.start === 5 && b.grens.eind === 98 && b.grens.tempo === 10 && b.grens.opmaak === 40 && b.grens.vanaf[5] === 40 && b.grens.vanaf[3] === null, "standaarden relatief aan een week: 5% → 10%/dag → 98%, opmaken 40 uur (v236), lager vanaf 40 uur");
   const bd = budgetVan({ periodes: [{ uren: 24, reset: iso(NU + 24 * UUR), k: 10 }] }, null, NU).grens;
-  ok(bd.tempo === 70 && bd.opmaak === 4 && bd.vanaf[6] === 6, "bij een periode van een dag schalen ze mee");
+  ok(bd.tempo === 70 && bd.opmaak === 6 && bd.vanaf[6] === 6, "bij een periode van een dag schalen ze mee");
   const g = (t) => Math.round(grensOp(b.grens, begin, reset, t));
-  ok(g(NU) === 5 && g(NU + 24 * UUR) === 15 && g(NU + 72 * UUR) === 35 && g(reset - 30 * UUR) === 63 && g(reset) === 98, "grens: 5% nu, 15% na een dag, 98% bij de reset");
+  ok(g(NU) === 5 && g(NU + 24 * UUR) === 15 && g(NU + 72 * UUR) === 35 && g(reset - 30 * UUR) === 68 && g(reset) === 98, "grens: 5% nu, 15% na een dag, 98% bij de reset");
   const pl = planAgent([1, 2, 3, 4, 5].map(i => T("p" + i, { punten: 400, minuten: 20 })), b, NU);   // 2% per taak
   ok(pl.get("p1").start <= NU + 5 * 6e4 && pl.get("p1").maxProcent === 3, `vandaag: max ${pl.get("p1").maxProcent}% (grens 5% min de taak)`);
   ok(pl.get("p2").start <= NU + 5 * 6e4 + 20 * 6e4 && pl.get("p3").start > NU + 2 * UUR && pl.get("p4").start > pl.get("p3").start + 2 * UUR, "Plannen in stapjes: wat boven de grens van nu komt, wacht (de grens loopt 10% per dag op)");
@@ -201,22 +201,62 @@ console.log("15. v235: Brendans echte stand (week 6%, reset za 26 dec 12:00Z; 5 
   const gb = { t: "2026-12-19T14:21:00.000Z", dienst: "claude", five_hour: { pct: 66, reset: "2026-12-19T14:40:00Z" }, seven_day: { pct: 6, reset: "2026-12-26T12:00:00Z" } };
   const P = (id, o = {}) => T(id, { punten: 150, minuten: 15, ...o });
   const taken = [P("doen1", { urgent: true }), ...[1, 2, 3, 4, 5, 6].map(i => P("plan" + i)), P("del1", { urgent: true, belangrijk: false }), P("zout1", { belangrijk: false, impact: false, inspanning: true })];
-  const pl = planAgent(taken, budgetVan({}, gb, nu), nu), st = (id) => pl.get(id).start;
+  const pl = planAgent(taken, budgetVan({ nacht: { tz: "Europe/Amsterdam" } }, gb, nu), nu), st = (id) => pl.get(id).start;
   console.log("    " + [...pl].map(([k, v]) => `${k} ${new Date(v.start).toISOString().slice(5, 16)} max ${v.maxProcent}%`).join(" · "));
   ok(st("doen1") <= nu + 5 * 6e4, "Doen meteen");
-  const vanavond = ["plan1", "plan2", "plan3", "plan4", "plan5", "plan6", "del1"].filter(id => st(id) < Date.parse("2026-12-20T00:00:00Z")).length;
-  ok(vanavond <= 1, `niet alles vanavond (${vanavond} van 7 vóór middernacht; v234: alle 7)`);
-  ok(st("del1") - st("plan1") >= 24 * UUR && st("del1") < Date.parse("2026-12-24T00:00:00Z"), "Plannen en Delegeren gespreid over de komende dagen");
-  ok(pl.get("plan1").maxProcent <= 10 && pl.get("del1").maxProcent > pl.get("plan1").maxProcent, `max % laag aan het begin, oplopend (${pl.get("plan1").maxProcent}% → ${pl.get("del1").maxProcent}%)`);
+  const vanavond = ["plan1", "plan2", "plan3", "plan4", "plan5", "plan6", "del1"].filter(id => st(id) < Date.parse("2026-12-19T22:00:00Z")).length;
+  ok(vanavond === 0, `niet alles vanmiddag (${vanavond} van 7 vóór 23:00 NL; v234: alle 7 tussen 15:00 en 16:30 UTC)`);
+  ok(st("del1") - st("plan1") >= 20 * UUR && st("del1") < Date.parse("2026-12-24T00:00:00Z"), "Plannen en Delegeren gespreid over meerdere nachten");
+  ok(pl.get("plan1").maxProcent <= 15 && pl.get("del1").maxProcent > pl.get("plan1").maxProcent, `max % laag aan het begin, oplopend (${pl.get("plan1").maxProcent}% → ${pl.get("del1").maxProcent}%)`);
   ok(st("zout1") >= Date.parse("2026-12-24T20:00:00Z"), "Zout pas vanaf ±40 uur vóór de weekreset (do 24 dec 20:00Z = 21:00 NL)");
   ok(/aangenomen/.test(pl.get("plan1").reden), "de aanname (kalibratie onbekend) staat in de reden");
-  const dl = planAgent([P("dl", { urgent: true, belangrijk: false, deadline: "2026-12-20" }), ...[1, 2, 3].map(i => P("p" + i))], budgetVan({}, gb, nu), nu);
+  const dl = planAgent([P("dl", { urgent: true, belangrijk: false, deadline: "2026-12-20" }), ...[1, 2, 3].map(i => P("p" + i))], budgetVan({ nacht: { tz: "Europe/Amsterdam" } }, gb, nu), nu);
   ok(dl.get("dl").start + 15 * 6e4 <= Date.parse("2026-12-20T23:59:59"), "met deadline: op tijd vóór de deadline");
   // 5 uur alleen als plafond: met kalibratie en een bijna vol venster schuift een taak naar het volgende venster, maar spreidt niet over vanavond
-  const c = { periodes: [{ aantal: 5, eenheid: "uur", uren: 5, k: 20 }, { aantal: 1, eenheid: "week", uren: 168, k: 200 }] };
+  const c = { periodes: [{ aantal: 5, eenheid: "uur", uren: 5, k: 20 }, { aantal: 1, eenheid: "week", uren: 168, k: 200 }], nacht: { aan: false } };
   const vol = { ...gb, t: "2026-12-19T14:44:00.000Z", five_hour: { pct: 99, reset: "2026-12-19T18:00:00Z" } };
   const pv = planAgent([P("d1", { urgent: true, punten: 100 }), P("d2", { urgent: true, punten: 100 })], budgetVan(c, vol, nu), nu);
   ok(pv.get("d1").start === Date.parse("2026-12-19T18:00:00Z") && pv.get("d2").start === pv.get("d1").start + 15 * 6e4, "venster vol: wacht op het volgende venster; daarna gewoon na elkaar (geen tempo uit het venster)");
+}
+
+console.log("16. v236: nachtvenster, hooguit 10% per nacht, opmaakfase, 70% en tijdzone");
+{
+  const AMS = "Europe/Amsterdam", reset = Date.parse("2026-12-26T12:00:00Z"), t0 = reset - 40 * UUR;   // opmaakfase vanaf do 24 dec 21:00 NL
+  const uurNL = (t) => +new Intl.DateTimeFormat("nl-NL", { timeZone: AMS, hour: "2-digit", hourCycle: "h23" }).format(new Date(t));
+  const inNacht = (t) => uurNL(t) >= 23 || uurNL(t) < 7;
+  const wk = (pct, t, nacht = {}) => budgetVan({ periodes: [{ naam: "week", aantal: 1, eenheid: "week", uren: 168, reset: iso(reset), pct, t: iso(t), k: 200 }], nacht: { tz: AMS, ...nacht } }, null, t);
+  const P = (id, o = {}) => T(id, { punten: 400, minuten: 20, ...o });                 // 400 punten = 2% van de week
+  const nachtVan = (t) => { const d = new Date(t - 7 * UUR); return d.toISOString().slice(0, 10); };
+  // Brendans stand (zie 15): alle Plannen/Delegeren 's nachts, hooguit 10% per nacht
+  { const nu = Date.parse("2026-12-19T14:45:00Z"), gb = { t: "2026-12-19T14:21:00.000Z", five_hour: { pct: 66, reset: "2026-12-19T14:40:00Z" }, seven_day: { pct: 6, reset: "2026-12-26T12:00:00Z" } };
+    const pl = planAgent([P("d", { urgent: true }), ...[1, 2, 3, 4, 5, 6, 7, 8].map(i => P("p" + i))], budgetVan({ nacht: { tz: AMS } }, gb, nu), nu);
+    const ps = [1, 2, 3, 4, 5, 6, 7, 8].map(i => pl.get("p" + i));
+    ok(pl.get("d").start <= nu + 5 * 6e4 && ps.every(p => inNacht(p.start)), "Brendans stand: Doen meteen, Plannen alleen 's nachts (23:00-07:00 NL)");
+    const per = {}; for (const p of ps) per[nachtVan(p.start)] = (per[nachtVan(p.start)] || 0) + 2;
+    ok(Object.values(per).every(v => v <= 10) && Object.keys(per).length >= 2, `hooguit 10% per nacht (${JSON.stringify(per)})`);
+    console.log("    NL: " + [["d", pl.get("d")], ...ps.map((p, i) => ["p" + (i + 1), p])].map(([k, v]) => `${k} ${new Date(v.start).toLocaleString("nl-NL", { timeZone: AMS, weekday: "short", hour: "2-digit", minute: "2-digit" })} max ${v.maxProcent}%`).join(" · ")); }
+  // nachtvenster: een lege week, 10 taken van 2%: de eerste nacht hooguit 5
+  { const nu = Date.parse("2026-12-19T13:00:00Z"), pl = planAgent([...Array(10)].map((_, i) => P("n" + i)), wk(0, nu), nu), st = [...pl.values()].map(p => p.start);
+    const eerste = st.filter(t => t < Date.parse("2026-12-20T07:00:00Z")).length;
+    ok(eerste === 5 && st.every(inNacht), `eerste nacht ${eerste} taken van 2% (10%), de rest de nachten erna`); }
+  { const nu = Date.parse("2026-12-19T13:00:00Z"), pl = planAgent([P("groot", { punten: 1600 }), P("k1"), P("k2"), P("k3")], wk(0, nu), nu);
+    ok(pl.get("groot").start < Date.parse("2026-12-20T07:00:00Z") && pl.get("k2").start > Date.parse("2026-12-20T07:00:00Z"), "een grote taak (8%) laat in die nacht nog ruimte voor één kleine"); }
+  // opmaakfase: ook overdag en meer dan 10% per nacht
+  { const nu = t0 + 2 * UUR, pl = planAgent([...Array(12)].map((_, i) => P("o" + i)), wk(50, nu), nu), st = [...pl.values()].map(p => p.start);
+    ok(st.every(t => t >= t0 && t < reset) && st.some(t => !inNacht(t)), "opmaakfase (vanaf do 21:00 NL): ook overdag");
+    ok(st.filter(t => t < Date.parse("2026-12-25T06:00:00Z")).length > 5, "opmaakfase: meer dan 5 taken in die nacht");
+    ok(wk(0, nu).grens.opmaak === 40 && budgetVan({ periodes: [{ aantal: 1, eenheid: "week", uren: 168, reset: iso(reset), k: 200 }], grens: { opmaak: 20 }, nacht: { tz: AMS } }, null, nu).grens.opmaak === 20, "opmaakfase is te verschuiven (instelling)"); }
+  // 70%: alles schuift meteen naar het eerste moment waarop de grens het toelaat; wat niet past naar de volgende periode, met reden
+  { const nu = Date.parse("2026-12-21T10:00:00Z"), pl = planAgent([...Array(16)].map((_, i) => P("z" + i)), wk(70, nu), nu), l = [...pl.values()];
+    const deze = l.filter(p => p.periode === 0), volgende = l.filter(p => p.periode === 1);
+    ok(deze.length && deze.every(p => p.start >= t0 && p.maxProcent >= 70), `70% op maandag: alles pas in de opmaakfase (eerste ${new Date(Math.min(...deze.map(p => p.start))).toLocaleString("nl-NL", { timeZone: AMS, weekday: "short", hour: "2-digit", minute: "2-digit" })} NL)`);
+    ok(/boven de grens/.test(deze[0].reden), "reden: verbruik al boven de grens");
+    ok(volgende.length && volgende.every(p => /paste niet meer in de vorige periode/.test(p.reden)) && deze.length + volgende.length === 16, `niets valt weg: ${deze.length} deze week, ${volgende.length} volgende (met reden)`); }
+  // tijdzone: zelfde instelling in New York → 23:00 daar
+  { const nu = Date.parse("2026-12-19T13:00:00Z"), b = budgetVan({ periodes: [{ aantal: 1, eenheid: "week", uren: 168, reset: iso(reset), pct: 0, t: iso(nu), k: 200 }], nacht: { tz: "America/New_York" } }, null, nu);
+    ok(planAgent([P("ny")], b, nu).get("ny").start === Date.parse("2026-12-20T04:00:00Z"), "tijdzone New York: eerste nacht om 23:00 daar (04:00 UTC)"); }
+  ok(budgetVoorLink(wk(6, Date.parse("2026-12-19T15:00:00Z"))).grens.nacht?.van === "23:00" && budgetVoorLink(wk(6, Date.parse("2026-12-19T15:00:00Z"))).grens.opmaak_vanaf === iso(t0), "nachtvenster en opmaakfase op de AI-link");
+  ok(budgetVan({ periodes: [{ aantal: 5, eenheid: "uur", uren: 5, k: 20 }] }, null, Date.now()).grens.nacht.aan === false, "geen nachtvenster bij een hoofdperiode korter dan een dag");
 }
 
 console.log("14. ontsmetten van de instellingen (oud en nieuw)");

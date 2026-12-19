@@ -1413,3 +1413,5 @@ body.welkomopen{overflow:hidden}
 .aipdlg{padding:14px 16px;border-radius:12px}
 .aipform .mkop{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px}
 .aipper legend{display:flex;align-items:center;gap:8px}
+.aipinfo{margin-top:8px}
+.aipinfo summary{cursor:pointer;color:var(--accent)}
