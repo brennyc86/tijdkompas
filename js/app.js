@@ -19,7 +19,8 @@ import { verversAgendas, zetNaarAgendas, verversLinks, linkBron, doelAgendaVan, 
 import { syncTaken, slotVrij, SLOTDUUR, HERSTELV, takenVerbindingen, koppelTakenlijst, takenlijstVan, takenVerbindingVan, takenBesluit, dubbelDaar, dubbelDaarUitvoeren, lijstVerhuizen, verhuisdeLijsten, oudeTakenWeghalen, oudeTakenLaten } from "./takensync.js";
 import { kiesEmoji, voorstellen } from "./emoji.js";
 import { boodschappenWeergave, initBoodschappen, focusInvoer, winkelVelden, winkelOpen, boodschappenVandaag } from "./boodschappen.js";
-import { veiligeUrl, veiligeFoto, veiligGebruik, GRENS, veiligeBestanden } from "./veilig.js";
+import { veiligeUrl, veiligeFoto, veiligGebruik, GRENS, veiligeBestanden, veiligVerbruik } from "./veilig.js";
+import { planVoorAgent, KLASSEN, leerK, verbruikTussen } from "./aiplan.js";   // v232: AI-taken plannen
 import { initAdresZoeker } from "./adres.js";
 import { heeftInhoud, accountLeeg, telLokaal, voegSamen } from "./overzetten.js";
 import { leesSchema, volgendeCheck, volgendeMomenten, achterStand, veiligAanhaak, kortMoment, MARGE } from "./aanhaak.js";
@@ -1098,7 +1099,8 @@ function aiPagina() {
   <h3>Je agenten</h3>
   ${agenten.length ? `<div class="aitabelwrap"><table class="aitabel"><thead><tr><th>Agent</th><th>Toegang</th><th>Werkt</th><th>Open taken</th><th>Laatst actief</th><th>Meldingen vandaag</th><th>Status</th></tr></thead><tbody>${rijen}</tbody></table></div>
     <p class="hint">Agenten beheren: <a href="#instellingen" data-tab="koppelingen">Instellingen → Agenda's &amp; accounts → AI-agenten</a>.</p>
-    ${aiGebruikBlok(agenten)}`
+    ${aiGebruikBlok(agenten)}
+    ${aiPlanBlok(agenten)}`
     : `<p class="hint">Nog geen agenten. Maak er een in <a href="#instellingen" data-tab="koppelingen">Instellingen → Agenda's &amp; accounts → AI-agenten</a>.</p>`}
   ${aiWerkBlok() || `<p class="hint">Je agenten hebben nu niets onder handen.</p>`}`;
 }
@@ -1657,7 +1659,172 @@ function aiGebruikZet(t, m) {
   const schoon = veiligGebruik(nieuw);
   if (!schoon) return false;
   D.aiGebruik[t.aid] = schoon;
+  // v232: een periode van 5 uur / 168 uur in de planning volgt deze stand (en leert de kalibratie bij)
+  (D.instellingen?.aiPlan?.[t.aid]?.periodes || []).forEach((p, i) => {
+    const v = +p.uren === 5 ? g.five_hour : +p.uren === 168 ? g.seven_day : null;
+    if (v && tijd > (p.t || "")) aiStandZet(t.aid, i, v.pct, v.reset || "", tijd);
+  });
   return true;
+}
+// ---------- v232: AI-taken plannen (js/aiplan.js) ----------
+/** Melding met 'verbruik' (tokens, minuten van één taak): optellen bij de taak; elke melding één keer (ook met meerdere apparaten) */
+function aiVerbruikZet(t, m) {
+  let v = null; try { v = JSON.parse(m.verbruik); } catch {}
+  const tokens = Number(v?.tokens), minuten = Number(v?.minuten);
+  if (!Number.isFinite(tokens) || tokens < 0) return false;
+  const x = taak(m.taak) || project(m.taak);
+  if (!x || !isAi(x) || !aiMag(t, x.id)) return false;
+  const oud = x.aiVerbruik || {}, ids = oud.ids || [];
+  if (m.id && ids.includes(m.id)) return false;
+  const tijd = m.tijd?.toDate?.()?.toISOString?.() || new Date().toISOString();
+  x.aiVerbruik = veiligVerbruik({ tokens: (oud.tokens || 0) + tokens, minuten: (oud.minuten || 0) + (Number.isFinite(minuten) && minuten > 0 ? minuten : 0),
+    t: tijd, ids: [...ids, m.id].filter(Boolean), log: [...(oud.log || []), { t: tijd, tokens }] });
+  return true;
+}
+/** Nieuwe stand van periode i van een agent (door jou of de agent): kalibratie (punten per 1%) bijleren uit het gemelde verbruik */
+function aiStandZet(aid, i, pct, reset, t) {
+  const c = d().instellingen?.aiPlan?.[aid], p0 = c?.periodes?.[i]; if (!p0) return false;
+  // reset al voorbij: eerst doorschuiven naar de lopende periode (anders valt er niets te leren en lijkt de stand oud)
+  let r0 = Date.parse(p0.reset || ""); const L = (+p0.uren || 1) * 36e5, tt = Date.parse(t);
+  if (Number.isFinite(r0) && r0 <= tt) r0 += (Math.floor((tt - r0) / L) + 1) * L;
+  const p = Number.isFinite(r0) ? { ...p0, reset: new Date(r0).toISOString() } : p0;
+  const items = [...d().projecten, ...d().taken].filter(x => aiAgent(x) === aid);
+  const l = leerK(p, +pct, t, verbruikTussen(items, Date.parse(p.t || "") || 0, Date.parse(t)));
+  c.periodes[i] = { ...p, pct: +pct, ...(reset ? { reset } : {}), t, ...(l.k ? { k: l.k } : {}), n: l.n || p.n || 0 };
+  return true;
+}
+const aiPlanCfg = (aid) => { const I = d().instellingen; I.aiPlan ||= {}; return (I.aiPlan[aid] ||= { periodes: [] }); };
+const KLASSE_ICOON = ["▶️", "⚡", "⏰", "📅", "🕓", "✨", "🧂"];
+const KLASSE_UITLEG = ["Je koos: nu uitvoeren", "Doen (urgent én belangrijk): zo snel mogelijk",
+  "Deadline in deze of de volgende periode (Delegeren): gaat vóór Plannen", "Plannen: belangrijk, niet urgent; wacht als het krap is, zodat er ruimte blijft voor Doen",
+  "Met deadline, maar later (Delegeren)", "Extraatje (Schrappen): alleen met tokens die anders verloren gaan, tegen het eind van de periode",
+  "Zout in het gerecht (Schrappen én Niet doen): als allerlaatste, alleen met tokens die anders verloren gaan"];
+const aiKlok = (ms) => { if (ms == null) return "geen plek"; const x = new Date(ms), nu = new Date();
+  if (ms <= Date.now() + 5 * 6e4) return "nu";
+  const zelfde = x.toDateString() === nu.toDateString();
+  return (zelfde ? "vandaag " : x.toLocaleDateString("nl-NL", { weekday: "short", day: "numeric", month: "short" }) + " ") + x.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" }); };
+/** Planning op het AI-scherm: per agent zijn budget (periodes) en de open taken met schatting, start en maximum % */
+function aiPlanBlok(agenten) {
+  const blokken = agenten.map(t => {
+    const pv = planVoorAgent(d(), t.aid, Date.now(), { aiAgent, aiStatus });
+    if (!pv.open.length && !pv.budget) return "";
+    const b = pv.budget;
+    const stand = b ? b.periodes.map((p, i) => `<label class="aipstand">${esc(p.naam)}: <input type="number" min="0" max="100" step="1" inputmode="numeric" data-aippct="${i}" value="${Math.round(p.pct)}" aria-label="${esc(p.naam)}: verbruikt in procent">%
+        <span class="hint">reset ${esc(aiKlok(p.reset))}${p.aanname.length ? ` · ⚠️ ${esc(p.aanname.join("; "))}` : ""}</span></label>`).join("")
+        + `<button type="button" class="knop klein" data-aipstand="${esc(t.aid)}">Stand bewaren</button>`
+      : `<span class="hint">⚠️ Nog geen periodes ingesteld: alles op volgorde, zonder limiet.</span>`;
+    const rijen = [...pv.open].sort((a, c) => (pv.plan.get(a.id)?.start ?? 9e15) - (pv.plan.get(c.id)?.start ?? 9e15)).map(x => {
+      const p = pv.plan.get(x.id); if (!p) return "";
+      return `<div class="aiprij${p.handmatig ? " hand" : ""}" data-aiprij="${esc(x.id)}">
+        <span class="aipklasse" title="${esc(KLASSE_UITLEG[p.klasse] || "")}">${KLASSE_ICOON[p.klasse] || ""} ${esc(KLASSEN[p.klasse] || "")}</span>
+        <b class="aiptitel">${esc(x.titel)}</b>
+        <span class="aipschat" title="Geschat (${esc(x.bron)}); 1 punt ≈ 1000 tokens">≈ ${p.punten} p · ${fmtDuur(p.minuten)}</span>
+        <button type="button" class="knop klein aipstart" data-aipkeuze="${esc(x.id)}" title="Wanneer beginnen (klik om te wijzigen)">${p.stand === "volgendePeriode" ? "⏭ " : p.stand === "datum" ? "📅 " : ""}${esc(aiKlok(p.start))}</button>
+        <button type="button" class="knop klein aipmax" data-aipkeuze="${esc(x.id)}" title="Alleen beginnen als het verbruik dan niet hoger is (klik om te wijzigen)">max ${p.maxProcent}%</button>
+        <span class="aipknoppen"><button type="button" class="knop klein prim" data-aipnu="${esc(x.id)}">Nu uitvoeren</button><button type="button" class="knop klein" data-aipvolgende="${esc(x.id)}" ${b ? "" : "disabled title=\"Stel eerst de periodes in\""}>Niet deze periode</button><button type="button" class="knop klein" data-aipkeuze="${esc(x.id)}">Op/na datum</button></span>
+        <small class="hint aipreden">${esc(p.reden)}</small></div>`;
+    }).join("");
+    return `<div class="aipagent" data-aipagent="${esc(t.aid)}"><div class="aipkop">${aiLogo(t.naam, 16)} <b>${esc(t.naam)}</b> <span class="aipstanden">${stand}</span>
+      <button type="button" class="knop klein" data-aipbudget="${esc(t.aid)}">⚙️ Periodes</button></div>${rijen || `<p class="hint">Geen open taken die nog moeten beginnen.</p>`}</div>`;
+  }).join("");
+  if (!blokken) return "";
+  return `<h3>Planning</h3><div class="paneel aiplan">${blokken}
+    <p class="hint" style="margin:8px 0 0">Geschat zonder AI (lengte, signaalwoorden, jouw inschatting van impact en inspanning, eerdere taken); leert bij van wat de agent meldt.
+    Volgorde: ${KLASSEN.map((k, i) => `${KLASSE_ICOON[i]} ${esc(k)}`).join(" · ")}. Wat niet past, schuift door naar de volgende periode.</p></div>`;
+}
+/** Klik in het planningsblok → true als afgehandeld */
+function aiPlanKlik(e) {
+  const k = e.target.closest("[data-aipnu],[data-aipvolgende],[data-aipkeuze],[data-aipbudget],[data-aipstand]"); if (!k) return false;
+  if (k.dataset.aipbudget) { aiBudgetDialoog(k.dataset.aipbudget); return true; }
+  if (k.dataset.aipstand) {
+    const aid = k.dataset.aipstand, c = aiPlanCfg(aid), t = new Date().toISOString();
+    for (const inp of $$("[data-aippct]", k.closest(".aipagent"))) {
+      const i = +inp.dataset.aippct, v = Number(inp.value), p = c.periodes[i];
+      if (p && inp.value !== "" && v >= 0 && v <= 100 && v !== +p.pct) aiStandZet(aid, i, v, "", t);
+    }
+    bewaar(); aiLater(); toast("Stand bewaard"); render(); return true;
+  }
+  const x = taak(k.dataset.aipnu || k.dataset.aipvolgende || k.dataset.aipkeuze) || project(k.dataset.aipnu || k.dataset.aipvolgende || k.dataset.aipkeuze); if (!x) return true;
+  const max = x.aiPlan?.max != null ? { max: x.aiPlan.max } : {};
+  if (k.dataset.aipnu) {
+    x.aiPlan = { stand: "nu", ...max, t: new Date().toISOString() };
+    bewaar(); aiSnel(); toast(`▶️ ${agentNaam(aiAgent(x))} krijgt een seintje: „${x.titel}” nu uitvoeren`); render(); return true;
+  }
+  if (k.dataset.aipvolgende) {
+    const b = planVoorAgent(d(), aiAgent(x), Date.now(), { aiAgent, aiStatus }).budget;
+    if (!b) { toast("Stel eerst de periodes van deze agent in (⚙️ Periodes)"); return true; }
+    x.aiPlan = { stand: "volgendePeriode", start: new Date(b.hoofd.reset).toISOString(), ...max, t: new Date().toISOString() };
+    bewaar(); aiLater(); toast(`⏭ „${x.titel}” begint pas in de nieuwe periode (${aiKlok(b.hoofd.reset)})`); render(); return true;
+  }
+  aiKeuzeDialoog(x); return true;
+}
+function aiPlanDlg() {
+  let m = $("#aipdlg");
+  if (!m) { m = document.createElement("dialog"); m.id = "aipdlg"; m.className = "aipdlg"; document.body.appendChild(m); }
+  if (m.open) m.close();
+  return m;
+}
+/** Startmoment en maximum % van één taak aanpassen */
+function aiKeuzeDialoog(x) {
+  const m = aiPlanDlg(), pv = planVoorAgent(d(), aiAgent(x), Date.now(), { aiAgent, aiStatus }), p = pv.plan.get(x.id) || {};
+  m.innerHTML = `<form method="dialog" class="aipform"><div class="mkop"><b>Planning van „${esc(x.titel)}”</b><button type="button" class="sluit" data-aipdicht aria-label="Sluiten">×</button></div>
+    <p class="hint">${p.punten ? `Geschat ≈ ${p.punten} punten · ${fmtDuur(p.minuten)}. ` : ""}${esc(p.reden || "")}</p>
+    <label class="veld">Start op of na<input type="datetime-local" name="start" value="${p.start != null ? lokaalDT(p.start) : ""}"></label>
+    <label class="veld">Start bij maximaal … % verbruik (leeg = automatisch)<input type="number" name="max" min="0" max="100" step="1" inputmode="numeric" value="${x.aiPlan?.max ?? ""}" placeholder="${p.maxProcent ?? ""}"></label>
+    <div class="knoppen"><button type="button" class="knop prim" data-aipbewaar>Bewaren</button><button type="button" class="knop" data-aipauto>Automatisch plannen</button></div></form>`;
+  m.onclick = (e) => {
+    if (e.target.closest("[data-aipdicht]")) { m.close(); return; }
+    const auto = e.target.closest("[data-aipauto]"), bew = e.target.closest("[data-aipbewaar]"); if (!auto && !bew) return;
+    if (auto) delete x.aiPlan;
+    else {
+      const f = m.querySelector("form"), s = f.start.value ? new Date(f.start.value).getTime() : NaN, mx = f.max.value === "" ? null : Math.max(0, Math.min(100, Math.round(+f.max.value)));
+      const nieuwStart = Number.isFinite(s) && Math.abs(s - (p.start ?? 0)) > 6e4;
+      const basis = nieuwStart ? { stand: "datum", start: new Date(s).toISOString() } : x.aiPlan?.stand ? { stand: x.aiPlan.stand, ...(x.aiPlan.start ? { start: x.aiPlan.start } : {}) } : {};
+      x.aiPlan = { ...basis, ...(mx != null ? { max: mx } : {}), t: new Date().toISOString() };
+      if (!x.aiPlan.stand && x.aiPlan.max == null) delete x.aiPlan;
+    }
+    m.close(); bewaar(); aiLater(); render();
+  };
+  m.showModal();
+}
+/** Periodes van een agent: lengte, reset, verbruik en kalibratie; zonder periodes plant hij zonder limiet */
+function aiBudgetDialoog(aid) {
+  const m = aiPlanDlg(), c = aiPlanCfg(aid), naam = agentNaam(aid);
+  const rij = (p = {}, i) => `<fieldset class="aipper"><legend>Periode ${i + 1}</legend>
+    <label class="veld">Naam<input name="naam${i}" value="${esc(p.naam || "")}" placeholder="bijv. 5 uur of week"></label>
+    <label class="veld">Lengte (uren)<input type="number" name="uren${i}" min="0" step="any" value="${p.uren ?? ""}" placeholder="bijv. 5 of 168"></label>
+    <label class="veld">Volgende reset<input type="datetime-local" name="reset${i}" value="${p.reset ? lokaalDT(p.reset) : ""}"></label>
+    <label class="veld">Nu verbruikt (%)<input type="number" name="pct${i}" min="0" max="100" step="1" value="${p.pct ?? ""}"></label>
+    <label class="veld" title="Hoeveel punten (1 punt ≈ 1000 tokens) is 1% van deze periode? Leert vanzelf bij als de agent zijn verbruik meldt.">Punten per 1%<input type="number" name="k${i}" min="0" step="any" value="${p.k ?? ""}"></label>
+    ${p.n ? `<small class="hint">${p.n}× bijgeleerd</small>` : ""}</fieldset>`;
+  const ps = [...c.periodes]; while (ps.length < 3) ps.push({});
+  m.innerHTML = `<form method="dialog" class="aipform"><div class="mkop"><b>Periodes van ${esc(naam)}</b><button type="button" class="sluit" data-aipdicht aria-label="Sluiten">×</button></div>
+    <p class="hint">Vul in wat je abonnement of dienst gebruikt (bijv. een venster van 5 uur en een week, of alleen een maand). Leeg = die periode niet gebruiken. De langste is de hoofdperiode.
+    Geen reset ingevuld = aangenomen dat de periode nu begint; geen verbruik = 0%. Dat staat er dan bij.</p>
+    ${ps.map(rij).join("")}
+    <label class="veld">Ruimte voor Doen (% van de hoofdperiode, loopt af naar 0 aan het eind)<input type="number" name="reserve" min="0" max="90" step="1" value="${c.reserve ?? 30}"></label>
+    <div class="knoppen"><button type="button" class="knop prim" data-aipbewaar>Bewaren</button><button type="button" class="knop" data-aipvoorbeeld title="Vult 5 uur en week in, met een voorlopige kalibratie">Voorbeeld: 5 uur + week</button></div></form>`;
+  m.onclick = (e) => {
+    if (e.target.closest("[data-aipdicht]")) { m.close(); return; }
+    const f = m.querySelector("form");
+    if (e.target.closest("[data-aipvoorbeeld]")) {
+      [["5 uur", 5, 20], ["week", 168, 200]].forEach(([n, u, k], i) => { if (!f[`uren${i}`].value) { f[`naam${i}`].value = n; f[`uren${i}`].value = u; f[`k${i}`].value = k; } });
+      return;
+    }
+    if (!e.target.closest("[data-aipbewaar]")) return;
+    const t = new Date().toISOString(), oud = c.periodes, nieuw = [];
+    for (let i = 0; i < 3; i++) {
+      const uren = Number(f[`uren${i}`].value); if (!(uren > 0)) continue;
+      const r = f[`reset${i}`].value ? new Date(f[`reset${i}`].value).toISOString() : "", pct = f[`pct${i}`].value === "" ? null : Math.max(0, Math.min(100, +f[`pct${i}`].value));
+      const o = oud.find(p => +p.uren === uren) || {};
+      nieuw.push({ ...o, naam: f[`naam${i}`].value.trim().slice(0, 40) || `${uren} uur`, uren, reset: r, k: +f[`k${i}`].value > 0 ? +f[`k${i}`].value : o.k || null, pct: o.pct ?? null, t: o.t || "" });
+      const j = nieuw.length - 1;
+      if (pct != null && pct !== o.pct) { c.periodes = nieuw; aiStandZet(aid, j, pct, r, t); }
+    }
+    c.periodes = nieuw; c.reserve = Math.max(0, Math.min(90, Math.round(+f.reserve.value || 0)));
+    m.close(); bewaar(); aiLater(); render();
+  };
+  m.showModal();
 }
 /** v181: melding met 'aanhaak' (de agent geeft door hoe hij aanhaakt: meeluisteren, of de momenten waarop hij kijkt).
  *  Bewaard in aiAanhaak[aid] (je gebruikersdocument; oudere apparaten laten dat veld met rust). Een schema met een fout wordt
@@ -1853,9 +2020,10 @@ export async function aiVerwerk(bron = null) {
         // gebruik: alleen informatie over tegoed/limiet. Een melding met alléén gebruik zegt niets over of de agent
         // weer bezig is: die wist geen 'wacht' (toestemming/limiet) en komt niet bij een taak of in een gesprek
         // v181: ook 'aanhaak' (hoe de agent aanhaakt: meeluisteren of vaste momenten) is alleen informatie
-        const alleenGebruik = (typeof m.gebruik === "string" || typeof m.aanhaak === "string") && !["status", "tekst", "deeltaken", "bericht", "nieuw", "wacht"].some(k => m[k] != null && m[k] !== "");
+        const alleenGebruik = (typeof m.gebruik === "string" || typeof m.aanhaak === "string" || typeof m.verbruik === "string") && !["status", "tekst", "deeltaken", "bericht", "nieuw", "wacht"].some(k => m[k] != null && m[k] !== "");
         if (typeof m.gebruik === "string" && aiGebruikZet(t, m)) iets = true;
         if (typeof m.aanhaak === "string" && aiAanhaakZet(t, m)) iets = true;
+        if (typeof m.verbruik === "string" && aiVerbruikZet(t, m)) iets = true;   // v232: wat de taak kostte (planning leert ervan)
         // wacht: de agent kan niet verder (toestemming, limiet) of weer wel; elke andere melding betekent: hij is weer bezig
         if (typeof m.wacht === "string") { aiWachtZet(t, m); iets = true; }
         else if (!alleenGebruik && d().aiWacht?.[t.aid]) { delete d().aiWacht[t.aid]; iets = true; }
@@ -7241,6 +7409,7 @@ async function hoofdKlik(e) {
     else { a.taken = a.taken.filter(x => x !== tid); bewaar(); }
     return;
   }
+  if (aiPlanKlik(e)) return;   // v232: planning van AI-taken
   const pa = e.target.closest("[data-projlive],[data-projgoed]");
   if (pa) { projectAlles(pa.dataset.projlive ? "live" : "goed", project(pa.dataset.projlive || pa.dataset.projgoed)); return; }
   const ail = e.target.closest("[data-ailive]");

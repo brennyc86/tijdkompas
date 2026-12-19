@@ -152,6 +152,35 @@ export function veiligGebruik(g) {
   return Object.keys(uit).length > 1 ? uit : null;
 }
 
+// v232: AI-taken plannen (js/aiplan.js). Jouw keuze per taak, het gemelde verbruik en de periodes per agent: alleen getallen,
+// tijden en vaste woorden.
+const isoTijd = (x) => typeof x === "string" && x.length <= 40 && !isNaN(Date.parse(x)) ? new Date(Date.parse(x)).toISOString() : "";
+export function veiligPlanKeuze(a) {
+  a = obj(a); const uit = {};
+  if (["nu", "volgendePeriode", "datum"].includes(a.stand)) uit.stand = a.stand;
+  if (isoTijd(a.start)) uit.start = isoTijd(a.start);
+  const m = getalOk(a.max, 100); if (m != null) uit.max = Math.round(m);
+  if (isoTijd(a.t)) uit.t = isoTijd(a.t);
+  return uit.stand || uit.max != null ? uit : null;
+}
+export function veiligVerbruik(v) {
+  v = obj(v); const tokens = getalOk(v.tokens, 1e10); if (tokens == null) return null;
+  const minuten = getalOk(v.minuten, 1e5);
+  return { tokens: Math.round(tokens), ...(minuten != null ? { minuten: Math.round(minuten) } : {}), ...(isoTijd(v.t) ? { t: isoTijd(v.t) } : {}),
+    ids: (Array.isArray(v.ids) ? v.ids : []).filter(veiligId).slice(-10),
+    log: (Array.isArray(v.log) ? v.log : []).map(obj).filter(l => isoTijd(l.t) && getalOk(l.tokens, 1e10) != null).slice(-10).map(l => ({ t: isoTijd(l.t), tokens: Math.round(+l.tokens) })) };
+}
+export function veiligAiPlanInst(a) {
+  return Object.fromEntries(Object.entries(obj(a)).filter(([k]) => veiligId(k)).slice(0, 20).map(([k, c]) => {
+    c = obj(c);
+    const periodes = (Array.isArray(c.periodes) ? c.periodes : []).map(obj).filter(p => getalOk(p.uren, 24 * 366) > 0).slice(0, 3).map(p => ({
+      naam: tekst(p.naam, 40), uren: getalOk(p.uren, 24 * 366), reset: isoTijd(p.reset), pct: getalOk(p.pct, 100), t: isoTijd(p.t),
+      k: getalOk(p.k, 1e9), n: Math.round(getalOk(p.n, 1e6) || 0) }));
+    const r = getalOk(c.reserve, 90);
+    return [k, { periodes, ...(r != null ? { reserve: Math.round(r) } : {}) }];
+  }));
+}
+
 /**
  * Maakt een volledig data-object veilig (in place). Lijsten, mappen, taken en koersafspraken met een onveilige id
  * vallen weg; kleuren, iconen en links worden vervangen door veilige waarden.
@@ -192,6 +221,9 @@ export function ontsmet(n) {
       if (x.ookIn != null) { x.ookIn = Array.isArray(x.ookIn) ? idLijst(x.ookIn).filter(id => id !== x.overzicht).slice(0, 20) : []; if (!x.ookIn.length) delete x.ookIn; }
       for (const k of ["impact", "inspanning"]) if (x[k] != null && typeof x[k] !== "boolean") delete x[k];
       if (x.ai != null) x.ai = veiligeAi(x.ai);
+      // v232: planning van een AI-taak (jouw keuze) en wat de agent als verbruik meldde
+      if (x.aiPlan != null) { const v = veiligPlanKeuze(x.aiPlan); if (v) x.aiPlan = v; else delete x.aiPlan; }
+      if (x.aiVerbruik != null) { const v = veiligVerbruik(x.aiVerbruik); if (v) x.aiVerbruik = v; else delete x.aiVerbruik; }
       // v197: omschrijving per deeltaak van de agent (op titel) en de sleutel van een handmatige taak
       if (x.deeltaakInfo != null) { const o = obj(x.deeltaakInfo); x.deeltaakInfo = Object.fromEntries(Object.entries(o).slice(0, 50).filter(([k, v]) => typeof v === "string" && v.trim()).map(([k, v]) => [tekst(k, 200), tekst(v, 2000)])); if (!Object.keys(x.deeltaakInfo).length) delete x.deeltaakInfo; }
       if (x.handSleutel != null && !(typeof x.handSleutel === "string" && /^[a-z0-9][a-z0-9_.-]{0,79}$/.test(x.handSleutel))) delete x.handSleutel;
@@ -244,6 +276,7 @@ export function ontsmet(n) {
     if (typeof n.instellingen.mapsSleutel !== "string" || !/^[A-Za-z0-9_-]{0,80}$/.test(n.instellingen.mapsSleutel)) delete n.instellingen.mapsSleutel;
     if (n.instellingen.routes != null) n.instellingen.routes = n.instellingen.routes !== false;
     // v188: projecten die op het AI-scherm uit staan, en gedempte taken ter beoordeling
+    if (n.instellingen.aiPlan != null) n.instellingen.aiPlan = veiligAiPlanInst(n.instellingen.aiPlan);   // v232: periodes per agent
     if (n.instellingen.aiProjUit != null) n.instellingen.aiProjUit = Array.isArray(n.instellingen.aiProjUit) ? [...new Set(n.instellingen.aiProjUit.filter(x => x === "-" || veiligId(x)))].slice(0, 200) : [];
     if (n.instellingen.aiGedempt != null) { const g = n.instellingen.aiGedempt; n.instellingen.aiGedempt = Object.fromEntries(Object.entries(g && typeof g === "object" && !Array.isArray(g) ? g : {}).filter(([id, w]) => veiligId(id) && typeof w === "string" && !isNaN(Date.parse(w))).slice(0, 200).map(([id, w]) => [id, w.slice(0, 40)])); }
     // v176: keuzes bij een botsing werk/privé: { sleutel: { k: "kennis" | "probleem", t } }, hooguit 300

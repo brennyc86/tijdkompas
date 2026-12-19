@@ -1385,3 +1385,20 @@ body.welkomopen{overflow:hidden}
 .ckfknoppen .tag{align-self:center}
 .opslagnieuw{margin:8px 0}
 #eigenOpslag{scroll-margin-top:84px}
+/* v232: planning van AI-taken (AI-scherm) */
+.aiplan .aipagent{padding:6px 0;border-bottom:1px solid var(--rand)}
+.aiplan .aipagent:last-of-type{border-bottom:0}
+.aipkop{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-bottom:6px}
+.aipstanden{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
+.aipstand input{width:4.2em;padding:2px 4px}
+.aiprij{display:grid;grid-template-columns:minmax(110px,auto) minmax(140px,1fr) auto auto auto;gap:4px 10px;align-items:center;padding:6px 0;border-top:1px dashed var(--rand)}
+.aiprij.hand .aipstart,.aiprij.hand .aipmax{outline:2px solid var(--accent);outline-offset:-2px}
+.aipklasse{font-size:.85em;white-space:nowrap}
+.aiptitel{overflow-wrap:anywhere}
+.aipschat{white-space:nowrap;font-variant-numeric:tabular-nums}
+.aipknoppen{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px}
+.aipreden{grid-column:1/-1;margin-top:-2px}
+.aipdlg{max-width:560px;width:calc(100% - 24px)}
+.aipform .veld{display:block;margin:6px 0}
+.aipper{border:1px solid var(--rand);border-radius:8px;margin:8px 0;padding:4px 10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:0 10px}
+@media (max-width:700px){ .aiprij{grid-template-columns:1fr auto auto} .aipklasse,.aiptitel{grid-column:1/-1} }

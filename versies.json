@@ -1,6 +1,13 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 232, "datum": "2026-12-19", "wijzigingen": [
+      "AI-taken plannen: op het AI-scherm staat per agent een planning. Elke open AI-taak krijgt een schatting (punten en minuten, zonder AI berekend uit de omschrijving, signaalwoorden en jouw inschatting van impact en inspanning) en een startmoment.",
+      "De volgorde: Doen meteen; taken met een deadline in deze of de volgende periode vóór Plannen; Plannen wacht als het krap is, zodat er ruimte blijft voor Doen; extraatjes (Schrappen) en 'zout' (Schrappen én Niet doen) alleen tegen het eind van de periode, met tokens die anders verloren gaan. Wat niet past, schuift door naar de volgende periode.",
+      "Per taak: Nu uitvoeren (de agent krijgt meteen een seintje), Niet deze periode, of Op/na datum. Klik op het startmoment of 'max %' om ze aan te passen.",
+      "Per agent stel je zelf de periodes in (bijv. 5 uur en een week, of iets anders), met reset, je verbruik en de kalibratie (punten per 1%). Zonder instelling staat erbij wat Tijdkompas aanneemt.",
+      "Een agent kan na een taak melden wat die kostte (tokens en minuten); daarmee worden de schatting en de kalibratie vanzelf beter."
+    ] },
     { "v": 231, "datum": "2026-12-14", "wijzigingen": [
       "Een 🚀 (live zetten, ook 'Alles live zetten') of een bericht aan een AI-agent geeft nu altijd een seintje. Tijdkompas werkt de AI-link meteen bij in plaats van na een paar seconden, en stuurt het seintje ook als je de app direct daarna wegklikt of je scherm uitzet.",
       "Lukt een seintje niet (even geen internet, de telefoon zette Tijdkompas net op pauze, of ntfy of het doorgeefluik gaf een fout), dan probeert Tijdkompas het vanzelf opnieuw tot het aankomt, ook als je de app later weer opent. Heeft de agent het intussen al opgepakt, dan komt er geen oud seintje meer achteraan.",
