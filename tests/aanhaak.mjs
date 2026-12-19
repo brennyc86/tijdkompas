@@ -96,7 +96,7 @@ const GROK = "ma-vr 08:00, 17:00-23:00 elk uur; za-zo 09:00-23:00 elk uur";
   if (!get.kan?.includes("aanhaak")) fout("'kan' noemt aanhaak niet");
   // de regels (firestore.rules) kennen het veld, met een grens
   const regels = fs.readFileSync(ROOT + "/firestore.rules", "utf8");
-  if (!/'bestand', 'aanhaak'\]\)/.test(regels) || !/x\.aanhaak is string && x\.aanhaak\.size\(\) <= 1000/.test(regels)) fout("firestore.rules: veld 'aanhaak' ontbreekt of zonder grens");
+  if (!/'bestand', 'aanhaak'(, '[a-z]+')*\]\)/.test(regels) || !/x\.aanhaak is string && x\.aanhaak\.size\(\) <= 1000/.test(regels)) fout("firestore.rules: veld 'aanhaak' ontbreekt of zonder grens");
   globalThis.fetch = oudeFetch;
 }
 
