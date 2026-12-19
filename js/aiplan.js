@@ -6,13 +6,13 @@
 //
 // Instellingen per agent (instellingen.aiPlan[aid], gaat mee naar je andere apparaten):
 //   { periodes: [{ naam, uren, reset (ISO, eerstvolgende reset), pct (verbruikt, 0-100), t (ISO, wanneer die stand gold), k, n }],
-//     reserve: % van de langste periode dat tot het eind van de periode vrij blijft voor Doen (aflopend naar 0) }
+//     grens: { start, eind, tempo (% per dag), opmaak (uren), vanaf: { klasse: uren vóór het eind } } (v233, zie grensVan),
+//     uitstelTot: ISO (v233: alles vanaf Plannen niet vóór dit moment) }
 // Per taak (bovenaan de taak, oudere versies laten het staan):
 //   aiPlan: { stand: "nu" | "volgendePeriode" | "datum" (ontbreekt = automatisch), start?: ISO, max?: getal, t: ISO }
 //   aiVerbruik: { tokens, minuten, t, ids: [melding-id's], log: [{ t, tokens }] }
 
 export const PUNT_TOKENS = 1000;
-export const STANDAARD_RESERVE = 30;
 const UUR = 36e5, MIN = 6e4;
 
 // ---------- schatten ----------
@@ -100,9 +100,32 @@ export function budgetVan(cfg, gebruik, nu) {
   if (!ps.length) return null;
   const hoofd = ps.reduce((a, b) => b.L > a.L ? b : a);
   const venster = ps.filter(p => p.kBekend).reduce((a, b) => !a || b.L < a.L ? b : a, null);
-  const reserve = getal(cfg?.reserve) != null ? Math.min(90, Math.max(0, +cfg.reserve)) : STANDAARD_RESERVE;
-  // zonder kalibratie van de hoofdperiode weten we niet hoeveel een taak ervan kost: dan alleen een volgorde (geen verzonnen getal)
-  return { periodes: ps, hoofd, venster: !venster || venster === hoofd ? null : venster, reserve, geenK: !hoofd.kBekend };
+  // zonder kalibratie van de hoofdperiode weten we niet hoeveel een taak ervan kost: dan telt de grootte niet mee (geen verzonnen getal)
+  return { periodes: ps, hoofd, venster: !venster || venster === hoofd ? null : venster, grens: grensVan(cfg, hoofd.L), uitstelTot: Date.parse(cfg?.uitstelTot || "") || null, geenK: !hoofd.kBekend };
+}
+/** v233: de oplopende verbruiksgrens van de hoofdperiode (alles relatief, per agent in te stellen; dit zijn de standaarden):
+ *  start % aan het begin, dan 'tempo' % per dag (Plannen/Delegeren in stapjes), in de laatste 'opmaak' uren oplopend naar 'eind' %.
+ *  vanaf[klasse] = pas vanaf zoveel uur vóór het eind (standaard Extraatje en Zout: ±24% van de periode, bij een week ±40 uur). */
+export function grensVan(cfg, L) {
+  const c = cfg?.grens || {}, dagen = L / (24 * UUR), n = (v, min, max, std) => getal(v) != null ? Math.min(max, Math.max(min, +v)) : std;
+  const vanaf = {};
+  for (const kl of [2, 3, 4, 5, 6]) { const v = getal(c.vanaf?.[kl]); vanaf[kl] = v != null ? Math.max(0, v) : kl >= 5 ? Math.round(0.24 * L / UUR) : null; }
+  return { start: n(c.start, 0, 100, 5), eind: n(c.eind, 1, 100, 98), tempo: n(c.tempo, 0, 100, Math.round(Math.min(100, 70 / Math.max(dagen, 1e-9)) * 10) / 10),
+    opmaak: n(c.opmaak, 0, L / UUR, Math.round(0.18 * L / UUR)), vanaf };
+}
+/** Hoeveel % van de hoofdperiode er op moment t verbruikt mag zijn (periode van begin tot eind) */
+export function grensOp(g, begin, eind, t) {
+  const t0 = Math.max(begin, eind - g.opmaak * UUR), lijn = (x) => Math.min(g.eind, g.start + g.tempo * Math.max(0, x - begin) / (24 * UUR));
+  if (t <= t0) return lijn(t);
+  const v = lijn(t0); return Math.min(g.eind, v + (g.eind - v) * Math.min(1, (t - t0) / Math.max(1, eind - t0)));
+}
+/** Eerste moment ≥ van waarop de grens minstens v % is (null = niet vóór het eind) */
+function grensVanaf(g, begin, eind, van, v) {
+  if (grensOp(g, begin, eind, van) >= v - 1e-9) return van;
+  if (grensOp(g, begin, eind, eind) < v - 1e-9) return null;
+  let a = van, b = eind;
+  for (let i = 0; i < 40; i++) { const m = (a + b) / 2; if (grensOp(g, begin, eind, m) >= v - 1e-9) b = m; else a = m; }
+  return b;
 }
 
 // ---------- plannen ----------
@@ -123,28 +146,31 @@ const r5 = (t) => Math.round(t / (5 * MIN)) * 5 * MIN;
 /**
  * Plan voor de open taken van één agent.
  *  taken: [{ id, punten, minuten, ...item }] (alleen taken die nog moeten beginnen), budget = budgetVan(...) of null, nu = ms
- * → Map(id → { stand, start (ms|null), maxProcent, punten, minuten, periode, klasse, reden, handmatig })
+ * → Map(id → { stand, start (ms|null), maxProcent (null = onbekend), punten, minuten, periode, klasse, reden, handmatig })
+ * v233: Doen (en jouw 'nu') meteen; Plannen en Delegeren volgen een oplopende verbruiksgrens (laag aan het begin, in stapjes per dag,
+ * opmaken aan het eind); Extraatje en Zout pas vanaf hun moment vóór het eind; alles vanaf Plannen niet vóór 'uitstelTot'.
  */
-export function planAgent(taken, budget, nu, maxPeriodes = 8) {
+export function planAgent(taken, budget, nu, maxPeriodes = 8, opties = {}) {
   const uit = new Map();
   const hand = (x) => ["nu", "volgendePeriode", "datum"].includes(x.aiPlan?.stand) ? x.aiPlan.stand : "";
   const maxHand = (x) => getal(x.aiPlan?.max) != null ? Math.min(100, Math.max(0, +x.aiPlan.max)) : null;
-  if (!budget || budget.geenK) {   // geen budget (of kalibratie) ingesteld: alles op volgorde, nu (of op jouw datum)
+  if (!budget) {   // geen periodes ingesteld: alleen een volgorde; een maximum % is dan niet te geven (eerst invullen)
     const l = [...taken].sort((a, b) => klasse(a, Infinity) - klasse(b, Infinity) || vakVolgorde(a) - vakVolgorde(b) || (dlEind(a) ?? 9e15) - (dlEind(b) ?? 9e15));
     let cur = nu;
+    const uitstel = Date.parse(opties.uitstelTot || "") || 0;
     for (const x of l) {
       const st = hand(x), vast = st && st !== "nu" ? Date.parse(x.aiPlan.start || "") : NaN;
-      const start = Number.isFinite(vast) ? Math.max(vast, nu) : cur;
-      uit.set(x.id, { stand: st || "gepland", start: r5(start), maxProcent: maxHand(x) ?? 100, punten: x.punten, minuten: x.minuten, periode: 0, klasse: st === "nu" ? 0 : klasse(x, Infinity),
-        reden: budget ? "kalibratie (punten per 1%) nog onbekend: op volgorde, zonder limiet" : "geen budget ingesteld: op volgorde, zonder limiet", handmatig: !!st });
+      const start = Number.isFinite(vast) ? Math.max(vast, nu) : !st && klasse(x, Infinity) >= 2 ? Math.max(cur, uitstel) : cur;
+      uit.set(x.id, { stand: st || "gepland", start: r5(start), maxProcent: maxHand(x), punten: x.punten, minuten: x.minuten, periode: 0, klasse: st === "nu" ? 0 : klasse(x, Infinity),
+        reden: "geen periodes ingesteld: alleen een volgorde, nog geen grens (stel eerst de periodes in)", handmatig: !!st });
       if (!Number.isFinite(vast)) cur += x.minuten * MIN;
     }
     return uit;
   }
-  const H = budget.hoofd, V = budget.venster, k = H.k, kv = V?.k || 1;
-  const pBegin = (i) => i === 0 ? nu : H.reset + (i - 1) * H.L, pEind = (i) => H.reset + i * H.L;
+  const H = budget.hoofd, V = budget.venster, G = budget.grens, kv = V?.k || 1;
+  const eigen = (x) => budget.geenK ? 0 : x.punten / H.k;                 // % van de hoofdperiode (onbekend zonder kalibratie: 0)
+  const pBegin = (i) => i === 0 ? H.begin : H.reset + (i - 1) * H.L, pEind = (i) => H.reset + i * H.L;
   const eff = (x) => Math.max(x.minuten * MIN, V ? x.punten / (100 * kv) * V.L : 0);   // het 5-uursvenster bepaalt het tempo
-  // vaste startmomenten (jouw keuze): ze gaan voor in hun periode en verbruiken daar eerst
   const pool = [], vast = [];
   for (const x of taken) {
     const st = hand(x), s = Date.parse(x.aiPlan?.start || "");
@@ -153,44 +179,49 @@ export function planAgent(taken, budget, nu, maxPeriodes = 8) {
     else pool.push({ x, kl: klasse(x, pEind(1)) });
   }
   pool.sort((a, b) => a.kl - b.kl || vakVolgorde(a.x) - vakVolgorde(b.x) || (dlEind(a.x) ?? 9e15) - (dlEind(b.x) ?? 9e15) || (a.x.volgorde ?? 0) - (b.x.volgorde ?? 0));
+  const zk = budget.geenK ? " (kalibratie onbekend: grootte telt nog niet mee)" : "";
   let open = pool;
   for (let i = 0; i < maxPeriodes; i++) {
-    const begin = pBegin(i), eind = pEind(i), L = H.L;
-    let over = (100 - (i === 0 ? H.pct : 0)) * k;                                        // punten over in deze periode
+    const begin = pBegin(i), eind = pEind(i), start0 = i === 0 ? nu : begin;
+    let U = i === 0 ? H.pct : 0;                                                     // verbruikt % (verwacht)
     for (const v of vast) if (v.s >= begin && v.s < eind) {
-      over -= v.x.punten;
-      uit.set(v.x.id, { stand: v.x.aiPlan.stand, start: r5(v.s), maxProcent: maxHand(v.x) ?? Math.max(0, Math.floor(100 - v.x.punten / k)), punten: v.x.punten, minuten: v.x.minuten,
+      U += eigen(v.x);
+      uit.set(v.x.id, { stand: v.x.aiPlan.stand, start: r5(v.s), maxProcent: maxHand(v.x) ?? Math.max(0, Math.floor(100 - eigen(v.x))), punten: v.x.punten, minuten: v.x.minuten,
         periode: i, klasse: klasse(v.x, pEind(i + 1)), reden: v.x.aiPlan.stand === "datum" ? "jouw datum" : "jouw keuze: pas in de nieuwe periode", handmatig: true });
     }
-    // 1. kiezen: op volgorde zolang het past (wat niet past, kan een kleinere taak verderop nog wel)
+    // 1. kiezen op volgorde zolang het past: Doen tot 100%, de rest tot de eindgrens (wat niet past, kan een kleinere taak nog wel)
     const gekozen = [], rest = [];
+    let tot = U;
     for (const o of open) {
-      if (o.x.punten > 100 * k) { uit.set(o.x.id, { stand: hand(o.x) || "gepland", start: null, maxProcent: 0, punten: o.x.punten, minuten: o.x.minuten, periode: -1, klasse: o.kl, reden: "groter dan een hele periode: splits de taak", handmatig: !!hand(o.x) }); continue; }
-      if (o.x.punten <= over) { gekozen.push(o); over -= o.x.punten; } else rest.push(o);
+      if (eigen(o.x) > 100) { uit.set(o.x.id, { stand: hand(o.x) || "gepland", start: null, maxProcent: 0, punten: o.x.punten, minuten: o.x.minuten, periode: -1, klasse: o.kl, reden: "groter dan een hele periode: splits de taak", handmatig: !!hand(o.x) }); continue; }
+      if (tot + eigen(o.x) <= (o.kl <= 1 ? 100 : G.eind) + 1e-9) { gekozen.push(o); tot += eigen(o.x); } else rest.push(o);
     }
     // 2. uiterlijk beginnen (van achter naar voren): eind van de periode min marge, of de deadline
     const laag = gekozen.filter(o => o.kl >= 2);
     const marge = Math.min(180 * MIN, Math.max(30 * MIN, 0.25 * laag.reduce((s, o) => s + eff(o.x), 0)));
-    let grens = eind - marge;
+    let grensT = eind - marge;
     const uiterlijk = new Map();
     for (const o of [...laag].reverse()) {
-      const dl = dlEind(o.x), e = Math.min(grens, dl ?? Infinity);
-      uiterlijk.set(o, e - eff(o.x)); grens = e - eff(o.x);
+      const dl = dlEind(o.x), e = Math.min(grensT, dl ?? Infinity);
+      uiterlijk.set(o, e - eff(o.x)); grensT = e - eff(o.x);
     }
-    // 3. vooruit: Doen meteen; de rest pas als er daarna nog genoeg over is voor de Doen-reserve (die loopt af naar 0)
-    const krap = rest.length > 0;
-    let cur = begin, besteed = 0, winEind = V ? (i === 0 ? V.reset : -Infinity) : 0, winOver = V ? (i === 0 ? (100 - V.pct) * kv : 0) : 0;
-    const budgetP = (100 - (i === 0 ? H.pct : 0)) * k - (vast.filter(v => v.s >= begin && v.s < eind).reduce((s, v) => s + v.x.punten, 0));
-    const res = (t) => budget.reserve / 100 * 100 * k * Math.max(0, Math.min(1, (eind - t) / L));
+    // 3. vooruit: Doen meteen; de rest zodra de grens het toelaat (en niet vóór het vanaf-moment of je uitstel)
+    let cur = start0, winEind = V ? (i === 0 ? V.reset : -Infinity) : 0, winOver = V ? (i === 0 ? (100 - V.pct) * kv : 0) : 0;
     for (const o of gekozen) {
-      const x = o.x;
-      let s = cur;
+      const x = o.x, e = eigen(x);
+      let s = cur, reden = o.kl === 0 ? "jouw keuze: nu" : "Doen: zo snel mogelijk";
       if (o.kl >= 2) {
-        // krap (niet alles past) of een extraatje/zout: zo laat mogelijk (precies genoeg tijd, met marge). Anders: zodra er
-        // na deze taak nog genoeg over is voor de Doen-reserve.
-        const ruimte = budgetP - besteed - x.punten;                     // wat er na deze taak nog over is
-        const vanaf = krap || o.kl >= 5 ? Infinity : budget.reserve > 0 ? eind - ruimte / (budget.reserve * k) * L : begin;
-        s = Math.max(cur, Math.min(vanaf, uiterlijk.get(o)));
+        const va = G.vanaf[o.kl] != null ? eind - G.vanaf[o.kl] * UUR : -Infinity;
+        const vroegst = Math.max(cur, va, o.kl >= 2 && budget.uitstelTot ? budget.uitstelTot : -Infinity);
+        const opGrens = grensVanaf(G, begin, eind, vroegst, U + e);
+        const laatst = uiterlijk.get(o);
+        if (opGrens == null && !(laatst >= vroegst)) { rest.push(o); continue; }
+        s = opGrens == null ? laatst : laatst >= vroegst ? Math.min(opGrens, laatst) : opGrens;
+        reden = s === vroegst && budget.uitstelTot && vroegst === budget.uitstelTot ? "uitgesteld tot jouw moment"
+          : s === vroegst && vroegst === va ? `pas vanaf ${G.vanaf[o.kl]} uur vóór het eind`
+          : s > cur + MIN ? (opGrens != null && s === opGrens ? "wacht tot de verbruiksgrens het toelaat" : "laatste moment om het nog af te krijgen")
+          : o.kl === 2 ? "deadline in deze of de volgende periode" : "past nu binnen de grens";
+        reden += zk;
       }
       if (V) {                                                           // past het niet meer in dit venster: wachten op het volgende
         if (s >= winEind) { winEind = s + V.L; winOver = 100 * kv; }
@@ -198,12 +229,10 @@ export function planAgent(taken, budget, nu, maxPeriodes = 8) {
         winOver = Math.max(0, winOver - x.punten);
       }
       if (o.kl >= 2 && s + eff(x) > eind) { rest.push(o); continue; }  // komt niet meer af in deze periode
-      const maxProcent = maxHand(x) ?? Math.max(0, Math.floor(100 - (x.punten + (o.kl >= 2 ? res(s) : 0)) / k));
-      const reden = o.kl === 0 ? "jouw keuze: nu" : o.kl === 1 ? "Doen: zo snel mogelijk"
-        : s > cur + MIN ? (o.kl === 6 ? "zout: alleen met wat anders verloren gaat, tegen het eind" : "wacht: tot het laatst ruimte voor Doen")
-        : o.kl === 2 ? "deadline in deze of de volgende periode" : "past nu";
+      // maximum %: bij Doen alleen 'het moet passen'; anders de grens op het startmoment (min deze taak), nooit onder wat al verwacht is
+      const maxProcent = maxHand(x) ?? Math.max(0, Math.floor(o.kl <= 1 ? 100 - e : Math.max(grensOp(G, begin, eind, s) - e, U)));
       uit.set(x.id, { stand: o.kl === 0 ? "nu" : "gepland", start: r5(Math.max(s, nu)), maxProcent, punten: x.punten, minuten: x.minuten, periode: i, klasse: o.kl, reden, handmatig: o.kl === 0 });
-      besteed += x.punten; cur = s + eff(x);
+      U += e; cur = s + eff(x);
     }
     rest.sort((a, b) => a.kl - b.kl || vakVolgorde(a.x) - vakVolgorde(b.x));
     open = rest;
@@ -237,8 +266,11 @@ export function verbruikTussen(items, t0, t1) {
 // ---------- AI-link ----------
 /** budget op de AI-link (alleen getallen en tijden) */
 export function budgetVoorLink(budget) {
-  if (!budget) return { ingesteld: false, eenheid: "punten (1 punt ≈ 1000 tokens)", uitleg: "Geen periodes ingesteld voor deze agent: plan = volgorde, zonder limiet." };
-  return { ingesteld: true, eenheid: "punten (1 punt ≈ 1000 tokens)", reserve_doen_pct: budget.reserve, hoofdperiode: budget.hoofd.naam,
+  if (!budget) return { ingesteld: false, eenheid: "punten (1 punt ≈ 1000 tokens)", uitleg: "Geen periodes ingesteld voor deze agent: plan = alleen een volgorde, zonder grens (maxProcent null). De eigenaar moet eerst de periodes invullen." };
+  return { ingesteld: true, eenheid: "punten (1 punt ≈ 1000 tokens)", hoofdperiode: budget.hoofd.naam, ...(budget.geenK ? { kalibratie_onbekend: true } : {}),
+    grens: { start_pct: budget.grens.start, eind_pct: budget.grens.eind, tempo_pct_per_dag: budget.grens.tempo, opmaak_uren: budget.grens.opmaak,
+      vanaf_uren_voor_eind: Object.fromEntries(Object.entries(budget.grens.vanaf).filter(([, v]) => v != null).map(([kl, v]) => [KLASSEN[kl], v])),
+      ...(budget.uitstelTot ? { plannen_en_lager_niet_voor: new Date(budget.uitstelTot).toISOString() } : {}) },
     periodes: budget.periodes.map(p => ({ naam: p.naam, uren: p.uren, begin: new Date(p.begin).toISOString(), reset: new Date(p.reset).toISOString(),
       verbruikt_pct: Math.round(p.pct * 10) / 10, punten_per_pct: p.k, over_punten: Math.round((100 - p.pct) * p.k), ...(p.aanname.length ? { aanname: p.aanname } : {}) })) };
 }
@@ -256,5 +288,5 @@ export function planVoorAgent(D, aid, nu, h) {
   const open = van.filter(x => x.status !== "klaar" && h.aiStatus(x) === "open" && !(x.type === "project" && metKind.has(x.id)))
     .map((x, i) => ({ ...x, ...schat(x, leer), volgorde: i }));
   const budget = budgetVan(D.instellingen?.aiPlan?.[aid], D.aiGebruik?.[aid], nu);
-  return { budget, plan: planAgent(open, budget, nu), leer, open };
+  return { budget, plan: planAgent(open, budget, nu, 8, { uitstelTot: D.instellingen?.aiPlan?.[aid]?.uitstelTot }), leer, open };
 }
