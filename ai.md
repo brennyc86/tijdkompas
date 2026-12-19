@@ -228,7 +228,9 @@ luisterscript kan het lezen zonder tokens te gebruiken.
                   "aanname": ["…alleen als iets niet is ingevuld…"] } ] }
 ```
 Zonder periodes: `{"ingesteld": false, …}`; dan is het plan alleen een volgorde en is `maxProcent` `null` (de eigenaar moet eerst
-invullen). De langste periode is de hoofdperiode. `kalibratie_onbekend: true` = de grootte van taken telt nog niet mee.
+invullen). De langste periode is de hoofdperiode. `kalibratie_onbekend: true` = nog geen punten per 1%: dan geldt de aanname dat een gemiddelde open taak ±2% van de
+hoofdperiode kost (v235; staat in `reden`). Een kort venster (bijv. 5 uur) is alleen een plafond: past een taak er niet meer in, dan wacht
+hij op het volgende venster.
 
 **Verbruiksgrens (v233)**, per agent in te stellen; dit zijn de standaarden (relatief aan de lengte van de hoofdperiode): aan het begin
 mag er `start_pct` verbruikt zijn, daarna komt er `tempo_pct_per_dag` bij (bij een week 10% per dag), en in de laatste `opmaak_uren` loopt

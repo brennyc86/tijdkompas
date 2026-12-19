@@ -1,6 +1,10 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 235, "datum": "2026-12-19", "wijzigingen": [
+      "Planning van AI-taken: Plannen en Delegeren worden weer over de week gespreid in plaats van allemaal vanavond. Zolang Tijdkompas nog niet weet hoeveel een taak van je week kost (kalibratie), neemt hij aan dat een gemiddelde taak ±2% van de week kost (dat staat bij de taak); daarvoor telde de grootte als 0, waardoor alles meteen paste.",
+      "Doen gaat nog steeds meteen. Het venster van 5 uur is alleen een plafond: past een taak er niet meer in, dan wacht hij op het volgende venster."
+    ] },
     { "v": 234, "datum": "2026-12-19", "wijzigingen": [
       "Planning van AI-taken: meldt een agent zijn verbruik (zoals Claude Code via de statusregel), dan staan de periodes (5 uur en week) er vanzelf, met het resetmoment en het % daaruit. Ze schuiven vanzelf mee; bij een nieuw 5-uursvenster gaat het meteen goed. Bij elke periode staat waar de reset vandaan komt: 'automatisch (uit gebruik, …)', 'eigen resetmoment' of wat er is aangenomen.",
       "Periodes instellen is eenvoudiger: eerst de lengte (aantal × uur, dag, week, maand of jaar), dan alleen het resetveld dat daarbij past (uur: een tijdstip; dag: een tijd; week: dag en tijd, bij meer weken ook de week; maand: dag van de maand; meer maanden of jaren: een datum). Tijd in jouw tijd of in UTC.",

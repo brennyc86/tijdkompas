@@ -195,6 +195,30 @@ console.log("13. v234: reset automatisch uit 'gebruik', eenheden en eigen resetr
   ok(budgetVoorLink(o).periodes[0].reset_bron === "gebruik" && budgetVoorLink(o).periodes[0].eenheid === "week", "op de AI-link: eenheid en waar de reset vandaan komt");
 }
 
+console.log("15. v235: Brendans echte stand (week 6%, reset za 26 dec 12:00Z; 5 uur 66%, reset 14:40Z), zonder kalibratie");
+{
+  const nu = Date.parse("2026-12-19T14:45:00Z");
+  const gb = { t: "2026-12-19T14:21:00.000Z", dienst: "claude", five_hour: { pct: 66, reset: "2026-12-19T14:40:00Z" }, seven_day: { pct: 6, reset: "2026-12-26T12:00:00Z" } };
+  const P = (id, o = {}) => T(id, { punten: 150, minuten: 15, ...o });
+  const taken = [P("doen1", { urgent: true }), ...[1, 2, 3, 4, 5, 6].map(i => P("plan" + i)), P("del1", { urgent: true, belangrijk: false }), P("zout1", { belangrijk: false, impact: false, inspanning: true })];
+  const pl = planAgent(taken, budgetVan({}, gb, nu), nu), st = (id) => pl.get(id).start;
+  console.log("    " + [...pl].map(([k, v]) => `${k} ${new Date(v.start).toISOString().slice(5, 16)} max ${v.maxProcent}%`).join(" · "));
+  ok(st("doen1") <= nu + 5 * 6e4, "Doen meteen");
+  const vanavond = ["plan1", "plan2", "plan3", "plan4", "plan5", "plan6", "del1"].filter(id => st(id) < Date.parse("2026-12-20T00:00:00Z")).length;
+  ok(vanavond <= 1, `niet alles vanavond (${vanavond} van 7 vóór middernacht; v234: alle 7)`);
+  ok(st("del1") - st("plan1") >= 24 * UUR && st("del1") < Date.parse("2026-12-24T00:00:00Z"), "Plannen en Delegeren gespreid over de komende dagen");
+  ok(pl.get("plan1").maxProcent <= 10 && pl.get("del1").maxProcent > pl.get("plan1").maxProcent, `max % laag aan het begin, oplopend (${pl.get("plan1").maxProcent}% → ${pl.get("del1").maxProcent}%)`);
+  ok(st("zout1") >= Date.parse("2026-12-24T20:00:00Z"), "Zout pas vanaf ±40 uur vóór de weekreset (do 24 dec 20:00Z = 21:00 NL)");
+  ok(/aangenomen/.test(pl.get("plan1").reden), "de aanname (kalibratie onbekend) staat in de reden");
+  const dl = planAgent([P("dl", { urgent: true, belangrijk: false, deadline: "2026-12-20" }), ...[1, 2, 3].map(i => P("p" + i))], budgetVan({}, gb, nu), nu);
+  ok(dl.get("dl").start + 15 * 6e4 <= Date.parse("2026-12-20T23:59:59"), "met deadline: op tijd vóór de deadline");
+  // 5 uur alleen als plafond: met kalibratie en een bijna vol venster schuift een taak naar het volgende venster, maar spreidt niet over vanavond
+  const c = { periodes: [{ aantal: 5, eenheid: "uur", uren: 5, k: 20 }, { aantal: 1, eenheid: "week", uren: 168, k: 200 }] };
+  const vol = { ...gb, t: "2026-12-19T14:44:00.000Z", five_hour: { pct: 99, reset: "2026-12-19T18:00:00Z" } };
+  const pv = planAgent([P("d1", { urgent: true, punten: 100 }), P("d2", { urgent: true, punten: 100 })], budgetVan(c, vol, nu), nu);
+  ok(pv.get("d1").start === Date.parse("2026-12-19T18:00:00Z") && pv.get("d2").start === pv.get("d1").start + 15 * 6e4, "venster vol: wacht op het volgende venster; daarna gewoon na elkaar (geen tempo uit het venster)");
+}
+
 console.log("14. ontsmetten van de instellingen (oud en nieuw)");
 {
   const { veiligAiPlanInst } = await import("../js/veilig.js");

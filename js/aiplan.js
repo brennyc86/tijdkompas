@@ -82,6 +82,8 @@ const getal = (v) => v === null || v === "" || v === undefined || !Number.isFini
 //   2. gebruik: wat de agent meldt (Claude Code: five_hour ↔ 5 uur, seven_day ↔ 1 week), schuift vanzelf mee
 //   3. opgeslagen: een eerder bewaard resetmoment (v232/v233: p.reset)
 //   4. aanname: de periode begint nu (staat er dan bij)
+/** v235: zonder kalibratie kost een gemiddelde open taak aangenomen zoveel % van de hoofdperiode */
+export const AANNAME_PCT = 2;
 export const EENHEDEN = { uur: 1, dag: 24, week: 168, maand: 730, jaar: 8766 };   // uren (maand/jaar gemiddeld; alleen voor 'uren' en de standaarden)
 /** Oude periodes (v232/v233: alleen 'uren') → aantal + eenheid */
 export function eenheidVan(p) {
@@ -232,9 +234,15 @@ export function planAgent(taken, budget, nu, maxPeriodes = 8, opties = {}) {
     return uit;
   }
   const H = budget.hoofd, V = budget.venster, G = budget.grens, kv = V?.k || 1;
-  const eigen = (x) => budget.geenK ? 0 : x.punten / H.k;                 // % van de hoofdperiode (onbekend zonder kalibratie: 0)
+  // % van de hoofdperiode. v235: zonder kalibratie een aanname (een gemiddelde open taak ≈ AANNAME_PCT %), niet 0: anders past alles
+  // meteen en staat alles vanavond. Met kalibratie (of zodra hij is bijgeleerd) de echte verhouding.
+  const gem = taken.length ? taken.reduce((s, x) => s + (+x.punten || 0), 0) / taken.length : 0;
+  const kEff = budget.geenK ? Math.max(1e-9, gem / AANNAME_PCT) : H.k;
+  const eigen = (x) => x.punten / kEff;
   const pBegin = (i) => i === 0 ? H.begin : H.reset + (i - 1) * H.L, pEind = (i) => H.reset + i * H.L;
-  const eff = (x) => Math.max(x.minuten * MIN, V ? x.punten / (100 * kv) * V.L : 0);   // het 5-uursvenster bepaalt het tempo
+  // v235: het korte venster (bijv. 5 uur) is alleen een plafond (zie hieronder), geen tempo; alleen bij 'past het nog vóór de
+  // deadline of het eind' telt het mee als doorlooptijd
+  const eff = (x) => x.minuten * MIN, effMax = (x) => Math.max(x.minuten * MIN, V ? x.punten / (100 * kv) * V.L : 0);
   const pool = [], vast = [];
   for (const x of taken) {
     const st = hand(x), s = Date.parse(x.aiPlan?.start || "");
@@ -243,7 +251,7 @@ export function planAgent(taken, budget, nu, maxPeriodes = 8, opties = {}) {
     else pool.push({ x, kl: klasse(x, pEind(1)) });
   }
   pool.sort((a, b) => a.kl - b.kl || vakVolgorde(a.x) - vakVolgorde(b.x) || (dlEind(a.x) ?? 9e15) - (dlEind(b.x) ?? 9e15) || (a.x.volgorde ?? 0) - (b.x.volgorde ?? 0));
-  const zk = budget.geenK ? " (kalibratie onbekend: grootte telt nog niet mee)" : "";
+  const zk = budget.geenK ? ` (kalibratie onbekend: aangenomen dat een gemiddelde taak ±${AANNAME_PCT}% van de ${H.naam} kost)` : "";
   let open = pool;
   for (let i = 0; i < maxPeriodes; i++) {
     const begin = pBegin(i), eind = pEind(i), start0 = i === 0 ? nu : begin;
@@ -262,12 +270,12 @@ export function planAgent(taken, budget, nu, maxPeriodes = 8, opties = {}) {
     }
     // 2. uiterlijk beginnen (van achter naar voren): eind van de periode min marge, of de deadline
     const laag = gekozen.filter(o => o.kl >= 2);
-    const marge = Math.min(180 * MIN, Math.max(30 * MIN, 0.25 * laag.reduce((s, o) => s + eff(o.x), 0)));
+    const marge = Math.min(180 * MIN, Math.max(30 * MIN, 0.25 * laag.reduce((s, o) => s + effMax(o.x), 0)));
     let grensT = eind - marge;
     const uiterlijk = new Map();
     for (const o of [...laag].reverse()) {
       const dl = dlEind(o.x), e = Math.min(grensT, dl ?? Infinity);
-      uiterlijk.set(o, e - eff(o.x)); grensT = e - eff(o.x);
+      uiterlijk.set(o, e - effMax(o.x)); grensT = e - effMax(o.x);
     }
     // 3. vooruit: Doen meteen; de rest zodra de grens het toelaat (en niet vóór het vanaf-moment of je uitstel)
     let cur = start0, winEind = V ? (i === 0 ? V.reset : -Infinity) : 0, winOver = V ? (i === 0 ? (100 - V.pct) * kv : 0) : 0;
