@@ -1402,3 +1402,5 @@ body.welkomopen{overflow:hidden}
 .aipform .veld{display:block;margin:6px 0}
 .aipper{border:1px solid var(--rand);border-radius:8px;margin:8px 0;padding:4px 10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:0 10px}
 @media (max-width:700px){ .aiprij{grid-template-columns:1fr auto auto} .aipklasse,.aiptitel{grid-column:1/-1} }
+.aipwaarsch{font-weight:600;color:var(--q-doen)}
+.aipuitstel{display:inline-flex;align-items:center;gap:6px}

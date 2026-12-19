@@ -20,7 +20,7 @@ import { syncTaken, slotVrij, SLOTDUUR, HERSTELV, takenVerbindingen, koppelTaken
 import { kiesEmoji, voorstellen } from "./emoji.js";
 import { boodschappenWeergave, initBoodschappen, focusInvoer, winkelVelden, winkelOpen, boodschappenVandaag } from "./boodschappen.js";
 import { veiligeUrl, veiligeFoto, veiligGebruik, GRENS, veiligeBestanden, veiligVerbruik } from "./veilig.js";
-import { planVoorAgent, KLASSEN, leerK, verbruikTussen } from "./aiplan.js";   // v232: AI-taken plannen
+import { planVoorAgent, KLASSEN, leerK, verbruikTussen, grensVan, grensOp } from "./aiplan.js";   // v232: AI-taken plannen
 import { initAdresZoeker } from "./adres.js";
 import { heeftInhoud, accountLeeg, telLokaal, voegSamen } from "./overzetten.js";
 import { leesSchema, volgendeCheck, volgendeMomenten, achterStand, veiligAanhaak, kortMoment, MARGE } from "./aanhaak.js";
@@ -1712,7 +1712,13 @@ function aiPlanBlok(agenten) {
     const stand = b ? b.periodes.map((p, i) => `<label class="aipstand">${esc(p.naam)}: <input type="number" min="0" max="100" step="1" inputmode="numeric" data-aippct="${i}" value="${Math.round(p.pct)}" aria-label="${esc(p.naam)}: verbruikt in procent">%
         <span class="hint">reset ${esc(aiKlok(p.reset))}${p.aanname.length ? ` · ⚠️ ${esc(p.aanname.join("; "))}` : ""}</span></label>`).join("")
         + `<button type="button" class="knop klein" data-aipstand="${esc(t.aid)}">Stand bewaren</button>`
-      : `<span class="hint">⚠️ Nog geen periodes ingesteld: alles op volgorde, zonder limiet.</span>`;
+      : `<span class="aipwaarsch">⚠️ Stel eerst de periodes in (⚙️ Periodes): zonder periodes is er alleen een volgorde, geen grens en geen max %.</span>`;
+    // v233: de verbruiksgrens van nu en je uitstel (alles vanaf Plannen niet vóór een moment)
+    const grensNu = b ? `<span class="hint aipgrens" title="Plannen en lager beginnen pas als het verbruik daaronder blijft; de grens loopt op tot ${b.grens.eind}% vlak voor de reset">grens nu ${Math.floor(grensOp(b.grens, b.hoofd.begin, b.hoofd.reset, Date.now()))}% · +${b.grens.tempo}%/dag · ${b.grens.eind}% vóór de reset</span>` : "";
+    const ut = Date.parse(d().instellingen?.aiPlan?.[t.aid]?.uitstelTot || "");
+    const uitstel = Number.isFinite(ut) && ut > Date.now()
+      ? `<span class="aipuitstel">⏸ Plannen en lager pas vanaf ${esc(aiKlok(ut))} <button type="button" class="knop klein" data-aipuitstel="${esc(t.aid)}">Wijzigen</button></span>`
+      : `<button type="button" class="knop klein" data-aipuitstel="${esc(t.aid)}" title="Alle taken vanaf Plannen (niet Doen) pas na een moment, bijv. woensdag">⏸ Plannen e.v. uitstellen</button>`;
     const rijen = [...pv.open].sort((a, c) => (pv.plan.get(a.id)?.start ?? 9e15) - (pv.plan.get(c.id)?.start ?? 9e15)).map(x => {
       const p = pv.plan.get(x.id); if (!p) return "";
       return `<div class="aiprij${p.handmatig ? " hand" : ""}" data-aiprij="${esc(x.id)}">
@@ -1720,12 +1726,12 @@ function aiPlanBlok(agenten) {
         <b class="aiptitel">${esc(x.titel)}</b>
         <span class="aipschat" title="Geschat (${esc(x.bron)}); 1 punt ≈ 1000 tokens">≈ ${p.punten} p · ${fmtDuur(p.minuten)}</span>
         <button type="button" class="knop klein aipstart" data-aipkeuze="${esc(x.id)}" title="Wanneer beginnen (klik om te wijzigen)">${p.stand === "volgendePeriode" ? "⏭ " : p.stand === "datum" ? "📅 " : ""}${esc(aiKlok(p.start))}</button>
-        <button type="button" class="knop klein aipmax" data-aipkeuze="${esc(x.id)}" title="Alleen beginnen als het verbruik dan niet hoger is (klik om te wijzigen)">max ${p.maxProcent}%</button>
+        <button type="button" class="knop klein aipmax" data-aipkeuze="${esc(x.id)}" title="${p.maxProcent == null ? "Nog geen grens: stel eerst de periodes in" : "Alleen beginnen als het verbruik dan niet hoger is (klik om te wijzigen)"}">max ${p.maxProcent == null ? "?" : p.maxProcent}%</button>
         <span class="aipknoppen"><button type="button" class="knop klein prim" data-aipnu="${esc(x.id)}">Nu uitvoeren</button><button type="button" class="knop klein" data-aipvolgende="${esc(x.id)}" ${b ? "" : "disabled title=\"Stel eerst de periodes in\""}>Niet deze periode</button><button type="button" class="knop klein" data-aipkeuze="${esc(x.id)}">Op/na datum</button></span>
         <small class="hint aipreden">${esc(p.reden)}</small></div>`;
     }).join("");
     return `<div class="aipagent" data-aipagent="${esc(t.aid)}"><div class="aipkop">${aiLogo(t.naam, 16)} <b>${esc(t.naam)}</b> <span class="aipstanden">${stand}</span>
-      <button type="button" class="knop klein" data-aipbudget="${esc(t.aid)}">⚙️ Periodes</button></div>${rijen || `<p class="hint">Geen open taken die nog moeten beginnen.</p>`}</div>`;
+      ${grensNu} ${uitstel} <button type="button" class="knop klein" data-aipbudget="${esc(t.aid)}">⚙️ Periodes</button></div>${rijen || `<p class="hint">Geen open taken die nog moeten beginnen.</p>`}</div>`;
   }).join("");
   if (!blokken) return "";
   return `<h3>Planning</h3><div class="paneel aiplan">${blokken}
@@ -1734,8 +1740,9 @@ function aiPlanBlok(agenten) {
 }
 /** Klik in het planningsblok → true als afgehandeld */
 function aiPlanKlik(e) {
-  const k = e.target.closest("[data-aipnu],[data-aipvolgende],[data-aipkeuze],[data-aipbudget],[data-aipstand]"); if (!k) return false;
+  const k = e.target.closest("[data-aipnu],[data-aipvolgende],[data-aipkeuze],[data-aipbudget],[data-aipstand],[data-aipuitstel]"); if (!k) return false;
   if (k.dataset.aipbudget) { aiBudgetDialoog(k.dataset.aipbudget); return true; }
+  if (k.dataset.aipuitstel) { aiUitstelDialoog(k.dataset.aipuitstel); return true; }
   if (k.dataset.aipstand) {
     const aid = k.dataset.aipstand, c = aiPlanCfg(aid), t = new Date().toISOString();
     for (const inp of $$("[data-aippct]", k.closest(".aipagent"))) {
@@ -1787,6 +1794,33 @@ function aiKeuzeDialoog(x) {
   };
   m.showModal();
 }
+/** v233: de verbruiksgrens en de vanaf-momenten (leeg = standaard, relatief aan de hoofdperiode; de standaard staat als voorbeeldtekst) */
+function grensVelden(c) {
+  const L = Math.max(0, ...(c.periodes || []).map(p => +p.uren || 0)) * 36e5 || 168 * 36e5, std = grensVan({}, L), g = c.grens || {};
+  const veld = (n, label, waarde, ph, max = 100) => `<label class="veld">${label}<input type="number" name="${n}" min="0" max="${max}" step="any" value="${waarde ?? ""}" placeholder="${ph ?? ""}"></label>`;
+  return `<fieldset class="aipper"><legend>Verbruiksgrens (Plannen en lager)</legend>
+    ${veld("gstart", "Begin (%)", g.start, std.start)}${veld("gtempo", "Erbij per dag (%)", g.tempo, std.tempo)}${veld("geind", "Vlak voor de reset (%)", g.eind, std.eind)}${veld("gopmaak", "Opmaken in de laatste … uur", g.opmaak, std.opmaak, 9999)}
+    <small class="hint" style="grid-column:1/-1">Doen gaat altijd door (tot 100%). Leeg = standaard (grijze getallen, relatief aan de langste periode).</small></fieldset>
+    <fieldset class="aipper"><legend>Pas vanaf … uur vóór het eind</legend>
+    ${[3, 2, 4, 5, 6].map(kl => veld("gvanaf" + kl, esc(KLASSEN[kl]), g.vanaf?.[kl], std.vanaf[kl] ?? "geen", 9999)).join("")}
+    <small class="hint" style="grid-column:1/-1">Bij een week die za 13:00 opnieuw begint, is 40 uur do-avond 21:00.</small></fieldset>`;
+}
+/** v233: alles vanaf Plannen (niet Doen) pas na een moment, bijv. woensdag */
+function aiUitstelDialoog(aid) {
+  const m = aiPlanDlg(), c = aiPlanCfg(aid), ut = Date.parse(c.uitstelTot || "");
+  m.innerHTML = `<form method="dialog" class="aipform"><div class="mkop"><b>Plannen en lager uitstellen (${esc(agentNaam(aid))})</b><button type="button" class="sluit" data-aipdicht aria-label="Sluiten">×</button></div>
+    <p class="hint">Alle taken vanaf Plannen beginnen pas na dit moment, zodat er tot dan tokens zijn voor Doen. Doen-taken gaan gewoon door (die kun je per taak uitstellen).</p>
+    <label class="veld">Niet vóór<input type="datetime-local" name="tot" value="${Number.isFinite(ut) ? lokaalDT(ut) : ""}"></label>
+    <div class="knoppen"><button type="button" class="knop prim" data-aipbewaar>Bewaren</button>${Number.isFinite(ut) ? `<button type="button" class="knop" data-aipweg>Opheffen</button>` : ""}</div></form>`;
+  m.onclick = (e) => {
+    if (e.target.closest("[data-aipdicht]")) { m.close(); return; }
+    if (e.target.closest("[data-aipweg]")) delete c.uitstelTot;
+    else if (e.target.closest("[data-aipbewaar]")) { const v = m.querySelector("form").tot.value; if (v) c.uitstelTot = new Date(v).toISOString(); else delete c.uitstelTot; }
+    else return;
+    m.close(); bewaar(); aiLater(); render();
+  };
+  m.showModal();
+}
 /** Periodes van een agent: lengte, reset, verbruik en kalibratie; zonder periodes plant hij zonder limiet */
 function aiBudgetDialoog(aid) {
   const m = aiPlanDlg(), c = aiPlanCfg(aid), naam = agentNaam(aid);
@@ -1802,7 +1836,7 @@ function aiBudgetDialoog(aid) {
     <p class="hint">Vul in wat je abonnement of dienst gebruikt (bijv. een venster van 5 uur en een week, of alleen een maand). Leeg = die periode niet gebruiken. De langste is de hoofdperiode.
     Geen reset ingevuld = aangenomen dat de periode nu begint; geen verbruik = 0%. Dat staat er dan bij.</p>
     ${ps.map(rij).join("")}
-    <label class="veld">Ruimte voor Doen (% van de hoofdperiode, loopt af naar 0 aan het eind)<input type="number" name="reserve" min="0" max="90" step="1" value="${c.reserve ?? 30}"></label>
+    ${grensVelden(c)}
     <div class="knoppen"><button type="button" class="knop prim" data-aipbewaar>Bewaren</button><button type="button" class="knop" data-aipvoorbeeld title="Vult 5 uur en week in, met een voorlopige kalibratie">Voorbeeld: 5 uur + week</button></div></form>`;
   m.onclick = (e) => {
     if (e.target.closest("[data-aipdicht]")) { m.close(); return; }
@@ -1821,7 +1855,14 @@ function aiBudgetDialoog(aid) {
       const j = nieuw.length - 1;
       if (pct != null && pct !== o.pct) { c.periodes = nieuw; aiStandZet(aid, j, pct, r, t); }
     }
-    c.periodes = nieuw; c.reserve = Math.max(0, Math.min(90, Math.round(+f.reserve.value || 0)));
+    c.periodes = nieuw; delete c.reserve;
+    // v233: leeg = standaard (relatief aan de lengte van de hoofdperiode)
+    const getal = (n) => f[n].value === "" ? null : Math.max(0, +f[n].value);
+    const gr = { start: getal("gstart"), tempo: getal("gtempo"), eind: getal("geind"), opmaak: getal("gopmaak"),
+      vanaf: Object.fromEntries([2, 3, 4, 5, 6].map(kl => [kl, getal("gvanaf" + kl)]).filter(([, v]) => v != null)) };
+    for (const x of ["start", "tempo", "eind", "opmaak"]) if (gr[x] == null) delete gr[x];
+    if (!Object.keys(gr.vanaf).length) delete gr.vanaf;
+    if (Object.keys(gr).length) c.grens = gr; else delete c.grens;
     m.close(); bewaar(); aiLater(); render();
   };
   m.showModal();

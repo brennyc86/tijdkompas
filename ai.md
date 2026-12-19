@@ -218,12 +218,21 @@ luisterscript kan het lezen zonder tokens te gebruiken.
 
 **Bovenaan `budget`** (voor jou als agent, met jouw periodes):
 ```json
-"budget": { "ingesteld": true, "eenheid": "punten (1 punt ≈ 1000 tokens)", "reserve_doen_pct": 30, "hoofdperiode": "week",
+"budget": { "ingesteld": true, "eenheid": "punten (1 punt ≈ 1000 tokens)", "hoofdperiode": "week",
+  "grens": { "start_pct": 5, "eind_pct": 98, "tempo_pct_per_dag": 10, "opmaak_uren": 30,
+             "vanaf_uren_voor_eind": { "Extraatje": 40, "Zout": 40 }, "plannen_en_lager_niet_voor": "<ISO, alleen als ingesteld>" },
   "periodes": [ { "naam": "5 uur", "uren": 5, "begin": "<ISO>", "reset": "<ISO>", "verbruikt_pct": 10, "punten_per_pct": 20, "over_punten": 1800 },
                 { "naam": "week", "uren": 168, "begin": "<ISO>", "reset": "<ISO>", "verbruikt_pct": 55, "punten_per_pct": 200, "over_punten": 9000,
                   "aanname": ["…alleen als iets niet is ingevuld…"] } ] }
 ```
-Zonder periodes: `{"ingesteld": false, …}`; dan is het plan alleen een volgorde, zonder limiet. De langste periode is de hoofdperiode.
+Zonder periodes: `{"ingesteld": false, …}`; dan is het plan alleen een volgorde en is `maxProcent` `null` (de eigenaar moet eerst
+invullen). De langste periode is de hoofdperiode. `kalibratie_onbekend: true` = de grootte van taken telt nog niet mee.
+
+**Verbruiksgrens (v233)**, per agent in te stellen; dit zijn de standaarden (relatief aan de lengte van de hoofdperiode): aan het begin
+mag er `start_pct` verbruikt zijn, daarna komt er `tempo_pct_per_dag` bij (bij een week 10% per dag), en in de laatste `opmaak_uren` loopt
+de grens op naar `eind_pct`. Plannen en Delegeren beginnen pas als het verwachte verbruik ná de taak onder de grens blijft; Doen gaat
+altijd door (tot 100%). Een klasse in `vanaf_uren_voor_eind` begint pas zoveel uur vóór de reset. `plannen_en_lager_niet_voor` = de
+eigenaar stelde alles vanaf Plannen (niet Doen) uit tot dat moment.
 
 **Per open taak `plan`** (alleen taken met status `open`, die nog moeten beginnen):
 ```json
@@ -231,7 +240,8 @@ Zonder periodes: `{"ingesteld": false, …}`; dan is het plan alleen een volgord
           "punten": 120, "minuten": 15, "periode": 0, "volgorde": "Plannen", "reden": "wacht: tot het laatst ruimte voor Doen" }
 ```
 - Begin op `start` (in de toekomst = wachten; `null` = past de komende 8 periodes niet, de eigenaar moet kiezen of splitsen).
-- Begin alleen als het verbruik van de **hoofdperiode** dan niet boven `maxProcent` ligt. Ligt het hoger (er ging meer op aan Doen-taken dan
+- Begin alleen als het verbruik van de **hoofdperiode** dan niet boven `maxProcent` ligt (v233: de grens op dat moment min de taak zelf;
+  `null` = nog geen periodes ingesteld, dan geen grens). Ligt het hoger (er ging meer op aan Doen-taken dan
   gedacht), begin dan niet; Tijdkompas plant hem opnieuw zodra de eigenaar het opent.
 - `stand`: `gepland` = automatisch; `nu` = de eigenaar koos **Nu uitvoeren** (dan staat de taak ook in `aandacht` met `reden: "nu"`, met een
   seintje); `volgendePeriode` = pas bij de reset van de hoofdperiode, ook bij een Doen-taak; `datum` = de eigenaar koos een datum.

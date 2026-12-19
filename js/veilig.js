@@ -176,8 +176,12 @@ export function veiligAiPlanInst(a) {
     const periodes = (Array.isArray(c.periodes) ? c.periodes : []).map(obj).filter(p => getalOk(p.uren, 24 * 366) > 0).slice(0, 3).map(p => ({
       naam: tekst(p.naam, 40), uren: getalOk(p.uren, 24 * 366), reset: isoTijd(p.reset), pct: getalOk(p.pct, 100), t: isoTijd(p.t),
       k: getalOk(p.k, 1e9), n: Math.round(getalOk(p.n, 1e6) || 0) }));
-    const r = getalOk(c.reserve, 90);
-    return [k, { periodes, ...(r != null ? { reserve: Math.round(r) } : {}) }];
+    // v233: verbruiksgrens (start/tempo/eind in %, opmaak en vanaf in uren) en uitstel van alles vanaf Plannen
+    const g = obj(c.grens), grens = {};
+    for (const [n, max] of [["start", 100], ["tempo", 100], ["eind", 100], ["opmaak", 24 * 366]]) { const v = getalOk(g[n], max); if (v != null) grens[n] = v; }
+    const vanaf = Object.fromEntries(Object.entries(obj(g.vanaf)).filter(([kl]) => /^[2-6]$/.test(kl)).map(([kl, v]) => [kl, getalOk(v, 24 * 366)]).filter(([, v]) => v != null));
+    if (Object.keys(vanaf).length) grens.vanaf = vanaf;
+    return [k, { periodes, ...(Object.keys(grens).length ? { grens } : {}), ...(isoTijd(c.uitstelTot) ? { uitstelTot: isoTijd(c.uitstelTot) } : {}) }];
   }));
 }
 
