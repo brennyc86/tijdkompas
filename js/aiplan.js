@@ -88,7 +88,7 @@ export function periodeNu(p, nu) {
   if (pct == null) { pct = 0; aanname.push("verbruik onbekend: 0% aangenomen"); }
   const k = getal(p.k) > 0 ? +p.k : null;
   if (!k) aanname.push("kalibratie onbekend");
-  return { naam: String(p.naam || `${p.uren} uur`), uren: +p.uren, L, reset, begin: reset - L, pct: Math.min(100, Math.max(0, pct)), k: k || 1, aanname };
+  return { naam: String(p.naam || `${p.uren} uur`), uren: +p.uren, L, reset, begin: reset - L, pct: Math.min(100, Math.max(0, pct)), k: k || 1, kBekend: !!k, aanname };
 }
 /** Instelling van een agent + de laatste stand die de agent zelf meldde (aiGebruik five_hour/seven_day) → periodes voor nu */
 export function budgetVan(cfg, gebruik, nu) {
@@ -99,9 +99,10 @@ export function budgetVan(cfg, gebruik, nu) {
   }).map(p => periodeNu(p, nu));
   if (!ps.length) return null;
   const hoofd = ps.reduce((a, b) => b.L > a.L ? b : a);
-  const venster = ps.reduce((a, b) => b.L < a.L ? b : a);
+  const venster = ps.filter(p => p.kBekend).reduce((a, b) => !a || b.L < a.L ? b : a, null);
   const reserve = getal(cfg?.reserve) != null ? Math.min(90, Math.max(0, +cfg.reserve)) : STANDAARD_RESERVE;
-  return { periodes: ps, hoofd, venster: venster === hoofd ? null : venster, reserve };
+  // zonder kalibratie van de hoofdperiode weten we niet hoeveel een taak ervan kost: dan alleen een volgorde (geen verzonnen getal)
+  return { periodes: ps, hoofd, venster: !venster || venster === hoofd ? null : venster, reserve, geenK: !hoofd.kBekend };
 }
 
 // ---------- plannen ----------
@@ -128,14 +129,14 @@ export function planAgent(taken, budget, nu, maxPeriodes = 8) {
   const uit = new Map();
   const hand = (x) => ["nu", "volgendePeriode", "datum"].includes(x.aiPlan?.stand) ? x.aiPlan.stand : "";
   const maxHand = (x) => getal(x.aiPlan?.max) != null ? Math.min(100, Math.max(0, +x.aiPlan.max)) : null;
-  if (!budget) {   // geen budget ingesteld: alles op volgorde, nu (of op jouw datum)
+  if (!budget || budget.geenK) {   // geen budget (of kalibratie) ingesteld: alles op volgorde, nu (of op jouw datum)
     const l = [...taken].sort((a, b) => klasse(a, Infinity) - klasse(b, Infinity) || vakVolgorde(a) - vakVolgorde(b) || (dlEind(a) ?? 9e15) - (dlEind(b) ?? 9e15));
     let cur = nu;
     for (const x of l) {
       const st = hand(x), vast = st && st !== "nu" ? Date.parse(x.aiPlan.start || "") : NaN;
       const start = Number.isFinite(vast) ? Math.max(vast, nu) : cur;
       uit.set(x.id, { stand: st || "gepland", start: r5(start), maxProcent: maxHand(x) ?? 100, punten: x.punten, minuten: x.minuten, periode: 0, klasse: st === "nu" ? 0 : klasse(x, Infinity),
-        reden: "geen budget ingesteld: op volgorde, zonder limiet", handmatig: !!st });
+        reden: budget ? "kalibratie (punten per 1%) nog onbekend: op volgorde, zonder limiet" : "geen budget ingesteld: op volgorde, zonder limiet", handmatig: !!st });
       if (!Number.isFinite(vast)) cur += x.minuten * MIN;
     }
     return uit;
@@ -159,7 +160,7 @@ export function planAgent(taken, budget, nu, maxPeriodes = 8) {
     for (const v of vast) if (v.s >= begin && v.s < eind) {
       over -= v.x.punten;
       uit.set(v.x.id, { stand: v.x.aiPlan.stand, start: r5(v.s), maxProcent: maxHand(v.x) ?? Math.max(0, Math.floor(100 - v.x.punten / k)), punten: v.x.punten, minuten: v.x.minuten,
-        periode: i, klasse: klasse(v.x, pEind(i + 1)), reden: v.x.aiPlan.stand === "datum" ? "jouw datum" : "jouw keuze: niet in de vorige periode", handmatig: true });
+        periode: i, klasse: klasse(v.x, pEind(i + 1)), reden: v.x.aiPlan.stand === "datum" ? "jouw datum" : "jouw keuze: pas in de nieuwe periode", handmatig: true });
     }
     // 1. kiezen: op volgorde zolang het past (wat niet past, kan een kleinere taak verderop nog wel)
     const gekozen = [], rest = [];

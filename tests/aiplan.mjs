@@ -46,6 +46,8 @@ ok(budgetVan({ periodes: [] }, null, NU) === null, "geen periodes = geen budget"
 const bg = budgetVan(cfg(20), { t: iso(NU + 1000), seven_day: { pct: 55, reset: "2026-12-19T12:00:00Z" } }, NU + 2000);
 ok(bg.hoofd.pct === 55 && bg.venster.uren === 5, "nieuwere stand van de agent gaat voor; langste = hoofdperiode");
 ok(budgetVan({ periodes: [{ uren: 24, k: 10, pct: 0, reset: iso(NU + UUR) }] }, null, NU).venster === null, "één periode (bv. per dag) werkt ook");
+{ const b0 = budgetVan({ periodes: [{ uren: 720, pct: 10, reset: iso(NU + 9 * 864e5) }] }, null, NU), pl0 = planAgent([T("a"), T("b", { belangrijk: false })], b0, NU);
+  ok(b0.geenK && pl0.get("a").start <= pl0.get("b").start && /kalibratie/.test(pl0.get("a").reden), "periode zonder kalibratie: geen verzonnen getal, alleen volgorde (met uitleg)"); }
 
 console.log("5. scenario: vakantieweek (veel over, alleen lage kwadranten)");
 {

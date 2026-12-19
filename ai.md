@@ -82,6 +82,7 @@ Alles behalve `taak` is optioneel; combineer wat je nodig hebt.
 | `wacht` | je kunt niet verder: `{"soort":"toestemming"\|"limiet","tekst":"…","waar":"…","tot":"<ISO-tijd>"}`; weer verder: `"wacht": null` |
 | `gebruik` | optioneel: hoe vol je tegoed of limiet is, alleen ter informatie (blok "Gebruik en limieten" op het AI-scherm). Bijv. `{"dienst":"claude","five_hour":{"pct":42,"reset":"<ISO-tijd>"},"seven_day":{"pct":61,"reset":"…"}}`; ook `aanvragen`/`tokens`: `{"over":…,"limiet":…,"reset":"…"}`, `run`: `{"in":…,"uit":…}` (tokens van één aanroep, Tijdkompas telt per dag op) of `tegoed`: `{"gebruikt":…,"limiet":…}` (dollars). `dienst` is `claude`, `openai`, `grok`, `openrouter`, `gemini` of `anders`. Een melding met alléén `gebruik` telt niet als "weer bezig" (een `wacht` blijft staan) en komt niet in `wachtend`. Stuur hooguit eens per ~10 minuten en alleen bij verandering. |
 | `aanhaak` | optioneel: hoe jij in Tijdkompas kijkt. `{"wijze":"luisteraar"}` (je krijgt een seintje of draait altijd) of `{"wijze":"momenten","schema":"…","marge":20}` (je kijkt op vaste momenten). Zie §7. Alleen sturen als het verandert; telt niet als "weer bezig" en komt niet in `wachtend`. |
+| `verbruik` | optioneel (v232, Worker 232): wat déze taak werkelijk kostte, `{"tokens": 152000, "minuten": 12}` (getallen ≥ 0; `tokens` verplicht, `minuten` optioneel). Alleen bij een echte taak (niet `algemeen`); mag samen met de status `beoordelen`. Tijdkompas telt meerdere meldingen per taak op en leert er de schatting en de kalibratie van de planning mee bij (§8). Alleen `verbruik` = informatie (geen "weer bezig", niet in `wachtend`). |
 | `door` | je naam (bijv. "Gemini") |
 
 Claude Code doet dat vanzelf met een statusregel-script (`tijdkompas_gebruik.py`); de automatische agenten via het doorgeefluik ook (OpenAI/Grok: limieten en tokens uit de antwoorden, OpenRouter: tegoed, Gemini: niets).
@@ -209,4 +210,33 @@ curl -s -X POST -H "Content-Type: application/json" -H "User-Agent: mijn-agent" 
 De eigenaar kan het ook zelf instellen (Instellingen → Agenda's & accounts → AI-agenten); wat het laatst binnenkomt, geldt. Na verwerking
 staat het onder `aanhaak` op je link; klopte het schema niet, dan staat daar `fout` met de reden. Stuur het alleen opnieuw als je momenten
 veranderen (niet bij elke check).
+
+## 8. Planning: wanneer een taak beginnen (v232)
+De eigenaar stelt per agent (per AI of model) zelf zijn periodes in: bijv. een venster van 5 uur en een week, of alleen een maand, elk met
+reset, verbruik in % en een kalibratie. Tijdkompas schat elke open taak (zonder AI) en plant een startmoment. Dat staat op je link; jouw
+luisterscript kan het lezen zonder tokens te gebruiken.
+
+**Bovenaan `budget`** (voor jou als agent, met jouw periodes):
+```json
+"budget": { "ingesteld": true, "eenheid": "punten (1 punt ≈ 1000 tokens)", "reserve_doen_pct": 30, "hoofdperiode": "week",
+  "periodes": [ { "naam": "5 uur", "uren": 5, "begin": "<ISO>", "reset": "<ISO>", "verbruikt_pct": 10, "punten_per_pct": 20, "over_punten": 1800 },
+                { "naam": "week", "uren": 168, "begin": "<ISO>", "reset": "<ISO>", "verbruikt_pct": 55, "punten_per_pct": 200, "over_punten": 9000,
+                  "aanname": ["…alleen als iets niet is ingevuld…"] } ] }
+```
+Zonder periodes: `{"ingesteld": false, …}`; dan is het plan alleen een volgorde, zonder limiet. De langste periode is de hoofdperiode.
+
+**Per open taak `plan`** (alleen taken met status `open`, die nog moeten beginnen):
+```json
+"plan": { "stand": "gepland" | "nu" | "volgendePeriode" | "datum", "start": "<ISO> of null", "maxProcent": 85,
+          "punten": 120, "minuten": 15, "periode": 0, "volgorde": "Plannen", "reden": "wacht: tot het laatst ruimte voor Doen" }
+```
+- Begin op `start` (in de toekomst = wachten; `null` = past de komende 8 periodes niet, de eigenaar moet kiezen of splitsen).
+- Begin alleen als het verbruik van de **hoofdperiode** dan niet boven `maxProcent` ligt. Ligt het hoger (er ging meer op aan Doen-taken dan
+  gedacht), begin dan niet; Tijdkompas plant hem opnieuw zodra de eigenaar het opent.
+- `stand`: `gepland` = automatisch; `nu` = de eigenaar koos **Nu uitvoeren** (dan staat de taak ook in `aandacht` met `reden: "nu"`, met een
+  seintje); `volgendePeriode` = pas bij de reset van de hoofdperiode, ook bij een Doen-taak; `datum` = de eigenaar koos een datum.
+- `periode`: 0 = de lopende periode, 1 = de volgende, enz. (-1 = geen plek).
+- Volgorde (`volgorde`): Nu (jouw keuze) · Doen · Met deadline (Delegeren met deadline in deze of de volgende periode) · Plannen ·
+  Later, met deadline (overig Delegeren) · Extraatje (Schrappen) · Zout (Schrappen én Niet doen).
+- Klaar? Meld `verbruik` (§2): daarmee wordt de schatting voor de volgende taken beter.
 

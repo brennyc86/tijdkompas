@@ -1,0 +1,127 @@
+// Tijdkompas — browsertest (v232): planning van AI-taken op het AI-scherm (1280 en 390 px): blok per agent, schatting,
+// startmoment en max %, Nu uitvoeren (aandacht 'nu' op de AI-link), Niet deze periode, Op/na datum, periodes instellen en de stand.
+// Draai met:  cd tests && node aiplan-browser.mjs   (geen webserver nodig; lokaal, niet in Actions)
+import { createRequire } from "module";
+import { alsIngelogdeBrowser } from "./browser-start.mjs";
+import fs from "fs";
+import path from "path";
+const require = createRequire(import.meta.url);
+const ROOT = new URL("..", import.meta.url).pathname;
+const URL0 = process.env.TK_URL || "https://tk.test/";
+const TYPE = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+const pw = require(process.env.TK_PLAYWRIGHT || "/mnt/claude-data/home-data/node-test/node_modules/playwright-core");
+const chrome = process.env.TK_CHROME || "/home/claude/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell";
+const fouten = [], fout = (x) => { fouten.push(x); console.log("  ✗ " + x); };
+const ok = (x) => console.log("  ✓ " + x);
+const SHOT = process.env.TK_SHOT || "";
+
+const browser = await pw.chromium.launch({ executablePath: chrome });
+for (const breedte of [1280, 390]) {
+  console.log(`— ${breedte} px`);
+  const ctx = await browser.newContext({ serviceWorkers: "block", viewport: { width: breedte, height: 900 } });
+  await alsIngelogdeBrowser(ctx);
+  await ctx.route("**/*", (r) => {
+    const u = new URL(r.request().url());
+    if (u.host !== "tk.test") return r.abort();
+    const p = path.join(ROOT, decodeURIComponent(u.pathname === "/" ? "/index.html" : u.pathname));
+    if (!p.startsWith(ROOT) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) return r.fulfill({ status: 404, body: "" });
+    r.fulfill({ status: 200, contentType: TYPE[path.extname(p)] || "application/octet-stream", body: fs.readFileSync(p) });
+  });
+  const app = await ctx.newPage();
+  const pagFout = []; app.on("pageerror", e => pagFout.push(e.message));
+  app.on("dialog", d => d.accept());
+  await app.goto(URL0 + "#ai"); await app.waitForTimeout(800);
+  await app.evaluate(async () => {
+    const m = await import("/js/data.js");
+    m.opslag.demo();
+    const d = m.opslag.d, lijst = d.overzichten[0].id;
+    d.aiToegang = [{ aid: "a-claude", naam: "Claude" }, { aid: "a-grok", naam: "Grok" }];
+    const t = (id, titel, o = {}, agent = "a-claude") => ({ id, type: "taak", titel, overzicht: lijst, status: "open", notitie: "", urgent: false, belangrijk: true, deadline: "", streef: "", schatting: 30, werkelijk: 0, links: [], gedeeldMet: [], wie: [],
+      ai: { aan: true, agent, status: "open", deeltaken: [], chat: [], log: [], opmerking: "" }, ...o });
+    d.taken.push(t("p1", "Doen-klus", { urgent: true, omschrijving: "Repareer de synchronisatie van de agenda" }),
+      t("p2", "Plannen-klus", { omschrijving: "Nieuwe pagina met uitleg" }),
+      t("p3", "Zout-klus", { belangrijk: false, impact: false, inspanning: true }),
+      t("p4", "Bezig-klus", {}, "a-claude"), t("g1", "Grok-klus", {}, "a-grok"));
+    d.taken.find(x => x.id === "p4").ai.status = "bezig";
+    m.bewaar();
+  });
+  await app.evaluate(() => { location.hash = "#vandaag"; }); await app.waitForTimeout(200);
+  await app.evaluate(() => { location.hash = "#ai"; }); await app.waitForTimeout(500);
+
+  const blok = () => app.evaluate(() => {
+    const b = document.querySelector(".aiplan"); if (!b) return null;
+    return { agenten: [...b.querySelectorAll("[data-aipagent]")].map(a => a.dataset.aipagent), rijen: [...b.querySelectorAll("[data-aiprij]")].map(r => ({ id: r.dataset.aiprij,
+      start: r.querySelector(".aipstart")?.textContent.trim(), max: r.querySelector(".aipmax")?.textContent.trim(), schat: r.querySelector(".aipschat")?.textContent.trim(), klasse: r.querySelector(".aipklasse")?.textContent.trim() })),
+      tekst: b.textContent, breed: document.documentElement.scrollWidth };
+  });
+  let b = await blok();
+  if (!b) { fout("geen planningsblok op het AI-scherm"); continue; }
+  if (b.agenten.join() === "a-claude,a-grok") ok("blok per agent (Claude en Grok)"); else fout("agenten: " + b.agenten);
+  if (!b.rijen.some(r => r.id === "p4") && b.rijen.some(r => r.id === "p1")) ok("alleen open taken die nog moeten beginnen"); else fout("rijen: " + JSON.stringify(b.rijen.map(r => r.id)));
+  if (/Nog geen periodes ingesteld/.test(b.tekst)) ok("zonder periodes: staat erbij dat er geen limiet is"); else fout("melding zonder periodes ontbreekt");
+  if (b.rijen.every(r => /≈ \d+ p/.test(r.schat) && /max \d+%/.test(r.max) && r.start)) ok("schatting, start en max % per taak"); else fout(JSON.stringify(b.rijen));
+  if (b.breed <= breedte + 1) ok("past in de breedte"); else fout(`breder dan het scherm: ${b.breed}`);
+
+  // periodes instellen (voorbeeld 5 uur + week), week op 40%
+  await app.click('[data-aipagent="a-claude"] [data-aipbudget]');
+  await app.click("#aipdlg [data-aipvoorbeeld]");
+  await app.fill('#aipdlg [name="pct1"]', "40");
+  const over3d = new Date(Date.now() + 3 * 864e5); const lok = new Date(over3d - over3d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+  await app.fill('#aipdlg [name="reset1"]', lok);
+  await app.click("#aipdlg [data-aipbewaar]"); await app.waitForTimeout(300);
+  const cfg = await app.evaluate(async () => (await import("/js/data.js")).opslag.d.instellingen.aiPlan?.["a-claude"]);
+  if (cfg?.periodes?.length === 2 && cfg.periodes[1].pct === 40 && cfg.periodes[1].uren === 168 && cfg.periodes[0].k === 20) ok("periodes bewaard per agent"); else fout("periodes: " + JSON.stringify(cfg));
+  b = await blok();
+  if (!/Nog geen periodes/.test(b.tekst.split("Grok")[0]) && /Nog geen periodes/.test(b.tekst.split("Grok")[1] || "")) ok("Grok houdt zijn eigen (lege) budget"); else fout("budget per agent klopt niet");
+  if (b.rijen.find(r => r.id === "p3")?.klasse.includes("Zout") && b.rijen.find(r => r.id === "p3")?.start !== "nu") ok("zout wacht tot het eind van de periode: " + b.rijen.find(r => r.id === "p3").start); else fout("zout: " + JSON.stringify(b.rijen.find(r => r.id === "p3")));
+
+  // snelle stand
+  await app.fill('[data-aipagent="a-claude"] [data-aippct="1"]', "55");
+  await app.click('[data-aipagent="a-claude"] [data-aipstand]'); await app.waitForTimeout(200);
+  const pct = await app.evaluate(async () => (await import("/js/data.js")).opslag.d.instellingen.aiPlan["a-claude"].periodes[1].pct);
+  if (pct === 55) ok("stand snel bijwerken"); else fout("stand: " + pct);
+
+  // Nu uitvoeren → aandacht 'nu' (seintje)
+  await app.click('[data-aiprij="p3"] [data-aipnu]'); await app.waitForTimeout(200);
+  const nu = await app.evaluate(async () => { const m = await import("/js/data.js"), c = await import("/js/cloud.js"); const x = m.opslag.d.taken.find(t => t.id === "p3");
+    return { plan: x.aiPlan, aandacht: c.aiAandacht([x]) }; });
+  if (nu.plan?.stand === "nu" && nu.aandacht[0]?.reden === "nu" && /\|u\|/.test(nu.aandacht[0].k)) ok("Nu uitvoeren: aandacht 'nu' met een nieuwe sleutel (seintje)"); else fout("nu: " + JSON.stringify(nu));
+  b = await blok();
+  if (b.rijen.find(r => r.id === "p3")?.start === "nu") ok("staat nu op 'nu'"); else fout("na nu: " + JSON.stringify(b.rijen.find(r => r.id === "p3")));
+
+  // Niet deze periode (ook bij een Doen-taak)
+  await app.click('[data-aiprij="p1"] [data-aipvolgende]'); await app.waitForTimeout(200);
+  const vp = await app.evaluate(async () => (await import("/js/data.js")).opslag.d.taken.find(t => t.id === "p1").aiPlan);
+  if (vp?.stand === "volgendePeriode" && Math.abs(Date.parse(vp.start) - (Date.now() + 3 * 864e5)) < 2 * 6e4) ok("Doen-taak 'niet deze periode': start bij de reset"); else fout("volgende: " + JSON.stringify(vp));
+
+  // Op/na datum + max %
+  await app.click('[data-aiprij="p2"] .aipmax');
+  const over2w = new Date(Date.now() + 14 * 864e5); over2w.setSeconds(0, 0); const lok2 = new Date(over2w - over2w.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+  await app.fill('#aipdlg [name="start"]', lok2); await app.fill('#aipdlg [name="max"]', "70");
+  if (SHOT) await app.screenshot({ path: `${SHOT}/aipdlg-${breedte}.png` });
+  await app.click("#aipdlg [data-aipbewaar]"); await app.waitForTimeout(200);
+  const dp = await app.evaluate(async () => (await import("/js/data.js")).opslag.d.taken.find(t => t.id === "p2").aiPlan);
+  if (dp?.stand === "datum" && dp.max === 70 && Math.abs(Date.parse(dp.start) - over2w.getTime()) < 6e4) ok("op/na datum (over 2 weken) en max 70%"); else fout("datum: " + JSON.stringify(dp));
+  b = await blok();
+  if (b.rijen.find(r => r.id === "p2")?.max === "max 70%") ok("max % aangepast in beeld"); else fout(JSON.stringify(b.rijen.find(r => r.id === "p2")));
+
+  // op de AI-link: budget en plan per agent
+  const link = await app.evaluate(async () => { const c = await import("/js/cloud.js"); const t = (await import("/js/data.js")).opslag.d.aiToegang;
+    const j = (a) => JSON.parse(c.aiDocVoor(a, "").doc.json); return { claude: j(t[0]), grok: j(t[1]) }; });
+  const pl = (j, id) => j.taken.find(x => x.id === id)?.plan;
+  if (link.claude.budget?.ingesteld && link.claude.budget.periodes.length === 2 && link.grok.budget?.ingesteld === false) ok("budget per agent op de AI-link"); else fout("budget: " + JSON.stringify([link.claude.budget, link.grok.budget]));
+  if (pl(link.claude, "p2")?.stand === "datum" && pl(link.claude, "p2").maxProcent === 70 && pl(link.claude, "p3")?.stand === "nu" && !pl(link.claude, "p4") && /^\d{4}-/.test(pl(link.claude, "p1")?.start)) ok("plan per taak op de AI-link"); else fout("plan: " + JSON.stringify(link.claude.taken.map(x => [x.id, x.plan])));
+  if (link.claude.aandacht.some(a => a.taak === "p3" && a.reden === "nu")) ok("aandacht 'nu' op de AI-link"); else fout("aandacht: " + JSON.stringify(link.claude.aandacht));
+
+  // verbruik van de agent verwerken (één keer, ook bij dubbel verwerken)
+  const vb = await app.evaluate(async () => { const a = await import("/js/app.js"); const m = { id: "mv1", taak: "p2", verbruik: JSON.stringify({ tokens: 250000, minuten: 20 }) };
+    await a.aiVerwerk({ lees: async () => [m, m], wis: async () => {} }); return (await import("/js/data.js")).opslag.d.taken.find(t => t.id === "p2").aiVerbruik; });
+  if (vb?.tokens === 250000 && vb.minuten === 20 && vb.log.length === 1) ok("verbruik verwerkt, één keer"); else fout("verbruik: " + JSON.stringify(vb));
+
+  if (SHOT) { await app.evaluate(() => document.querySelector(".aiplan")?.scrollIntoView()); await app.screenshot({ path: `${SHOT}/aiplan-${breedte}.png`, fullPage: false }); }
+  if (pagFout.length) fout("paginafouten: " + pagFout.join(" | ")); else ok("geen paginafouten");
+  await ctx.close();
+}
+await browser.close();
+console.log(fouten.length ? `✗ ${fouten.length} fout(en)` : "✓ aiplan-browsertest geslaagd");
+process.exit(fouten.length ? 1 : 0);
