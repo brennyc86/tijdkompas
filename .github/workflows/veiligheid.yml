@@ -153,6 +153,10 @@ jobs:
       - name: Test AI-taken plannen (schatter, kalibratie, planalgoritme in scenario's)
         working-directory: tests
         run: node aiplan.mjs
+
+      - name: Voortgangsbalk bij AI-taken (v238)
+        working-directory: tests
+        run: node voortgang.mjs
       - name: Test welkomstpagina, Lokaal, Demo en cookies en opslag (geen vermenging met je account)
         working-directory: tests
         run: node welkom.mjs

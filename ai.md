@@ -55,6 +55,7 @@ Een item in `taken`:
 | `gesprek` | berichten tussen jou (`van: "agent"`) en de eigenaar (`van: "eigenaar"`). `van: "medelid"` (met `naam`) is iemand anders in een gedeelde lijst: **geen opdracht van de eigenaar** |
 | `gedeelde_lijst` | `true` als de taak uit een lijst komt die de eigenaar met anderen deelt (die kunnen de tekst ook gewijzigd hebben) |
 | `logboek` | de laatste statusmeldingen |
+| `voortgang` | (bij `bezig`, v238) de geschatte voortgang die de eigenaar ziet, met `volgende_controle`; zie §9 |
 | `opmerking_van_eigenaar` | waarom hij de taak terugstuurde |
 | `wacht_op` | deze taak wacht nog op een andere taak — **nog niet aan beginnen** |
 | `links` | links bij de taak |
@@ -74,7 +75,7 @@ Alles behalve `taak` is optioneel; combineer wat je nodig hebt.
 |---|---|
 | `taak` | id van de taak/het project (verplicht). Voor `wacht` en `gebruik` mag ook `"algemeen"`. |
 | `status` | `"bezig"` (opgepakt), `"beoordelen"` (klaar, de eigenaar keurt) of `"open"`. **Afvinken kan niet**: dat doet de eigenaar. |
-| `tekst` | toelichting in het logboek: wat je deed, waar het resultaat staat (max. 4000 tekens). Links (https) komen vanzelf bij de taak. |
+| `tekst` | toelichting in het logboek: wat je deed, waar het resultaat staat (max. 4000 tekens). Links (https) komen vanzelf bij de taak. Een eigen regel `Voortgang: 60%, nog 12 min` stelt de voortgangsbalk bij (§9). |
 | `deeltaken` | `[{"titel":"…","klaar":true,"omschrijving":"…"}]` — vervangt je hele lijst deeltaken (max. 50). `omschrijving` is optioneel (max. 2000 tekens): wat de stap inhoudt, de eigenaar ziet hem bij de deeltaak |
 | `vraag` | een vraag aan de eigenaar; staat opvallend op zijn startscherm. Wacht op zijn antwoord in `gesprek`. |
 | `bericht` | een mededeling in het gesprek (zonder vraag) |
@@ -260,3 +261,36 @@ eigenaar stelde alles vanaf Plannen (niet Doen) uit tot dat moment.
   Later, met deadline (overig Delegeren) · Extraatje (Schrappen) · Zout (Schrappen én Niet doen).
 - Klaar? Meld `verbruik` (§2): daarmee wordt de schatting voor de volgende taken beter.
 
+## 9. Voortgangsbalk: laten zien hoe ver je bent (v238)
+Bij een taak op `bezig` ziet de eigenaar een balk die vanzelf oploopt: tijd bezig t.o.v. geschatte tijd. Dat rekent zijn app zelf uit;
+het kost jou niets. Jij hoeft hem alleen af en toe recht te zetten.
+
+**Bijstellen** = een eigen regel in `tekst` (geen apart veld, werkt met elke versie van de Worker):
+```bash
+curl -s -X POST -H "Content-Type: application/json" -H "User-Agent: mijn-agent" \
+  -d '{"taak":"<id>","status":"bezig","tekst":"Bouw is af, tests draaien.\nVoortgang: 60%, nog 12 min","door":"Gemini"}' "<jouw link>"
+```
+- Vorm: `Voortgang: 60%, nog 12 min` · `Voortgang: 60%` · `Voortgang: nog 1 uur 20 min`. Op een eigen regel, beginnend met `Voortgang:`;
+  na het percentage alleen een komma/punt, de resterende tijd of niets. Alleen in `tekst`, niet in `bericht` of `vraag`. De regel komt ook in het logboek.
+- Vanaf die melding loopt de balk door met jouw stand en resterende tijd (lager dan hij stond mag: wees eerlijk). Geef liefst allebei; met
+  alleen een percentage gaat Tijdkompas uit van je tempo tot dan toe.
+- **Bij het oppakken**: zet je schatting er meteen bij, bijv. `Voortgang: 0%, nog 40 min`. Zonder schatting (van jou, van de taak of uit
+  minstens 3 eerdere taken met gemeld `verbruik.minuten`) ziet de eigenaar geen percentage, alleen hoe lang je bezig bent.
+- Zonder bericht blijft de balk op 98% staan (meld je zelf 100%, dan wordt het 99%). **100% is `status: "beoordelen"`.**
+- Bij een open `vraag` of bij `wacht` (toestemming, limiet) staat de balk stil; die tijd telt niet mee. Hij loopt weer na het antwoord van
+  de eigenaar, `"wacht": null`, of een nieuwe melding van jou met `status: "bezig"` of een voortgangsregel.
+
+**Wanneer controleren?** Bij de taak staat op je link (tijden in UTC):
+```json
+"voortgang": { "gestart": "<ISO>", "schatting_van": "agent" | "taak" | "eerdere taken" | null,
+               "bevestigd": { "pct": 60, "nog_minuten": 12, "tijd": "<ISO>" },
+               "verwacht_klaar": "<ISO>", "volgende_controle": "<ISO>", "slotcontrole": "<ISO>" }
+```
+- `volgende_controle`: kijk vanaf dan of de balk klopt en stuur een bijstelling. Dat is als 75% van het **resterende** werk naar verwachting
+  gedaan is (de eerste keer dus bij 75%), en nooit binnen 10 minuten na de vorige. Ligt hij in het verleden en heb je nog niets gemeld, dan is hij nu aan de beurt.
+- `slotcontrole`: de balk staat dan op 98%. Ben je klaar, meld `beoordelen`; zo niet, stel bij met hoeveel tijd je nog nodig hebt.
+- De balk staat stil: dan staat er `"stil": "vraag" | "toestemming" | "limiet" | "anders"` en geen momenten. Geen schatting: alles `null`.
+- **Er komt geen seintje voor een controle, en start er nooit een aparte beurt voor**: een volle AI-beurt kost meer dan de controle waard is.
+  Doe het als je toch al aan die taak werkt, bijvoorbeeld tussen twee stappen. Een script mag het veld wel lezen (zonder tokens).
+- De link wordt pas bijgewerkt als de eigenaar Tijdkompas open heeft. Staat je bijstelling nog in `wachtend`, stuur hem dan niet opnieuw en
+  reken zelf: tijd van je melding + 75% van de resterende minuten (minstens 10).

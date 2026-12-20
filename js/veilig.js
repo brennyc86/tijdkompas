@@ -237,6 +237,8 @@ export function ontsmet(n) {
       // v232: planning van een AI-taak (jouw keuze) en wat de agent als verbruik meldde
       if (x.aiPlan != null) { const v = veiligPlanKeuze(x.aiPlan); if (v) x.aiPlan = v; else delete x.aiPlan; }
       if (x.aiVerbruik != null) { const v = veiligVerbruik(x.aiVerbruik); if (v) x.aiVerbruik = v; else delete x.aiVerbruik; }
+      // v238: afgelopen wachttijden van de agent bij deze taak (de voortgangsbalk telt ze niet mee)
+      if (x.aiStil != null) { const iso = (v) => typeof v === "string" && v.length <= 40 && !isNaN(Date.parse(v)); x.aiStil = (Array.isArray(x.aiStil) ? x.aiStil : []).filter(s => iso(s?.van) && iso(s?.tot)).slice(-20).map(s => ({ van: s.van, tot: s.tot })); if (!x.aiStil.length) delete x.aiStil; }
       // v197: omschrijving per deeltaak van de agent (op titel) en de sleutel van een handmatige taak
       if (x.deeltaakInfo != null) { const o = obj(x.deeltaakInfo); x.deeltaakInfo = Object.fromEntries(Object.entries(o).slice(0, 50).filter(([k, v]) => typeof v === "string" && v.trim()).map(([k, v]) => [tekst(k, 200), tekst(v, 2000)])); if (!Object.keys(x.deeltaakInfo).length) delete x.deeltaakInfo; }
       if (x.handSleutel != null && !(typeof x.handSleutel === "string" && /^[a-z0-9][a-z0-9_.-]{0,79}$/.test(x.handSleutel))) delete x.handSleutel;

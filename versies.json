@@ -1,6 +1,10 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 238, "datum": "2026-12-20", "wijzigingen": [
+      "AI-taken: bij een taak waar een AI mee bezig is, loopt nu een voortgangsbalk (in je takenlijsten, op het AI-scherm, in een project en in de taak zelf). Het is een schatting uit de geschatte tijd en hoe lang de AI al bezig is; dat staat er ook bij. Zonder bericht van de AI blijft hij op 98% staan; 100% is het pas als de AI klaar meldt.",
+      "De AI kan de balk bijstellen met een percentage en de resterende tijd; je ziet wanneer dat voor het laatst gebeurde. Is er geen schatting, dan zie je alleen hoe lang de AI bezig is. Wacht de AI op jouw antwoord, op toestemming of op een limiet, dan staat de balk stil en telt die tijd niet mee."
+    ] },
     { "v": 237, "datum": "2026-12-20", "wijzigingen": [
       "Taken: met de knop ＋ Project rechtsboven maak je nu ook vanuit het takenoverzicht een project. Het komt in de lijst die je op dat moment bekijkt en staat er meteen tussen, ook als er nog geen taken in zitten. Stond je weergave op iets anders dan 'Per project' (of was je aan het zoeken), dan gaat hij daarheen, zodat je het nieuwe project ziet."
     ] },

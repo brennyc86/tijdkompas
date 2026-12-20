@@ -916,6 +916,16 @@ a.koersitem{text-decoration:none;color:inherit}
 /* ---------- AI-taken ---------- */
 .tag.aitag{border-color:var(--accent);color:var(--accent)}
 .tag.aitag.ai-bezig{border-color:var(--groen);color:var(--groen);font-weight:600}
+/* v238: voortgangsbalk bij een taak waar een AI aan werkt (schatting) */
+.aibalk{margin-top:6px;max-width:420px;min-width:0}
+.aibalk .balk{border:1px solid var(--rand);height:8px;border-radius:4px}
+.aibalk .balk i{background:var(--groen);transition:width .6s}
+.aibalk.stil .balk i,.aibalk.vast .balk i{background:var(--meta)}
+.aibalktekst,.aibalkmeer{font-size:12px;color:var(--meta);margin-top:3px;overflow-wrap:anywhere}
+.aibalk.groot{max-width:none;margin:8px 0}
+.aibalk.groot .balk{height:10px;border-radius:5px}
+.aibalk.groot .aibalktekst{font-size:13px;color:inherit;font-weight:600}
+@media (prefers-reduced-motion:reduce){.aibalk .balk i{transition:none}}
 .tag.aitag.ai-stil{border-color:var(--meta);color:var(--meta);border-style:dashed}
 .aiwerkt{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--groen);margin-right:2px;animation:aiwerkt 1.6s ease-in-out infinite}
 @keyframes aiwerkt{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.7)}}

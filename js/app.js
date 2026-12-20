@@ -21,6 +21,7 @@ import { kiesEmoji, voorstellen } from "./emoji.js";
 import { boodschappenWeergave, initBoodschappen, focusInvoer, winkelVelden, winkelOpen, boodschappenVandaag } from "./boodschappen.js";
 import { veiligeUrl, veiligeFoto, veiligGebruik, GRENS, veiligeBestanden, veiligVerbruik } from "./veilig.js";
 import { planVoorAgent, KLASSEN, leerK, verbruikTussen, grensVan, grensOp, budgetVan, periodeNu, eenheidVan, gebruikSleutel, EENHEDEN } from "./aiplan.js";   // v232: AI-taken plannen
+import { voortgangVan, stilBij, geleerdeMinuten } from "./voortgang.js";   // v238: voortgangsbalk bij taken in uitvoering
 import { initAdresZoeker } from "./adres.js";
 import { heeftInhoud, accountLeeg, telLokaal, voegSamen } from "./overzetten.js";
 import { leesSchema, volgendeCheck, volgendeMomenten, achterStand, veiligAanhaak, kortMoment, MARGE } from "./aanhaak.js";
@@ -399,6 +400,48 @@ function aiTagKaal(it) {
   if (it.ai?.opmerking) return `<span class="tag aitag ai-${st}" title="${waar}: teruggestuurd met jouw opmerking — wacht tot ${naam} hem weer oppakt">↩ Teruggestuurd naar ${naam}${deel}</span>`;
   return `<span class="tag aitag ai-${st}" title="${waar}: ${AISTATUS[st]} — ${naam} heeft hem nog niet opgepakt">🤖 ${naam} · nog niet opgepakt${deel}</span>`;
 }
+// ---------- v238: voortgangsbalk bij taken waar een AI aan werkt (js/voortgang.js) ----------
+// Loopt hier lokaal op uit de tijd; kost geen AI-aanroepen en schrijft niets weg. Een project met taken heeft al zijn eigen telling.
+const aiGeleerd = new Map();   // geleerde minuten per taak, even onthouden (elke render en elke tik rekent anders alles opnieuw)
+function aiLeerMin(x) {
+  const o = aiGeleerd.get(x.id); if (o && Date.now() - o.t < 60000) return o.min;
+  const a = aiAgent(x), min = geleerdeMinuten(x, [...d().projecten, ...d().taken].filter(y => y.aiVerbruik && aiAgent(y) === a));
+  aiGeleerd.set(x.id, { t: Date.now(), min }); return min;
+}
+function aiBalk(x, groot = false) {
+  if (!x || x.status === "klaar" || !isAi(x) || isHandmatig(x) || (x.type === "project" && takenVan(x.id).length)) return "";
+  const st = aiStatus(x); if (st !== "bezig" && !(groot && st === "beoordelen")) return "";
+  const v = voortgangVan(x, { status: st, wacht: d().aiWacht?.[aiAgent(x)], geleerd: () => aiLeerMin(x) }); if (!v) return "";
+  const naam = agentNaam(aiAgent(x)), duur = (m) => m < 1 ? "nog geen minuut" : m >= 2880 ? Math.round(m / 1440) + " dagen" : fmtDuur(Math.round(m));
+  const op = (ms) => (dagStr(new Date(ms)) === vandaagStr() ? "" : fmtDatum(dagStr(new Date(ms))) + " ") + fmtTijd(new Date(ms).toISOString());
+  const p = v.pct == null ? null : Math.floor(v.pct + 1e-6), bezig = `${v.beginMinstens ? "minstens " : ""}${duur(v.bezigMin)} bezig`;
+  const stil = v.stil && `⏸ staat stil: ${{ vraag: "wacht op jouw antwoord", toestemming: "wacht op jouw toestemming", limiet: "limiet bereikt" + (v.stil.tot ? `, verder om ${op(v.stil.tot)}` : ""), anders: `${naam} kan niet verder` }[v.stil.soort]}`;
+  const rest = v.klaar || v.over == null ? "" : v.vast ? `duurt langer dan geschat, wacht op bericht van ${naam}` : `nog ± ${duur(v.over)}`;
+  const kop = v.klaar ? `100%, klaar gemeld door ${naam}` : p == null ? `${bezig}, nog geen schatting` : v.over == null ? `${p}% volgens ${naam}` : `± ${p}%, geschat`;
+  const regel = [kop, stil || rest].filter(Boolean).join(" · ");
+  const bron = { ai: `schatting van ${naam}`, taak: "geschatte tijd van de taak", geleerd: "eerdere taken" }[v.bron];
+  const b = v.bevestigd, gemeld = b && [b.pct != null ? `${b.pct}%` : "", b.rest != null ? `nog ${duur(b.rest)}` : ""].filter(Boolean).join(", ");
+  const meer = v.klaar ? [] : [p == null ? "" : bezig, bron ? `op basis van: ${bron}` : "",
+    b ? `laatst bevestigd door ${naam}: ${op(b.t)} (${gemeld})` : `nog niet door ${naam} bevestigd`, v.controle && !v.vast && v.controle > Date.now() ? `volgende controle vanaf ± ${op(v.controle)}` : ""].filter(Boolean);
+  return `<div class="aibalk${groot ? " groot" : ""}${v.stil ? " stil" : ""}${v.vast ? " vast" : ""}" data-aibalk="${esc(x.id)}" data-aibalktype="${x.type}"${meer.length ? ` title="${esc(meer.join(" · "))}"` : ""}>
+    ${p == null ? "" : `<div class="balk" role="progressbar" aria-label="Voortgang van ${esc(naam)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}" aria-valuetext="${esc(regel)}"><i style="width:${p}%"></i></div>`}
+    <div class="aibalktekst">${esc(regel)}${!groot && b ? ` <span class="aibalkok">· bevestigd ${esc(op(b.t))}</span>` : ""}</div>${groot && meer.length ? `<div class="aibalkmeer">${esc(meer.join(" · "))}</div>` : ""}</div>`;
+}
+/** De balken in beeld laten oplopen zonder iets anders opnieuw te tekenen (ook in een open taakvenster) */
+function aiBalkenBij() {
+  if (document.visibilityState === "hidden") return;
+  for (const el of document.querySelectorAll("[data-aibalk]")) {
+    const h = aiBalk(aiItem(el.dataset.aibalk, el.dataset.aibalktype), el.classList.contains("groot"));
+    if (h && el.dataset.h !== h) { const t = document.createElement("template"); t.innerHTML = h; const n = t.content.firstElementChild; n.dataset.h = h; el.replaceWith(n); }
+  }
+}
+setInterval(aiBalkenBij, 15000);
+document.addEventListener("visibilitychange", aiBalkenBij);
+/** 'wacht' van een agent is voorbij: de wachttijd bewaren bij de taken waar hij aan bezig was (telt niet mee in de balk) */
+function aiWachtEinde(aid, tot = new Date().toISOString()) {
+  const w = d().aiWacht?.[aid]; if (!w) return;
+  for (const x of [...d().projecten, ...d().taken]) if (x.status !== "klaar" && isAi(x) && aiAgent(x) === aid && aiStatus(x) === "bezig") stilBij(x, w, tot);
+}
 function linkjes(it) {
   return (it.links || []).length ? `<span class="linkjes">${it.links.map(l => { const i = linkInfo(l.url);
     return `<a href="${esc(veiligeUrl(l.url) || "#")}" target="_blank" rel="noopener noreferrer" title="${esc(l.label || i.label)}">${esc(i.icoon)}</a>`; }).join("")}</span>` : "";
@@ -464,7 +507,7 @@ function itemRij(t, { toonProject = true, toonOv = true } = {}) {
       ${toonOv && actieveOverzichten().length > 1 && ov ? `<span>${esc(ov.icoon)} ${esc(ov.naam)}</span>` : ""}
       ${t.locatie && locatie(t.locatie) ? `<span title="Locatie">📍 ${esc(locatie(t.locatie).naam)}</span>` : ""}
       ${wieTag(t)}${afhTags(t)}
-</div></div>
+</div>${aiBalk(t)}</div>
     ${linkjes(t)}${duurTekst(t)}</div>`;
 }
 
@@ -1634,6 +1677,7 @@ let aiBezig = false;
 /** Een agent meldt dat hij niet verder kan (of weer wel) — staat bovenaan Vandaag, op al je apparaten */
 function aiWachtZet(t, m) {
   const D = d(); D.aiWacht ||= {};
+  aiWachtEinde(t.aid, m.tijd?.toDate?.()?.toISOString?.());   // v238: ook als er een andere 'wacht' voor in de plaats komt
   if (!m.wacht) { delete D.aiWacht[t.aid]; return; }
   let w = {}; try { w = JSON.parse(m.wacht) || {}; } catch {}
   D.aiWacht[t.aid] = { soort: w.soort || "anders", tekst: String(w.tekst || "").slice(0, 600), waar: String(w.waar || "").slice(0, 100), tot: w.tot || "",
@@ -2118,7 +2162,7 @@ export async function aiVerwerk(bron = null) {
         if (typeof m.verbruik === "string" && aiVerbruikZet(t, m)) iets = true;   // v232: wat de taak kostte (planning leert ervan)
         // wacht: de agent kan niet verder (toestemming, limiet) of weer wel; elke andere melding betekent: hij is weer bezig
         if (typeof m.wacht === "string") { aiWachtZet(t, m); iets = true; }
-        else if (!alleenGebruik && d().aiWacht?.[t.aid]) { delete d().aiWacht[t.aid]; iets = true; }
+        else if (!alleenGebruik && d().aiWacht?.[t.aid]) { aiWachtEinde(t.aid, m.tijd?.toDate?.()?.toISOString?.()); delete d().aiWacht[t.aid]; iets = true; }
         const nieuwTekst = typeof m.nieuw === "string" ? aiNieuw(t, m) : "";
         if (nieuwTekst) iets = true;
         const x = taak(m.taak) || project(m.taak);
@@ -2293,7 +2337,7 @@ function aiStuur(x, tekst) {
 }
 function aiVoortgang(c) {
   if (c.status === "klaar") return `<div class="aistatus">Status: <b>✓ ${c.ai?.log?.some(l => l.door === "jij" && /^Goedgekeurd/.test(l.tekst || "")) ? "goedgekeurd en afgerond" : "afgerond"}</b>${c.klaarOp ? ` <small class="hint">${esc(fmtDatum(dagStr(new Date(c.klaarOp))) + " " + fmtTijd(c.klaarOp))}</small>` : ""}</div>${aiVoortgangRest(c)}`;
-  return `<div class="aistatus">Status: <b>${aiStatus(c) === "bezig" ? esc(agentNaam(aiAgent(c))) + " is bezig" : AISTATUS[aiStatus(c)]}</b>${c.ai?.opmerking ? ` · jouw opmerking: <i>${esc(c.ai.opmerking)}</i>` : ""} ${aiStatusVoorlees(c)}</div>${aiVoortgangRest(c)}`;
+  return `<div class="aistatus">Status: <b>${aiStatus(c) === "bezig" ? esc(agentNaam(aiAgent(c))) + " is bezig" : AISTATUS[aiStatus(c)]}</b>${c.ai?.opmerking ? ` · jouw opmerking: <i>${esc(c.ai.opmerking)}</i>` : ""} ${aiStatusVoorlees(c)}</div>${aiBalk(c, true)}${aiVoortgangRest(c)}`;
 }
 /** 🔊 bij de status: status + de laatste melding van de agent (logboek), zodat je die ook kunt laten voorlezen */
 function aiStatusVoorlees(c) {
@@ -2321,7 +2365,7 @@ function projectRij(p) {
   const v = projectVoortgang(p), wacht = p.status === "klaar" ? [] : aiActiesIn(p);
   return `<div class="item${actieKlasse(p) || (wacht.length ? " actie" : "")}" data-id="${p.id}" data-type="project" style="--ok:${ovKleur(p.overzicht)}">
     <span class="picoon" style="color:var(--ok);font-size:18px">${pIcoon(p)}</span>
-    <div class="ibody"><div class="ititel">${esc(p.titel)}</div><div class="imeta">${qTag(p)}${aiWachtTag(wacht)}${datumTags(p)}<span>${v.klaar}/${v.totaal} taken</span></div></div>
+    <div class="ibody"><div class="ititel">${esc(p.titel)}</div><div class="imeta">${qTag(p)}${aiWachtTag(wacht)}${datumTags(p)}<span>${v.klaar}/${v.totaal} taken</span></div>${aiBalk(p)}</div>
     ${linkjes(p)}${p.schatting ? `<span class="duur">${fmtDuur(p.schatting)}</span>` : ""}</div>`;
 }
 
@@ -5111,7 +5155,7 @@ function openEditor(item, standaard = {}, { terug = null, naNieuw = null } = {})
       ${isProj ? (nieuw ? `<label class="veld">Opdelen in taken — één per regel, optioneel met ~duur<textarea name="opdeling" placeholder="Slides opzetten ~2u&#10;Testopstelling controleren ~1u30&#10;Generale repetitie ~1u"></textarea></label>`
         : `<div><div class="veld" style="font-size:13px;color:var(--meta);margin-bottom:6px">${c.looptijd === "lang" ? "Losse taken in dit project <small class=\"hint\">(doorlopend werk; wat bij een tussendoel hoort, zet je in dat deelproject)</small>" : "Taken in dit project"}</div>
           <div class="lijst subtaken">${takenVan(item.id).sort((a, b) => (a.status === "klaar") - (b.status === "klaar") || prioriteit(b) - prioriteit(a)).map(t => `<div class="item ${t.status === "klaar" ? "klaar" : ""}${actieKlasse(t)}" data-sub="${t.id}" style="--ok:${ovKleur(t.overzicht)}">
-            <button class="vink" type="button" data-subvink="${t.id}">${t.status === "klaar" ? "✓" : ""}</button><div class="ibody"><div class="ititel">${esc(t.titel)}</div><div class="imeta">${qTag(t)}${datumTags(t)}</div></div>${duurTekst(t)}
+            <button class="vink" type="button" data-subvink="${t.id}">${t.status === "klaar" ? "✓" : ""}</button><div class="ibody"><div class="ititel">${esc(t.titel)}</div><div class="imeta">${qTag(t)}${datumTags(t)}</div>${aiBalk(t)}</div>${duurTekst(t)}
             ${t.status === "klaar" ? "" : `<button type="button" class="x" data-subplan="${t.id}" title="Inplannen">📅</button>`}
             <button type="button" class="x" data-loskoppel="${t.id}" title="Uit project halen (taak blijft bestaan)">⤴</button></div>`).join("")}
           <div class="linkrij"><span>＋</span><input type="text" id="subNieuw" placeholder="Nieuwe taak in dit project… (~duur mag)"><button type="button" class="knop klein" data-actie="subBij">Toevoegen</button><button type="button" class="knop klein" data-actie="subBijPlan" title="Toevoegen en meteen inplannen">📅</button></div>
@@ -7459,7 +7503,7 @@ async function hoofdKlik(e) {
   const sg = e.target.closest("[data-aistilgezien]");
   if (sg) { const [aid, t] = sg.dataset.aistilgezien.split("|"); d().aiStilGezien = { ...(d().aiStilGezien || {}), [aid]: +t }; bewaar(); return; }
   const aw = e.target.closest("[data-aiwachtweg]");
-  if (aw) { delete d().aiWacht?.[aw.dataset.aiwachtweg]; bewaar(); return; }
+  if (aw) { aiWachtEinde(aw.dataset.aiwachtweg); delete d().aiWacht?.[aw.dataset.aiwachtweg]; bewaar(); return; }
   const gs = e.target.closest("[data-gesloten]");
   if (gs) { zetGeslotenTerug(+gs.dataset.gesloten); return; }
   const di = e.target.closest("[data-deelin]");
