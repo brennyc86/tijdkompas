@@ -2614,7 +2614,8 @@ function takenInhoud() {
     inhoud = `<div class="lijst">${lijst.map(t => itemRij(t)).join("")}</div>`;
   } else inhoud = `<div class="lijst">${lijst.map(t => itemRij(t)).join("")}</div>`;
 
-  return `<div class="titelbalk"><h1>Taken</h1><span class="sub">${lijst.length} getoond · ${fmtDuur(lijst.filter(t => t.status !== "klaar").reduce((s, t) => s + (t.schatting || 0), 0)) || "0"} geschat werk</span></div>
+  return `<div class="titelbalk"><h1>Taken</h1><span class="sub">${lijst.length} getoond · ${fmtDuur(lijst.filter(t => t.status !== "klaar").reduce((s, t) => s + (t.schatting || 0), 0)) || "0"} geschat werk</span>
+    <div class="rechts"><button type="button" class="knop prim" data-actie="nieuwProject" title="Nieuw project in de lijst die je nu bekijkt">＋ Project</button></div></div>
   ${snelInvoer()}
   <div class="rij" style="margin-bottom:14px" data-actie="takenFilter">
     <input type="text" name="zoek" placeholder="Zoeken…" value="${esc(f.zoek)}">
@@ -2624,6 +2625,15 @@ function takenInhoud() {
   </div>
   ${inhoud || `<div class="leeg">Geen taken gevonden.</div>`}
   <p class="hint" style="margin-top:16px">Snelinvoer: <b>~1u30</b> duur · <b>!u</b> urgent · <b>!b</b> belangrijk · <b>!nb</b> niet belangrijk · <b>^vr</b> / <b>^15-11</b> / <b>^morgen</b> deadline · <b>#woord</b> project · <b>+werk</b> lijst · <b>@naam</b> wie (<b>@team</b> = hele groep)</p>`;
+}
+
+/** v237: een project dat je vanuit Taken maakt, moet daar meteen te zien zijn. Zonder taken staat het alleen in 'Per project' (zonder
+ *  zoekwoord, niet bij Afgerond); staat de weergave anders, dan gaat hij daarheen terug. */
+function toonProjectenInTaken() {
+  const f = voorkeur.lees("takenFilter", { status: "open", groep: "project", zoek: "" });
+  if (f.groep === "project" && !f.zoek && f.status !== "klaar") return;
+  voorkeur.zet("takenFilter", { ...f, groep: "project", zoek: "", status: f.status === "klaar" ? "open" : f.status });
+  render();
 }
 
 // ===== Agenda =====
@@ -5024,7 +5034,7 @@ function looptijdBlok(c, item) {
       <button type="button" class="knop klein" data-actie="tussendoel" style="margin-top:6px">＋ Tussendoel</button></div>` : ""}
   </div>`;
 }
-function openEditor(item, standaard = {}, { terug = null } = {}) {
+function openEditor(item, standaard = {}, { terug = null, naNieuw = null } = {}) {
   const nieuw = !item;
   const type = item?.type || standaard.type || "taak";
   const c = structuredClone(item || {
@@ -5159,6 +5169,7 @@ function openEditor(item, standaard = {}, { terug = null } = {}) {
           const m = r.match(/~\s*(\S+)/);
           nieuweTaak({ titel: r.replace(/~\s*\S+/, "").trim(), schatting: m ? leesDuur(m[1]) : 0, project: p.id, overzicht: p.overzicht, urgent: p.urgent, belangrijk: p.belangrijk });
         });
+        naNieuw?.(p);
         toast(`Project „${p.titel}” aangemaakt`);
       } else { const t = nieuweTaak({ ...velden, project: c.project }); gemaakt = t; if (c.koersId) { koppelKoers(t, c.koersId); bewaar(); } toast("Taak toegevoegd"); if (!inplannenNa) naDoen(t, false); }
     } else {
@@ -7556,7 +7567,7 @@ Blijven: gedeelde lijsten van anderen${ingelogd() ? ", en welke accounts bij dit
     else if (a === "cookies") cookieVenster();
     else if (a === "cookieFunctie" && w) { if (vraagCookies(w)) render(); }   // v228: via "Dit kan nu niet …"; mag het al, dan alleen bijwerken
     else if (a === "lokaalOverzetten") lokaalVraag();
-    else if (a === "nieuwProject") openEditor(null, { type: "project" });
+    else if (a === "nieuwProject") { if (!eersteLijst()) openEditor(null, { type: "project" }, { naNieuw: huidige() === "taken" ? toonProjectenInTaken : null }); }
     else if (a === "nieuweAfspraak") openAfspraak();
     else if (a === "koersRapport") koersRapport();
     else if (a === "matrixToon" && w) { voorkeur.zet("matrixToon", w); render(); }

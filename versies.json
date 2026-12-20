@@ -1,6 +1,9 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 237, "datum": "2026-12-20", "wijzigingen": [
+      "Taken: met de knop ＋ Project rechtsboven maak je nu ook vanuit het takenoverzicht een project. Het komt in de lijst die je op dat moment bekijkt en staat er meteen tussen, ook als er nog geen taken in zitten. Stond je weergave op iets anders dan 'Per project' (of was je aan het zoeken), dan gaat hij daarheen, zodat je het nieuwe project ziet."
+    ] },
     { "v": 236, "datum": "2026-12-19", "wijzigingen": [
       "Planning van AI-taken: Plannen, Delegeren en lager gaan nu 's nachts (standaard 23:00–07:00 in jouw tijdzone), hooguit ±10% van de week per nacht (bij ±2% per taak zo'n 5 taken). Overdag blijft er ruimte voor Doen; Doen begint nog steeds meteen.",
       "Vanaf de opmaakfase (standaard ±40 uur vóór de reset, bij een reset op zaterdag 13:00 vanaf donderdagavond) mag het meer, ook overdag, om de laatste tokens op te maken. Nachtvenster, % per nacht en de opmaakfase zijn per agent in te stellen onder ⚙️ Periodes → Meer instellingen.",
