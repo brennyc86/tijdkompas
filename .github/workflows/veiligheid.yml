@@ -51,6 +51,9 @@ jobs:
       - name: Test 'Voor jou te doen' (taakjes voor de eigenaar bovenaan het AI-scherm, voor_eigenaar)
         working-directory: tests
         run: node voorjou.mjs
+      - name: Test reageren op een taakje bij 'Voor jou te doen' (vraag en antwoord, Over:/Vervangt:, gesprek gaat mee)
+        working-directory: tests
+        run: node reageren.mjs
       - name: Test alleen nog versleuteld (grafsteen, brievenbus voor seintje/auto/bestand, nooit op test)
         working-directory: tests
         run: node alleenbus.mjs

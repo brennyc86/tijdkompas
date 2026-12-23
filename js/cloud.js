@@ -1019,6 +1019,7 @@ const AI_UITLEG = [
   "Zet je iets klaar in een schaduw-/testomgeving (concept, voorbeeld, staging) dat de eigenaar nog live moet laten zetten? Zet dan in je 'tekst' of 'bericht' een eigen regel 'Testlink: https://…' (openbare link naar de testomgeving), geef de taak een deeltaak die begint met 'Live zetten' (klaar: false) en zet hem op 'beoordelen'. De eigenaar opent de testlink vanuit Tijdkompas en keurt met één knop goed én geeft akkoord: de taak staat dan op 'goedgekeurd' en in 'gesprek' staat zijn bericht '🚀 Zet het live …'. Zet het dan live; je hoeft niets meer te melden: voor de eigenaar is de taak af en hij verwacht geen verslag meer. Stuur alleen een melding met een korte 'tekst' voor het logboek (bijv. 'Live gezet'), zonder 'bericht': die komt stil bij de taak en haalt hem uit 'aandacht'. Lukt het niet, stel dan een 'vraag'. Staat de taak nog op 'beoordelen' bij '🚀 Zet het live' (oude knop), vink dan na het live zetten die deeltaak af en laat hem op 'beoordelen'. Staat je werk meteen live (geen testomgeving, bijv. Tijdkompas zelf): geen testlink en geen deeltaak 'Live zetten'. Zet de regel 'Testlink:' alleen bij de testomgeving van díe taak, nooit als voorbeeld of verwijzing: met een testlink krijgt de eigenaar de knop om live te zetten.",
   "Een goedgekeurde taak is voor de eigenaar af. Een 'bericht' of 'tekst' daarna komt stil bij de taak (geen seintje, niet als nieuw bericht); wil je dat de eigenaar iets doet, stel dan een 'vraag'.",
   "Moet de eigenaar zelf iets doen om jouw werk af te ronden (iets waar jij niet bij kunt: een instelling, een knop in een ander systeem, iets uitrollen)? Zet dat als deeltaak met \"voor_eigenaar\": true en de stappen in \"omschrijving\": {\"titel\": \"Reverse DNS instellen in Hetzner\", \"klaar\": false, \"voor_eigenaar\": true, \"omschrijving\": \"1. … 2. …\"}. Tijdkompas zet er 🖐 voor en toont het bovenaan het AI-scherm bij 'Voor jou te doen' (ook voor te lezen); de eigenaar vinkt het daar af en dat blijft zo, ook als jij de lijst opnieuw stuurt. Begin de titel ook met 🖐 (werkt dan ook als het doorgeefluik nog ouder is). Voor een groter, los onderdeel (bijv. de Worker uitrollen) blijft 'nieuw' met \"voor\": \"handmatig\" en een vaste 'sleutel' de manier (zie ai.md §3 punt 10).",
+  "De eigenaar kan op elk 🖐-taakje reageren (vastgelopen, aanwijzingen nodig, of hij wil het anders aanpakken). Dat bericht staat in 'gesprek' (van: eigenaar) met 'over': de titel van het taakje, en de taak staat in 'aandacht' (reden antwoord, met 'over'). Antwoord met een 'bericht' (of 'vraag') bij dezelfde taak waarvan de eerste regel 'Over: <titel van het taakje>' is, bijv. \"Over: 🖐 Reverse DNS instellen in Hetzner\\nJe vindt het onder Networking …\"; dan staat je antwoord bij dat taakje. Moet het taakje anders, pas het dan aan (zelfde titel, nieuwe omschrijving) of vervang het: stuur een nieuw 🖐-taakje met als eerste regel van de omschrijving 'Vervangt: <oude titel>' (bij 'nieuw' met voor: handmatig: 'Vervangt: <oude titel of sleutel>'). Het oude taakje verdwijnt en het gesprek staat bij het nieuwe. Dat kan ook na goedkeuren (alleen de 🖐-taakjes; je andere deeltaken blijven dan zoals ze waren).",
   "Je kunt een taak nooit zelf afvinken. Klaar? Zet hem op status 'beoordelen' met een korte toelichting van wat je deed en waar het resultaat staat. De eigenaar keurt goed (dan is hij af) of stuurt hem terug met een opmerking (status 'open', zie opmerking_van_eigenaar).",
   "Melden: POST naar deze zelfde link, met JSON-body: {\"taak\": \"<id>\", \"status\": \"bezig\" | \"beoordelen\" | \"open\", \"tekst\": \"wat je deed of vraagt\", \"deeltaken\": [{\"titel\": \"...\", \"klaar\": true}], \"door\": \"naam van de AI\"}. Alles behalve taak is optioneel; deeltaken vervangt je hele lijst deeltaken voor die taak. 'tekst' komt in het logboek.",
   "Vraag of bericht aan de eigenaar (komt in het gesprek bij die taak): POST {\"taak\": \"<id>\", \"vraag\": \"je vraag\"} of {\"taak\": \"<id>\", \"bericht\": \"mededeling zonder vraag\"}. Een vraag zie de eigenaar op zijn startscherm; zijn antwoord verschijnt in 'gesprek' (van: eigenaar).",
@@ -1071,7 +1072,10 @@ function aiKeuze(t) {
   const d = opslag.d, fam = aiFamilie();
   const schijf = new Set(d.overzichten.filter(o => o.opslag).map(o => o.id));   // lijsten in je eigen Drive/OneDrive: nooit naar buiten
   const grens = Date.now() - 14 * 864e5;
-  const mag = (x, door) => !schijf.has(x.overzicht) && (x.status !== "klaar" || Date.parse(x.klaarOp || 0) > grens) && aiLijstMag(x, fam, door);
+  // v241: een goedgekeurde taak met een open 🖐-taakje voor de eigenaar blijft (tot 60 dagen) op de link: daar kan hij nog over reageren
+  const grensVj = Date.now() - 60 * 864e5, hand = d.taken.filter(h => h.status !== "klaar" && h.aiHerkomst?.taak);
+  const openVj = (x) => (x.ai?.deeltaken || []).some(y => !y.klaar && isVoorJouDeel(y)) || hand.some(h => h.aiHerkomst.taak === x.id);
+  const mag = (x, door) => !schijf.has(x.overzicht) && (x.status !== "klaar" || Date.parse(x.klaarOp || 0) > grens || (Date.parse(x.klaarOp || 0) > grensVj && openVj(x))) && aiLijstMag(x, fam, door);
   const vanMij = x => x.ai?.aan && x.ai.agent === t.aid;                         // alleen wat aan déze agent is gegeven
   const projecten = d.projecten.filter(p => vanMij(p) && mag(p));
   const pids = new Set(projecten.map(p => p.id));
@@ -1096,6 +1100,13 @@ function aiPad(x) {
   for (let i = 0; p && i < 5; i++) { delen.unshift(p.titel); p = p.ouder && p.ouder !== p.id ? d.projecten.find(y => y.id === p.ouder) : null; }
   return delen.length ? [...delen, x.titel].join(" - ") : "";
 }
+/** v241: bij welk 🖐-taakje een bericht hoort, voor de AI-link: { over: "🖐 <titel>" } (handmatige taak "#id" → zijn titel) of {} */
+function overLink(m) {
+  const k = typeof m?.over === "string" ? m.over : ""; if (!k) return {};
+  if (!k.startsWith("#")) return { over: k };
+  const h = opslag.d.taken.find(z => z.id === k.slice(1));
+  return { over: h ? (/^\s*🖐/u.test(h.titel) ? h.titel : "🖐 " + h.titel) : "🖐 taak voor de eigenaar" };
+}
 export function aiAandacht(items) {
   const uit = [], fam = aiFamilie();
   for (const x of items) {
@@ -1103,7 +1114,7 @@ export function aiAandacht(items) {
     const vanJou = (m) => aiVanEigenaar(x, m, fam);
     if (x.status === "klaar") {                                           // al goedgekeurd: alleen een nieuw bericht van jou vraagt nog aandacht
       const lc = (x.ai?.chat || []).at(-1), naJou = vanJou(lc) && (x.ai?.log || []).some(l => l.door && l.door !== "jij" && Date.parse(l.t) > Date.parse(lc.t));
-      if (vanJou(lc) && !naJou) uit.push({ taak: x.id, titel: aiPad(x) || x.titel, reden: "antwoord", k: `${x.id}|a|${lc.id || lc.t}` });
+      if (vanJou(lc) && !naJou) uit.push({ taak: x.id, titel: aiPad(x) || x.titel, reden: "antwoord", ...overLink(lc), k: `${x.id}|a|${lc.id || lc.t}` });
       continue;
     }
     if (x.type === "taak" && wachtNogOp(x).length) continue;           // wacht nog op een andere taak: pas aandacht (en seintje) als die af is
@@ -1120,7 +1131,7 @@ export function aiAandacht(items) {
     // teruggestuurd mét een bericht in het gesprek (taakvenster/AI-scherm, sinds v145): dat bericht ís de opmerking → 'teruggestuurd'.
     // Een later bericht van jou is weer gewoon 'antwoord' (nieuwe sleutel, dus ook weer een seintje).
     const terugMetBericht = terug && jouwBericht && Date.parse(laatsteLog.t) >= Date.parse(laatsteChat.t);
-    if (jouwBericht && !terugMetBericht) uit.push({ taak: x.id, titel: aiPad(x) || x.titel, reden: "antwoord", k: `${x.id}|a|${laatsteChat.id || laatsteChat.t}` });
+    if (jouwBericht && !terugMetBericht) uit.push({ taak: x.id, titel: aiPad(x) || x.titel, reden: "antwoord", ...overLink(laatsteChat), k: `${x.id}|a|${laatsteChat.id || laatsteChat.t}` });
     else if (terug) uit.push({ taak: x.id, titel: aiPad(x) || x.titel, reden: "teruggestuurd", k: `${x.id}|t|${laatsteLog.id || laatsteLog.t}` });
     else if (st === "open" && nu) uit.push({ taak: x.id, titel: aiPad(x) || x.titel, reden: "nu", k: `${x.id}|u|${x.aiPlan.t || ""}` });
     else if (st === "open" && !actief) uit.push({ taak: x.id, titel: aiPad(x) || x.titel, reden: "nieuw", k: `${x.id}|n` });
@@ -1157,7 +1168,7 @@ function aiInhoud(t) {
     deeltaken: (x.ai?.deeltaken || []).map(y => ({ titel: y.titel, klaar: !!y.klaar, ...(isVoorJouDeel(y) ? { voor_eigenaar: true } : {}), ...(typeof info(x)[y.titel] === "string" && info(x)[y.titel] ? { omschrijving: info(x)[y.titel] } : {}) })),
     ...(x.type === "taak" && wachtNogOp(x).length ? { wacht_op: wachtNogOp(x).map(y => y.titel) } : {}),
     logboek: (x.ai?.log || []).slice(-10).map(y => ({ tijd: y.t, door: y.door, tekst: y.tekst })),
-    gesprek: (x.ai?.chat || []).slice(-40).map(y => ({ tijd: y.t, ...bericht(x, y), tekst: y.tekst, ...(y.vraag ? { vraag: true } : {}) })),
+    gesprek: (x.ai?.chat || []).slice(-40).map(y => ({ tijd: y.t, ...bericht(x, y), tekst: y.tekst, ...(y.vraag ? { vraag: true } : {}), ...overLink(y) })),
     ...(gedeeld(x) ? { gedeelde_lijst: true } : {}),
   });
   const taken = [

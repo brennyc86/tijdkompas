@@ -253,6 +253,14 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
   Een klein stapje dat bij één taak hoort (v239): deeltaak met `"voor_eigenaar": true` en de stappen in `omschrijving` (titel ook met 🖐).
   Alles staat bij elkaar bovenaan het AI-scherm in "Voor jou te doen" (`voorJouItems()`/`aiVoorJouBlok()` in app.js; herkend aan 🖐 in de
   titel via `isVoorJouDeel` in data.js; wat de eigenaar afvinkt blijft afgevinkt bij een nieuwe lijst). Test: `tests/voorjou.mjs`.
+  **v241 reageren op een taakje:** bij elk taakje 💬 Reageer / vraag. Het gesprek staat in de chat van de AI-taak op de link (de
+  'drager': de taak zelf bij een 🖐-deeltaak, `aiHerkomst.taak` bij een handmatige taak, anders het project), elk bericht met
+  `over` = titel van de 🖐-deeltaak of `"#<id>"` van de handmatige taak (`voorJouGesprek`, `voorJouStuur` in app.js; `overLink` in
+  cloud.js zet `over` op de link en in `aandacht`). De agent antwoordt met een eerste regel `Over: <titel>` in zijn bericht en vervangt
+  met een eerste regel `Vervangt: <oude titel/sleutel>` in de omschrijving (`vjZoek`, `vervangDeel`, `aiHandmatig`); de drager
+  onthoudt `deelVervangen` (oud → nieuw) zodat het gesprek meegaat. Bewust tekstregels i.p.v. nieuwe velden: geen nieuwe
+  Worker-versie en geen wijziging van `firestore.rules` (die staan alleen vaste veldnamen in meldingen toe). Een goedgekeurde taak met
+  een open 🖐 blijft tot 60 dagen op de link (`aiKeuze`). Test: `tests/reageren.mjs` (+ `reageren-browser.mjs`, lokaal).
 - Twijfel je of een andere AI iets beter kan: stel voor om er een aparte taak voor die AI van te maken,
   en wacht op toestemming van de eigenaar.
 

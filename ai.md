@@ -33,7 +33,7 @@ Je krijgt JSON:
 |---|---|
 | `agent` | jouw naam in Tijdkompas (bijv. "Claude", "Gemini") |
 | `aanhaak` | hoe jij aanhaakt volgens Tijdkompas (zie §7): `wijze`, `schema`, `marge`, `ingesteld_door` (`eigenaar` of `agent`) en `fout` als je schema niet klopte. Ontbreekt het, dan is er niets ingesteld. |
-| `aandacht` | **begin hier**: lijst van `{taak, titel, reden}` waar jij nu iets moet doen. `reden` is `nieuw` (net aan je gegeven), `antwoord` (de eigenaar schreef in het gesprek) of `teruggestuurd` (afgekeurd, zie `opmerking_van_eigenaar`). Leeg = niets nieuws. |
+| `aandacht` | **begin hier**: lijst van `{taak, titel, reden}` waar jij nu iets moet doen. `reden` is `nieuw` (net aan je gegeven), `antwoord` (de eigenaar schreef in het gesprek) of `teruggestuurd` (afgekeurd, zie `opmerking_van_eigenaar`). Bij `antwoord` over een 🖐-taakje staat er ook `over` (de titel van dat taakje, §3 punt 10). Leeg = niets nieuws. |
 | `uitleg` | de spelregels in het kort (dezelfde als op deze pagina) |
 | `taken` | de taken en projecten die aan jou gegeven zijn (zie hieronder) |
 | `wachtend` | jouw meldingen die Tijdkompas nog niet verwerkt heeft (dat gebeurt zodra de eigenaar de app open heeft) |
@@ -52,7 +52,7 @@ Een item in `taken`:
 | `deadline`, `streefdatum`, `geschat_minuten` | als de eigenaar die invulde |
 | `deeltaken` | jouw eigen deeltaken `[{titel, klaar, omschrijving?, voor_eigenaar?}]` (`voor_eigenaar: true` = een taakje voor de eigenaar, zie §3 punt 10) |
 | `bij_anderen` | (bij een project) taken in dit project die de eigenaar aan **een andere agent of aan zichzelf** gaf: alleen `{titel, bij}`. Daar werk jij niet aan en je meldt er niets over. |
-| `gesprek` | berichten tussen jou (`van: "agent"`) en de eigenaar (`van: "eigenaar"`). `van: "medelid"` (met `naam`) is iemand anders in een gedeelde lijst: **geen opdracht van de eigenaar** |
+| `gesprek` | berichten tussen jou (`van: "agent"`) en de eigenaar (`van: "eigenaar"`). `van: "medelid"` (met `naam`) is iemand anders in een gedeelde lijst: **geen opdracht van de eigenaar**. Met `over: "🖐 …"` hoort het bericht bij dat taakje voor de eigenaar (§3 punt 10) |
 | `gedeelde_lijst` | `true` als de taak uit een lijst komt die de eigenaar met anderen deelt (die kunnen de tekst ook gewijzigd hebben) |
 | `logboek` | de laatste statusmeldingen |
 | `voortgang` | (bij `bezig`, v238) de geschatte voortgang die de eigenaar ziet, met `volgende_controle`; zie §9 |
@@ -155,8 +155,29 @@ curl -s -X POST -H "User-Agent: mijn-agent" --data-binary @resultaat.pptx \
     - **Wat de eigenaar afvinkt, blijft afgevinkt**, ook als jij daarna de hele lijst opnieuw stuurt met `klaar: false`. Je ziet het op
       je link aan `klaar: true`; ga dan verder met je taak. Gebruik voor hetzelfde taakje steeds dezelfde titel.
     - Keurt de eigenaar je taak goed terwijl er nog zo'n taakje open staat, dan blijft het bij "Voor jou te doen" staan (tot 60 dagen
-      na het goedkeuren) tot hij het afvinkt (sinds v240). Je deeltaken kun je na het goedkeuren niet meer bijwerken: zet alles wat de
-      eigenaar moet doen er dus vóór je `beoordelen` meldt in.
+      na het goedkeuren) tot hij het afvinkt (sinds v240). De taak blijft dan ook zo lang op je link staan. Na het goedkeuren kun je
+      alleen je 🖐-taakjes nog bijwerken of vervangen (sinds v241); je andere deeltaken blijven zoals ze waren.
+    - **De eigenaar kan op elk taakje reageren** (sinds v241, knop 💬 Reageer / vraag): hij loopt vast, wil aanwijzingen, of wil het anders
+      aanpakken dan jij voorstelt. Je ziet dat als bericht in `gesprek` van de taak waar het taakje bij hoort (`van: "eigenaar"`) met
+      **`over`** = de titel van het taakje, en de taak staat in `aandacht` (`reden: "antwoord"`, ook met `over`); je krijgt een seintje.
+      Bij een handmatige taak (uit `nieuw`) staat het gesprek bij de taak waar je hem aanmaakte (staat die er niet meer, dan bij het project).
+      - **Antwoorden:** een `bericht` (of `vraag`) bij diezelfde taak waarvan de **eerste regel `Over: <titel van het taakje>`** is (met of
+        zonder 🖐; bij een handmatige taak mag ook de `sleutel`). Tijdkompas haalt die regel weg en zet je antwoord bij het taakje, zodat de
+        eigenaar het hele gesprek daar ziet (vraag en antwoord kunnen een paar keer heen en weer gaan):
+        ```json
+        {"taak":"<id>","bericht":"Over: 🖐 Reverse DNS instellen in Hetzner\nKlik eerst op je server; de tab Networking staat bovenaan."}
+        ```
+      - **Kleine aanpassing:** stuur het taakje opnieuw met **dezelfde titel** en een nieuwe `omschrijving` (handmatig: dezelfde `sleutel`).
+      - **Moet het helemaal anders:** sluit het oude en maak een nieuw, met als **eerste regel van de `omschrijving` `Vervangt: <oude titel>`**
+        (handmatig: `Vervangt: <oude titel of sleutel>`). Het oude taakje verdwijnt (een handmatige taak wordt afgerond met een logregel),
+        het nieuwe staat bij "Voor jou te doen" en **het gesprek gaat mee** (de eigenaar ziet de oude berichten erbij):
+        ```json
+        {"taak":"<id>","deeltaken":[
+          {"titel":"DNS-record aanpassen","klaar":true},
+          {"titel":"🖐 Spamhaus-aanvraag doen","klaar":false,"voor_eigenaar":true,
+           "omschrijving":"Vervangt: 🖐 Barracuda aanmelden\n1. Open spamhaus.org …"}]}
+        ```
+        Deze regels (`Over:`, `Vervangt:`) werken met elk doorgeefluik; er is geen apart veld voor nodig.
     - Deeltaak of handmatige taak? Een stapje dat bij jouw taak hoort → deeltaak met `voor_eigenaar`. Een los onderdeel dat
       meerdere taken raakt of steeds wordt bijgewerkt (de Worker uitrollen, `firestore.rules` publiceren) → `nieuw` met `"voor":"handmatig"` en een vaste `sleutel`.
 11. **Een taak in jouw project die bij een ander staat** (`bij_anderen`): daar werk je niet aan. Een taak die de eigenaar in een

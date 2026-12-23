@@ -1432,5 +1432,10 @@ body.welkomopen{overflow:hidden}
 .voorjoutitel{overflow-wrap:anywhere}
 .voorjoustappen{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.45;padding:6px 8px;border-radius:8px;background:rgba(230,126,34,.07)}
 .voorjouknoppen{display:flex;gap:6px;flex-wrap:wrap}
+.voorjougesprek{max-height:280px;margin:2px 0}
+.voorjougesprek .aibericht{max-width:92%}
+.voorjouinvoer{margin-top:2px;flex-wrap:wrap}
+.voorjouinvoer>:first-child{flex:1 1 220px;min-width:0}
+.voorjouinvoer>.knop{margin-left:auto}
 .aideel li.voorjoudeel{color:#b85f12}
 .voorjoubalk{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:-4px 0 4px}

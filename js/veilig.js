@@ -126,7 +126,9 @@ export function veiligeAi(a) {
     .map(x => ({ id: veiligId(x.id) ? x.id : "", t: tekst(x.t, 40), door: tekst(x.door, 60), tekst: tekst(x.tekst, 4000) }));
   const chat = (Array.isArray(a.chat) ? a.chat : []).filter(x => x && typeof x.tekst === "string" && x.tekst.trim()).slice(-100)
     .map(x => ({ id: veiligId(x.id) ? x.id : "", t: tekst(x.t, 40), van: x.van === "ai" ? "ai" : "ik", naam: tekst(x.naam, 100), tekst: tekst(x.tekst, 4000), vraag: !!x.vraag,
-                 ...(x.van !== "ai" && veiligId(x.uid) ? { uid: x.uid } : {}) }));   // uid = wie het bericht schreef (T2)
+                 ...(x.van !== "ai" && veiligId(x.uid) ? { uid: x.uid } : {}),   // uid = wie het bericht schreef (T2)
+                 // v241: over = bij welk 🖐-taakje dit bericht hoort (titel van de deeltaak, of "#<id>" van een handmatige taak)
+                 ...(typeof x.over === "string" && x.over.trim() ? { over: tekst(x.over, 200).trim() } : {}) }));
   // door = wie de toewijzing deed (T2)
   return { chat, aan: !!a.aan, agent: veiligId(a.agent) ? a.agent : "", ...(veiligId(a.door) ? { door: a.door } : {}), status: ["open", "bezig", "beoordelen"].includes(a.status) ? a.status : "open", deeltaken: deel, log, opmerking: tekst(a.opmerking, 2000),
     ...(typeof a.sinds === "string" && !isNaN(Date.parse(a.sinds)) ? { sinds: tekst(a.sinds, 40) } : {}) };   // sinds = wanneer hij aan de agent gegeven is
@@ -241,6 +243,9 @@ export function ontsmet(n) {
       if (x.aiStil != null) { const iso = (v) => typeof v === "string" && v.length <= 40 && !isNaN(Date.parse(v)); x.aiStil = (Array.isArray(x.aiStil) ? x.aiStil : []).filter(s => iso(s?.van) && iso(s?.tot)).slice(-20).map(s => ({ van: s.van, tot: s.tot })); if (!x.aiStil.length) delete x.aiStil; }
       // v197: omschrijving per deeltaak van de agent (op titel) en de sleutel van een handmatige taak
       if (x.deeltaakInfo != null) { const o = obj(x.deeltaakInfo); x.deeltaakInfo = Object.fromEntries(Object.entries(o).slice(0, 50).filter(([k, v]) => typeof v === "string" && v.trim()).map(([k, v]) => [tekst(k, 200), tekst(v, 2000)])); if (!Object.keys(x.deeltaakInfo).length) delete x.deeltaakInfo; }
+      // v241: waar een handmatige taak vandaan kwam (de AI-taak van de agent, voor het gesprek) en welke 🖐-taakjes een agent verving
+      if (x.aiHerkomst != null) { const v = obj(x.aiHerkomst); if (veiligId(v.taak)) x.aiHerkomst = { taak: v.taak }; else delete x.aiHerkomst; }
+      if (x.deelVervangen != null) { const o = obj(x.deelVervangen); x.deelVervangen = Object.fromEntries(Object.entries(o).filter(([k, v]) => typeof v === "string" && v.trim() && k.trim()).slice(-50).map(([k, v]) => [tekst(k, 200), tekst(v, 200)])); if (!Object.keys(x.deelVervangen).length) delete x.deelVervangen; }
       if (x.handSleutel != null && !(typeof x.handSleutel === "string" && /^[a-z0-9][a-z0-9_.-]{0,79}$/.test(x.handSleutel))) delete x.handSleutel;
       // voorAf = waar een AI-taak stond vóór het afronden/goedkeuren (zodat heropenen hem daar terugzet)
       if (x.voorAf != null) { const v = obj(x.voorAf); if (["open", "bezig", "beoordelen"].includes(v.ai)) x.voorAf = { ai: v.ai, ...(v.opmerking ? { opmerking: tekst(v.opmerking, 2000) } : {}) }; else delete x.voorAf; }

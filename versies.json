@@ -1,6 +1,10 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 241, "datum": "2026-12-23", "wijzigingen": [
+      "'Voor jou te doen': bij elk taakje staat nu 💬 Reageer / vraag. Loop je vast, wil je aanwijzingen, of wil je het anders aanpakken dan de agent voorstelt? Stuur de agent een bericht; hij krijgt een seintje en zijn antwoord komt bij het taakje te staan, zodat je het hele gesprek daar ziet.",
+      "Moet het daardoor helemaal anders, dan kan de agent het taakje sluiten en vervangen door een nieuw; het gesprek gaat mee naar het nieuwe taakje. Dat kan ook als je de taak al goedkeurde."
+    ] },
     { "v": 240, "datum": "2026-12-23", "wijzigingen": [
       "'Voor jou te doen' op het AI-scherm: keurde je een AI-taak al goed terwijl er nog een taakje voor jou (🖐) open stond, bijv. reverse DNS instellen, dan verdween dat taakje uit het blok. Nu blijft het staan tot je het afvinkt (tot 60 dagen na het goedkeuren). Het telt ook weer mee op Vandaag."
     ] },

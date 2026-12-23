@@ -1332,6 +1332,72 @@ function voorJouItems() {
   }
   return uit.filter(i => aiProjAan(i.x));
 }
+// ---------- v241: reageren op een 🖐-taakje (vraag en antwoord met de agent, bij het taakje zelf) ----------
+// Het gesprek staat in de chat van de AI-taak op de link van de agent (de 'drager'), elk bericht met over = de sleutel van het
+// taakje: de titel van de 🖐-deeltaak, of "#<id>" van een handmatige taak. Zo ziet de agent het in 'gesprek' (met over) en krijgt hij
+// 'aandacht' (antwoord) en een seintje, net als bij elk ander bericht. Hij antwoordt met een eerste regel 'Over: 🖐 <titel>'.
+// Vervangt de agent een taakje (eerste regel 'Vervangt: …' in de omschrijving), dan onthoudt de drager dat in deelVervangen
+// (oud → nieuw) en staat het gesprek van het oude taakje ook bij het nieuwe.
+const vjNorm = (s) => voorJouTitel(String(s || "").replace(/^#/, "")).replace(/\s+/g, " ").trim().toLowerCase();
+const vjSleutel = (i) => i.soort === "deel" ? i.y.titel : "#" + i.x.id;
+/** De AI-taak waar het gesprek over een handmatige taak in staat: waar hij vandaan kwam (v241), anders (oudere taken) het project
+ *  als dat aan de agent gegeven is die hem maakte */
+function handDrager(h) {
+  const id = h?.aiHerkomst?.taak, x = id && (taak(id) || project(id));
+  if (x && isAi(x) && !isHandmatig(x)) return x;
+  const p = h?.project ? project(h.project) : null, naam = aiGemaakt(h);
+  return p && isAi(p) && !isHandmatig(p) && aiAgent(p) && (!naam || agentNaam(aiAgent(p)) === naam) ? p : null;
+}
+const voorJouDrager = (i) => i.soort === "deel" ? i.x : handDrager(i.x);
+/** Alle sleutels die bij dit taakje horen: het taakje zelf en de taakjes die het (via vervangen) opvolgde */
+function vjSleutels(dr, k) {
+  const m = dr?.deelVervangen || {}, uit = new Set([k]);
+  for (let n = 0; n < 20; n++) { const voor = uit.size; for (const [o, nw] of Object.entries(m)) if (uit.has(nw)) uit.add(o); if (uit.size === voor) break; }
+  return uit;
+}
+function voorJouGesprek(i) {
+  const dr = voorJouDrager(i); if (!dr) return { dr: null, l: [] };
+  const k = vjSleutel(i), ks = vjSleutels(dr, k);
+  return { dr, k, l: (dr.ai?.chat || []).filter(m => m.over && ks.has(m.over)) };
+}
+/** Leesbare titel bij een sleutel ("#id" → titel van die handmatige taak) */
+const vjTitelVan = (k) => String(k || "").startsWith("#") ? voorJouTitel(taak(k.slice(1))?.titel || "taak voor jou") : voorJouTitel(k);
+/** Zoek bij deze AI-taak het 🖐-taakje waar de agent naar verwijst (titel met of zonder 🖐, sleutel of id van een handmatige taak) → sleutel of "" */
+function vjZoek(x, ref) {
+  const n = vjNorm(ref), r = String(ref || "").trim().replace(/^#/, "").toLowerCase(); if (!n || !x) return "";
+  const dl = (x.ai?.deeltaken || []).filter(isVoorJouDeel).sort((a, b) => !!a.klaar - !!b.klaar);
+  const y = dl.find(y => vjNorm(y.titel) === n); if (y) return y.titel;
+  const oud = Object.entries(x.deelVervangen || {}).flat().find(k => !k.startsWith("#") && vjNorm(k) === n); if (oud) return oud;
+  const h = d().taken.filter(z => isHandmatig(z) && handDrager(z)?.id === x.id).sort((a, b) => (a.status === "klaar") - (b.status === "klaar"))
+    .find(z => vjNorm(z.titel) === n || z.handSleutel === r || z.id.toLowerCase() === r);
+  return h ? "#" + h.id : "";
+}
+/** Een eigen regel 'Woord: …' als eerste regel van een tekst → { ref, rest } of null */
+function eersteRegel(tekst, woord) {
+  const m = String(tekst || "").match(new RegExp("^\\s*" + woord + "\\s*:[ \\t]*([^\\n]+)(?:\\n|$)", "i"));
+  return m ? { ref: m[1].trim(), rest: String(tekst).slice(m[0].length).trim() } : null;
+}
+const vjOpen = new Set();   // taakjes waarvan je het reageervak hebt opengeklikt
+const vjConcept = (sleutel) => "vj_" + String(sleutel).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 120);
+/** Bericht van jou over een 🖐-taakje: in het gesprek van de drager, met over → de agent krijgt aandacht en een seintje */
+function voorJouStuur(sleutel, tekst) {
+  const i = voorJouItems().find(z => z.sleutel === sleutel), dr = i && voorJouDrager(i);
+  if (!dr || !String(tekst || "").trim()) return null;
+  conceptWeg(vjConcept(sleutel));
+  return aiStuur(dr, tekst, { over: vjSleutel(i) }) ? { i, dr } : null;
+}
+function voorJouGesprekHtml(i) {
+  const { dr, k, l } = voorJouGesprek(i); if (!dr) return "";
+  const naam = agentNaam(aiAgent(dr)), open = vjOpen.has(i.sleutel) || !!conceptVan(vjConcept(i.sleutel));
+  const tijd = (t) => t ? new Date(t).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+  const regels = l.map((m, n) => `<div class="aibericht ${m.van === "ai" ? "vanai" : "vanmij"}${m.vraag ? " vraag" : ""}"${m.van === "ai" ? aiTekstAttr(m.naam || naam) : ""}>
+      <div class="aiwie">${m.van === "ai" ? aiBadge() + " 🤖 " + esc(m.naam || naam) + (m.vraag ? " · ❓ vraag" : "") + " " + voorleesKnop(`vjg:${i.sleutel}:${n}`, "", `Bericht van AI-agent ${m.naam || naam}: ${m.tekst}`) : "Jij"} <small>${esc(tijd(m.t))}</small>${m.over !== k ? ` <small class="hint">(bij het vorige taakje „${esc(vjTitelVan(m.over))}”)</small>` : ""}</div>
+      <div class="aitekst"${m.van === "ai" ? aiTekstAttr(m.naam || naam) : ""}>${tekstMetLinks(m.tekst)}</div></div>`).join("");
+  const wacht = l.length && l.at(-1).van !== "ai";
+  return `${l.length ? `<div class="aichat voorjougesprek">${regels}</div>${wacht ? `<small class="hint">⏳ Verstuurd; ${esc(naam)} antwoordt hier.</small>` : ""}` : ""}
+    ${open ? `<div class="aiinvoer voorjouinvoer">${spraakVak(`<textarea data-voorjoutekst="${esc(i.sleutel)}" data-concept="${esc(vjConcept(i.sleutel))}" rows="2" placeholder="Vraag of opmerking aan ${esc(naam)} over dit taakje (bijv. ‘waar vind ik die knop?’ of ‘ik wil het liever anders doen: …’)"></textarea>`)}
+      <button type="button" class="knop klein prim" data-voorjoustuur="${esc(i.sleutel)}">Versturen</button></div>` : ""}`;
+}
 const voorJouLees = (i) => `Voor jou te doen: ${voorJouTitel(i.titel)}.` + (i.bij ? ` Hoort bij „${i.bij.titel}”.` : "") + (i.agent ? ` Van AI-agent ${i.agent}.` : "") + (i.oms.trim() ? ` Stappen: ${i.oms.trim()}` : "");
 function aiVoorJouBlok() {
   const lijst = voorJouItems(); if (!lijst.length) return "";
@@ -1341,7 +1407,8 @@ function aiVoorJouBlok() {
       <div class="voorjoukop">${voorleesKnop("vj:" + i.sleutel, "", voorJouLees(i))} <b class="voorjoutitel"${attr}>🖐 ${esc(voorJouTitel(i.titel))}</b></div>
       <small class="hint">${i.bij ? `bij <a href="#" class="ititel" data-aiopen="${esc(i.bij.id)}" data-aitype="${esc(i.bij.type)}">${i.bij.type === "project" ? pIcoon(i.bij) + " " : ""}${esc(i.bij.titel)}</a>` : `<a href="#" class="ititel" data-aiopen="${esc(i.x.id)}" data-aitype="${esc(i.x.type)}">losse taak</a>`}${ai ? " · " + aiLabel(i.agent) : ""}</small>
       ${i.oms.trim() ? `<div class="aitekst voorjoustappen"${attr}>${tekstMetLinks(i.oms.trim())}</div>` : `<div class="hint">Geen stappen meegegeven${i.soort === "deel" ? "; open de taak of vraag het de agent" : ""}.</div>`}
-      <div class="voorjouknoppen"><button type="button" class="knop klein prim" data-voorjouklaar="${esc(i.x.id)}" data-aitype="${esc(i.x.type)}"${i.y ? ` data-voorjoudeel="${esc(i.y.id)}"` : ""}>✓ Gedaan</button></div></div></div>`;
+      ${voorJouGesprekHtml(i)}
+      <div class="voorjouknoppen"><button type="button" class="knop klein prim" data-voorjouklaar="${esc(i.x.id)}" data-aitype="${esc(i.x.type)}"${i.y ? ` data-voorjoudeel="${esc(i.y.id)}"` : ""}>✓ Gedaan</button>${voorJouDrager(i) && !vjOpen.has(i.sleutel) && !conceptVan(vjConcept(i.sleutel)) ? `<button type="button" class="knop klein" data-voorjoureageer="${esc(i.sleutel)}" title="Loop je vast, wil je aanwijzingen of wil je het anders aanpakken? Stuur ${esc(agentNaam(aiAgent(voorJouDrager(i))))} een bericht; het antwoord komt hier">💬 Reageer / vraag</button>` : ""}</div></div></div>`;
   };
   const alles = lijst.map(voorJouLees).join(" … ");
   return `<div class="paneel aibeoordeel voorjou"><h3 style="margin-top:0">🖐 Voor jou te doen</h3>
@@ -1416,7 +1483,12 @@ function aiKlaarBlok() {
 /** Staat deze AI-taak ter beoordeling (de agent meldde hem klaar, nog niet goedgekeurd)? */
 const aiTerBeoordeling = (x) => !!x && x.status !== "klaar" && isAi(x) && aiStatus(x) === "beoordelen";
 /** Een nieuw bericht dat niet al in een kaart 'Ter beoordeling' staat (v166: die twee zijn samengevoegd tot één kaart) */
-const aiBerichtLos = (x) => aiBerichtNieuw(x) && !aiTerBeoordeling(x);
+// v241: een antwoord bij een 🖐-taakje dat nog open staat, staat al bij 'Voor jou te doen' (niet nog eens als los bericht)
+const aiBerichtLos = (x) => aiBerichtNieuw(x) && !aiTerBeoordeling(x) && !vjAntwoordOpen(x);
+function vjAntwoordOpen(x) {
+  const o = (x?.ai?.chat || []).at(-1)?.over; if (!o) return false;
+  return voorJouItems().some(i => { const g = voorJouGesprek(i); return g.dr?.id === x.id && vjSleutels(g.dr, g.k).has(o); });
+}
 /** v170: 🔊 direct naast de tekst van een agent (zodat je hem ziet waar je leest). inhoud = al veilige HTML. */
 const leesBij = (sleutel, inhoud, leestekst = "") => { const k = voorleesKnop(sleutel, "", leestekst); return k ? `<div class="aileesrij">${k}<div class="aileesinhoud">${inhoud}</div></div>` : inhoud; };
 /** Tekst veilig als HTML, met klikbare https-links (enters blijven staan via white-space:pre-wrap van .aitekst) */
@@ -2062,6 +2134,30 @@ function aiNieuw(t, m) {
  *  zodat hij bij 'Voor jou te doen' staat (ook op apparaten en links die het veld niet kennen) */
 const deelVoorJou = (y) => y?.voor_eigenaar === true || y?.voor_eigenaar === "true" || ["eigenaar", HANDMATIG].includes(String(y?.voor || "").toLowerCase());
 const deelTitel = (y) => { const t = String(y?.titel || "").trim(); return (deelVoorJou(y) && !isVoorJouDeel(t) ? HAND_TEKEN + " " + t : t).slice(0, 200); };
+const deelLijst = (json) => { try { const l = JSON.parse(json); return Array.isArray(l) ? l.filter(y => y && typeof y === "object") : []; } catch { return []; } };
+/** v241: wat een 🖐-taakje vervangt: het veld vervangt, of een eerste regel 'Vervangt: …' in de omschrijving (die regel gaat eraf) */
+function vervangtVan(y) {
+  if (typeof y?.vervangt === "string" && y.vervangt.trim()) return { ref: y.vervangt.trim(), oms: y.omschrijving };
+  const r = eersteRegel(y?.omschrijving, "Vervangt");
+  return r ? { ref: r.ref, oms: r.rest } : null;
+}
+/** v241: 🖐-deeltaken in een melding die een eerder taakje vervangen → { goed (zonder het oude), tekst voor het logboek }.
+ *  Het gesprek over het oude taakje gaat mee: x.deelVervangen[oud] = nieuw. */
+function vervangDeel(x, goed) {
+  const oud = (x.ai?.deeltaken || []).filter(isVoorJouDeel), weg = new Set(), regels = [];
+  goed = goed.map(y => {
+    if (!isVoorJouDeel(y)) return y;
+    const v = vervangtVan(y); if (!v) return y;
+    const n = vjNorm(v.ref), o = oud.find(z => vjNorm(z.titel) === n && z.titel !== y.titel) || Object.keys(x.deelVervangen || {}).map(k => ({ titel: k })).find(z => !z.titel.startsWith("#") && vjNorm(z.titel) === n && z.titel !== y.titel);
+    const z = { ...y, ...(typeof v.oms === "string" ? { omschrijving: v.oms } : {}) }; delete z.vervangt;
+    if (!o) return z;
+    weg.add(o.titel);
+    x.deelVervangen = Object.fromEntries(Object.entries({ ...(x.deelVervangen || {}), [o.titel]: y.titel }).slice(-50));
+    regels.push(`🖐 „${voorJouTitel(o.titel)}” vervangen door „${voorJouTitel(y.titel)}” (het gesprek gaat mee)`);
+    return z;
+  });
+  return { goed: goed.filter(y => !weg.has(y.titel)), tekst: regels.join(" — ") };
+}
 /** v197: sleutel van een handmatige taak (bijv. "worker-tijdkompas-agenda"): zelfde sleutel = dezelfde open taak bijwerken */
 const handSleutel = (x) => typeof x === "string" && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(x) ? x.toLowerCase() : "";
 /**
@@ -2077,13 +2173,15 @@ function aiHandmatig(t, m, lijst) {
   const gemaakt = [], bij = [], nu = new Date().toISOString();
   for (const [i, y] of lijst.slice(0, 20).entries()) {
     const titel = String(y?.titel || "").trim().slice(0, 200); if (!titel) continue;
-    const oms = String(y.omschrijving || "").slice(0, 4000), sl = handSleutel(y.sleutel);
+    const vv = vervangtVan(y), oms = String((vv ? vv.oms : y.omschrijving) || "").slice(0, 4000), sl = handSleutel(y.sleutel);
     // v199: vaste ids uit de melding (zie aiNieuwId): dezelfde melding op meerdere apparaten → één taak, één logregel
     const vast = m?.id ? "ah" + aiNieuwId(m, i).slice(2) : uid();
     const log = { id: "l" + vast, t: nu, door: t.naam };
     if (taak(vast)) continue;
     const bestaand = sl && d().taken.find(z => z.status !== "klaar" && z.handSleutel === sl && isHandmatig(z));
     if (bestaand && (bestaand.ai?.log || []).some(l => l.id === log.id)) continue;
+    // v241: 'Vervangt: <titel of sleutel>' = een open handmatige taak bij deze agent sluiten en door deze vervangen (het gesprek gaat mee)
+    const oudH = vv && !bestaand ? d().taken.find(z => z.status !== "klaar" && isHandmatig(z) && z.id !== vast && (z.project || "") === (p?.id || "") && (z.handSleutel === String(vv.ref).trim().toLowerCase() || vjNorm(z.titel) === vjNorm(vv.ref))) : null;
     if (bestaand) {
       bestaand.titel = titel; bestaand.omschrijving = oms;
       bestaand.ai = { ...bestaand.ai, log: [...(bestaand.ai?.log || []), { ...log, tekst: `Bijgewerkt door ${t.naam}: de omschrijving is de nieuwste stand` }].slice(-30) };
@@ -2091,8 +2189,16 @@ function aiHandmatig(t, m, lijst) {
     }
     nieuweTaak({ id: vast, titel, omschrijving: oms, ...(p ? { project: p.id } : {}), overzicht: (p || x0).overzicht, urgent: false, belangrijk: true,
       schatting: Math.max(0, Math.min(10000, +y.geschat_minuten || 0)), ...(sl ? { handSleutel: sl } : {}),
+      aiHerkomst: { taak: (oudH && handDrager(oudH)?.id) || x0.id },   // v241: waar het gesprek over deze taak staat
       ai: { aan: true, agent: HANDMATIG, ...ikDoor(), status: "open", deeltaken: [], log: [{ ...log, tekst: `Aangemaakt door ${t.naam}: dit moet jij doen` }], chat: [] } });
     gemaakt.push("„" + titel + "”");
+    if (oudH) {
+      const dr = handDrager(oudH) || x0;
+      if (dr) dr.deelVervangen = Object.fromEntries(Object.entries({ ...(dr.deelVervangen || {}), ["#" + oudH.id]: "#" + vast }).slice(-50));
+      oudH.ai = { ...oudH.ai, log: [...(oudH.ai?.log || []), { id: "lv" + vast, t: nu, door: t.naam, tekst: `Gesloten door ${t.naam}: vervangen door „${titel}” (het gesprek staat daar)` }].slice(-30) };
+      rondAf(oudH, null);
+      gemaakt.push(`(vervangt „${oudH.titel}”)`);
+    }
   }
   if (gemaakt.length || bij.length) toast(`🖐 ${t.naam}: ${gemaakt.length ? `${gemaakt.length === 1 ? "een taak" : gemaakt.length + " taken"} voor jou` : ""}${gemaakt.length && bij.length ? ", " : ""}${bij.length ? `${bij.length === 1 ? "een taak" : bij.length + " taken"} voor jou bijgewerkt` : ""}`);
   return [gemaakt.length ? "Voor de eigenaar aangemaakt: " + gemaakt.join(", ") : "", bij.length ? "Voor de eigenaar bijgewerkt: " + bij.join(", ") : ""].filter(Boolean).join(" · ");
@@ -2232,18 +2338,28 @@ export async function aiVerwerk(bron = null) {
         const x = taak(m.taak) || project(m.taak);
         // na goedkeuren: alleen een bericht, logboektekst of bestand van de agent komt nog bij de taak; de status blijft (afgerond).
         // v174: dat gebeurt stil (geen seintje, geen 'nieuw bericht'): na akkoord is de taak voor jou af. Alleen een vraag meldt zich.
-        const naAf = x && x.status === "klaar" && ((typeof m.bericht === "string" && m.bericht.trim()) || (typeof m.tekst === "string" && m.tekst.trim()) || typeof m.bestand === "string");
+        // v241: ook 🖐-taakjes voor jou mag de agent na goedkeuren nog bijwerken of vervangen (zijn andere deeltaken niet)
+        const naDeel = !!(x && x.status === "klaar" && typeof m.deeltaken === "string" && deelLijst(m.deeltaken).some(y => deelVoorJou(y) || isVoorJouDeel(y)));
+        const naAf = x && x.status === "klaar" && ((typeof m.bericht === "string" && m.bericht.trim()) || (typeof m.tekst === "string" && m.tekst.trim()) || typeof m.bestand === "string" || naDeel);
         // verwerkt = deze melding is hier toegepast (of was dat al); anders laten liggen voor een venster/account dat de taak wél kan zien
         let verwerkt = alleenGebruik || typeof m.wacht === "string" || m.taak === "algemeen" || !!(x && (x.ai?.log || []).some(l => l.id === m.id)) || (x && x.status === "klaar" && !naAf);
         if (!alleenGebruik && x && isAi(x) && aiMag(t, x.id) && (x.status !== "klaar" || naAf) && !(x.ai?.log || []).some(l => l.id === m.id)) {
           verwerkt = true;
           const ai = { aan: !!x.ai?.aan, agent: x.ai?.agent || "", ...(x.ai?.door ? { door: x.ai.door } : {}), status: aiStatus(x), deeltaken: x.ai?.deeltaken || [], log: x.ai?.log || [], opmerking: x.ai?.opmerking || "" };
-          if (naAf) { m.status = null; delete m.deeltaken; }
+          if (naAf) { m.status = null; if (!naDeel) delete m.deeltaken; }
           if (m.status && AISTATUS[m.status]) ai.status = m.status;
           else if (ai.status === "open" && (typeof m.deeltaken === "string" || (m.tekst && !m.vraag) || (m.bericht && !m.vraag))) ai.status = "bezig";   // meldt voortgang → opgepakt (ook als de AI vergat 'bezig' te zetten)
           if (naAf) ai.status = aiStatus(x);   // afgeronde taak: AI-status blijft zoals hij was
+          let vervTekst = "";
           if (typeof m.deeltaken === "string") { try { const dl = JSON.parse(m.deeltaken);
-            if (Array.isArray(dl)) { const goed = dl.filter(y => y && typeof y.titel === "string" && y.titel.trim()).slice(0, 50).map(y => ({ ...y, titel: deelTitel(y) }));
+            if (Array.isArray(dl)) { let goed = dl.filter(y => y && typeof y.titel === "string" && y.titel.trim()).slice(0, 50).map(y => ({ ...y, titel: deelTitel(y) }));
+              // v241: na goedkeuren alleen de 🖐-taakjes uit de melding; de andere deeltaken blijven zoals ze waren
+              const oudInfo = x.deeltaakInfo && typeof x.deeltaakInfo === "object" ? x.deeltaakInfo : {};
+              if (naAf) goed = [...(x.ai?.deeltaken || []).filter(y => !isVoorJouDeel(y)).map(y => ({ titel: y.titel, klaar: !!y.klaar, ...(oudInfo[y.titel] ? { omschrijving: oudInfo[y.titel] } : {}) })), ...goed.filter(y => isVoorJouDeel(y))].slice(0, 50);
+              // v241: een 🖐-taakje vervangen ('Vervangt: <oude titel>' als eerste regel van de omschrijving, of het veld vervangt):
+              // het oude verdwijnt, het gesprek erover staat voortaan bij het nieuwe (deelVervangen: oud → nieuw)
+              const verv = vervangDeel(x, goed); if (verv.tekst) vervTekst = verv.tekst;
+              goed = verv.goed;
               // v239: wat jij al afvinkte bij 'Voor jou te doen', blijft afgevinkt (de agent stuurt steeds de hele lijst)
               const jijKlaar = new Set((x.ai?.deeltaken || []).filter(y => y.klaar && isVoorJouDeel(y)).map(y => y.titel));
               ai.deeltaken = goed.map((y, i) => ({ id: "d" + i, titel: y.titel, klaar: !!y.klaar || (isVoorJouDeel(y) && jijKlaar.has(y.titel)) }));
@@ -2251,11 +2367,16 @@ export async function aiVerwerk(bron = null) {
               const info = Object.fromEntries(goed.filter(y => typeof y.omschrijving === "string" && y.omschrijving.trim()).map(y => [y.titel, y.omschrijving.trim().slice(0, 2000)]));
               if (Object.keys(info).length) x.deeltaakInfo = info; else delete x.deeltaakInfo; } } catch {} }
           if (typeof m.bericht === "string" && m.bericht.trim()) {
-            ai.chat = [...(x.ai?.chat || []), { id: m.id, t: m.tijd?.toDate?.()?.toISOString?.() || new Date().toISOString(), van: "ai", naam: t.naam, tekst: m.bericht.trim().slice(0, 4000), vraag: !!m.vraag }].slice(-100);
-            if (m.vraag || !naAf) toast(m.vraag ? `❓ ${t.naam} heeft een vraag over „${x.titel}”` : `💬 ${t.naam} over „${x.titel}”`);
+            // v241: antwoord op een 🖐-taakje: eerste regel 'Over: 🖐 <titel>' (of het veld over) → bij dat taakje in 'Voor jou te doen'
+            let btekst = m.bericht.trim(), over = "";
+            const ov = typeof m.over === "string" && m.over.trim() ? { ref: m.over, rest: btekst } : eersteRegel(btekst, "Over");
+            if (ov) { over = vjZoek(x, ov.ref); if (over && ov.rest) btekst = ov.rest; }
+            ai.chat = [...(x.ai?.chat || []), { id: m.id, t: m.tijd?.toDate?.()?.toISOString?.() || new Date().toISOString(), van: "ai", naam: t.naam, tekst: btekst.slice(0, 4000), vraag: !!m.vraag, ...(over ? { over } : {}) }].slice(-100);
+            if (over) toast(`💬 ${t.naam} antwoordde bij 🖐 „${vjTitelVan(over)}”`);
+            else if (m.vraag || !naAf) toast(m.vraag ? `❓ ${t.naam} heeft een vraag over „${x.titel}”` : `💬 ${t.naam} over „${x.titel}”`);
           } else if (x.ai?.chat) ai.chat = x.ai.chat;
           const door = String(t.naam + (m.door && m.door !== t.naam ? ` (${m.door})` : "")).slice(0, 60);
-          const delen = [nieuwTekst, m.status ? "Status: " + AISTATUS[m.status] : "", m.bericht ? (m.vraag ? "Vraag gesteld (zie gesprek)" : "Bericht (zie gesprek)") : "", typeof m.deeltaken === "string" ? `Deeltaken bijgewerkt (${ai.deeltaken.filter(y => y.klaar).length}/${ai.deeltaken.length} klaar)` : "", m.tekst ? String(m.tekst) : ""].filter(Boolean);
+          const delen = [nieuwTekst, m.status ? "Status: " + AISTATUS[m.status] : "", m.bericht ? (m.vraag ? "Vraag gesteld (zie gesprek)" : "Bericht (zie gesprek)") : "", typeof m.deeltaken === "string" ? `Deeltaken bijgewerkt (${ai.deeltaken.filter(y => y.klaar).length}/${ai.deeltaken.length} klaar)` : "", vervTekst, m.tekst ? String(m.tekst) : ""].filter(Boolean);
           ai.log = [...ai.log, { id: m.id, t: m.tijd?.toDate?.()?.toISOString?.() || new Date().toISOString(), door, tekst: delen.join(" — ").slice(0, 4000) }].slice(-30);
           x.ai = ai; iets = true;
           // bestand dat de agent uploadde (via het doorgeefluik): bij de taak zetten, met zijn naam
@@ -2379,7 +2500,7 @@ function aiGesprek(c) {
   const tijd = (t) => t ? new Date(t).toLocaleString("nl-NL", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
   return `<div class="aigesprek${terug ? " terug" : ""}"><div class="veld" style="font-size:13px;color:var(--meta)">💬 Gesprek met ${esc(naam)} <small class="hint">— vragen en antwoorden over de opdracht hierboven; er is geen haast</small></div>
     <div class="aichat" data-aichatlijst>${chat.map((m, i) => `<div class="aibericht ${m.van === "ai" ? "vanai" : "vanmij"}${m.vraag ? " vraag" : ""}"${m.van === "ai" ? aiTekstAttr(m.naam || naam) : ""}>
-        <div class="aiwie">${m.van === "ai" ? aiBadge() + " 🤖 " + esc(m.naam || naam) + (m.vraag ? " · ❓ vraag" : "") + " " + voorleesKnop(`g:${c.id}:${i}`) : m.uid && !isIk(m.uid) ? "👤 " + esc(overzicht(c.overzicht)?.ledenInfo?.[m.uid]?.naam || "Medelid") + " <small class=\"hint\">(geen opdracht voor de agent)</small>" : "Jij"} <small>${esc(tijd(m.t))}</small></div><div class="aitekst"${m.van === "ai" ? aiTekstAttr(m.naam || naam) : ""}>${esc(m.tekst)}</div></div>`).join("")
+        <div class="aiwie">${m.van === "ai" ? aiBadge() + " 🤖 " + esc(m.naam || naam) + (m.vraag ? " · ❓ vraag" : "") + " " + voorleesKnop(`g:${c.id}:${i}`) : m.uid && !isIk(m.uid) ? "👤 " + esc(overzicht(c.overzicht)?.ledenInfo?.[m.uid]?.naam || "Medelid") + " <small class=\"hint\">(geen opdracht voor de agent)</small>" : "Jij"} <small>${esc(tijd(m.t))}</small>${m.over ? ` <small class="hint">· 🖐 over „${esc(vjTitelVan(m.over))}”</small>` : ""}</div><div class="aitekst"${m.van === "ai" ? aiTekstAttr(m.naam || naam) : ""}>${esc(m.tekst)}</div></div>`).join("")
       || `<div class="hint">Nog geen berichten. Heeft ${esc(naam)} een vraag, dan verschijnt die hier; jij kunt ook zelf iets toelichten.</div>`}</div>
     ${terug ? `<div class="hint aiterughint">👀 ${esc(naam)} meldde dit klaar. Klopt er iets niet of moet er meer gebeuren? Schrijf het hier: versturen stuurt de taak terug naar ${esc(naam)}, met jouw bericht erbij. Is het goed, gebruik dan ✓ Goedkeuren bovenaan.</div>` : ""}
     <div class="aiinvoer">${spraakVak(`<textarea data-aichattekst data-concept="${c.id}" rows="${terug ? 4 : 2}" placeholder="${terug ? "Wat moet " + esc(naam) + " nog doen of anders doen?" : aiVraagOpen(c) ? "Je antwoord aan " + esc(naam) + "…" : "Bericht of extra toelichting voor " + esc(naam) + "…"}"></textarea>`)}
@@ -2394,11 +2515,11 @@ function aiSamen(item, ai) {
   return { ...nu, aan: ai.aan, agent: ai.agent, ...(ai.door ? { door: ai.door } : {}), ...(ander ? { status: "open", deeltaken: [], sinds: ai.sinds || new Date().toISOString() } : {}) };
 }
 /** Bericht van jou in het gesprek bij een AI-taak */
-function aiStuur(x, tekst) {
+function aiStuur(x, tekst, extra = null) {
   tekst = String(tekst || "").trim().slice(0, 4000);
   if (!x || !tekst) return false;
-  conceptWeg(x.id);
-  x.ai = { status: "open", deeltaken: [], log: [], opmerking: "", ...(x.ai || {}), chat: [...(x.ai?.chat || []), { id: "c" + Date.now().toString(36), t: new Date().toISOString(), van: "ik", ...ikUid(), tekst }].slice(-100) };
+  if (!extra) conceptWeg(x.id);
+  x.ai = { status: "open", deeltaken: [], log: [], opmerking: "", ...(x.ai || {}), chat: [...(x.ai?.chat || []), { id: "c" + Date.now().toString(36), t: new Date().toISOString(), van: "ik", ...ikUid(), tekst, ...(extra || {}) }].slice(-100) };
   bewaar(); aiSnel(); return true;   // v231: de AI-link (en het seintje) meteen, niet pas na 3 s: na een 🚀 klik je de app vaak meteen weg
 }
 function aiVoortgang(c) {
@@ -7636,6 +7757,14 @@ async function hoofdKlik(e) {
   if (agl) { aiGoedLiveKlik(aiItem(agl.dataset.aigoedlive, agl.dataset.aitype)); return; }
   const vjk = e.target.closest("[data-voorjouklaar]");
   if (vjk) { voorJouKlaar(vjk); return; }
+  const vjr = e.target.closest("[data-voorjoureageer]");
+  if (vjr) { const k = vjr.dataset.voorjoureageer; vjOpen.add(k); render(); setTimeout(() => [...document.querySelectorAll("textarea[data-voorjoutekst]")].find(t => t.dataset.voorjoutekst === k)?.focus(), 0); return; }
+  const vjs = e.target.closest("[data-voorjoustuur]");
+  if (vjs) {
+    const k = vjs.dataset.voorjoustuur, veld = vjs.closest(".aiinvoer")?.querySelector("textarea"), r = voorJouStuur(k, veld?.value);
+    if (r) { vjOpen.delete(k); toast(`💬 Verstuurd naar ${agentNaam(aiAgent(r.dr))}; het antwoord komt bij „${voorJouTitel(r.i.titel)}”`); render(); } else veld?.focus();
+    return;
+  }
   const aig = e.target.closest("[data-aigelezen]");
   if (aig) { aiZetGelezen(aiItem(aig.dataset.aigelezen, aig.dataset.aitype)); render(); return; }
   const aia = e.target.closest("[data-aiantwoordstuur]");
