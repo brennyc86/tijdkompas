@@ -147,6 +147,18 @@ location.hash = "#vandaag"; bewaar();
 const regel = document.querySelector("#main .aiaandacht")?.textContent || "";
 if (!/🖐 1 voor jou te doen/.test(regel)) fout("telling op Vandaag klopt niet: " + regel);
 
+// ---------- 6b. v240: al goedgekeurde taak met een open 🖐 (bijv. reverse DNS): blijft staan, ook in een deelproject ----------
+opslag.d.projecten.push({ id: "Q2", type: "project", overzicht: "werk", ouder: "Q", titel: "Deelproject", status: "open", ai: ai("aClaude") });
+T("q3").project = "Q2"; T("q3").klaarOp = new Date().toISOString();
+teken();
+if (!document.querySelector('#main [data-voorjou="q3:d0"]')) fout("open 🖐 bij een net goedgekeurde taak (in een deelproject) staat niet bij 'Voor jou te doen'");
+document.querySelector('#main [data-voorjouklaar="q3"][data-voorjoudeel="d0"]')?.dispatchEvent(new window.Event("click", { bubbles: true }));
+await new Promise(r => setTimeout(r, 10));
+if (!T("q3").ai.deeltaken[0].klaar || T("q3").status !== "klaar") fout("afvinken bij een goedgekeurde taak ging mis");
+T("q3").ai.deeltaken[0].klaar = false; T("q3").klaarOp = new Date(Date.now() - 90 * 864e5).toISOString();
+teken();
+if (document.querySelector('#main [data-voorjou="q3:d0"]')) fout("🖐 bij een taak die al lang (90 dagen) is goedgekeurd, hoort er niet meer bij");
+
 // ---------- 7. doorgeefluik ----------
 const bronW = fs.readFileSync(ROOT + "/worker/agenda-doorgeef.js", "utf8") + "\nexport { meldingOpslaan };";
 let opgeslagen = null;

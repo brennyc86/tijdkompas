@@ -154,6 +154,9 @@ curl -s -X POST -H "User-Agent: mijn-agent" --data-binary @resultaat.pptx \
       ook oude taakjes als "🖐 Voor jou: …"). Op je link staan zulke deeltaken terug met `"voor_eigenaar": true`.
     - **Wat de eigenaar afvinkt, blijft afgevinkt**, ook als jij daarna de hele lijst opnieuw stuurt met `klaar: false`. Je ziet het op
       je link aan `klaar: true`; ga dan verder met je taak. Gebruik voor hetzelfde taakje steeds dezelfde titel.
+    - Keurt de eigenaar je taak goed terwijl er nog zo'n taakje open staat, dan blijft het bij "Voor jou te doen" staan (tot 60 dagen
+      na het goedkeuren) tot hij het afvinkt (sinds v240). Je deeltaken kun je na het goedkeuren niet meer bijwerken: zet alles wat de
+      eigenaar moet doen er dus vóór je `beoordelen` meldt in.
     - Deeltaak of handmatige taak? Een stapje dat bij jouw taak hoort → deeltaak met `voor_eigenaar`. Een los onderdeel dat
       meerdere taken raakt of steeds wordt bijgewerkt (de Worker uitrollen, `firestore.rules` publiceren) → `nieuw` met `"voor":"handmatig"` en een vaste `sleutel`.
 11. **Een taak in jouw project die bij een ander staat** (`bij_anderen`): daar werk je niet aan. Een taak die de eigenaar in een

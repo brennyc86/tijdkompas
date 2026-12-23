@@ -1313,10 +1313,14 @@ function aiLaatstRegel(x, h) {
 // ---------- v239: 'Voor jou te doen' — wat de eigenaar zelf moet doen om werk van een agent af te ronden ----------
 /** Alle open taakjes voor jou: de 🖐-deeltaken van AI-taken die nog niet af zijn, en de taken die aan jou (handmatig) gegeven zijn.
  *  → [{ soort: "deel"|"taak", x (de taak/het project), y (deeltaak), titel, oms, agent, bij }] */
+const VOORJOU_DAGEN = 60;
 function voorJouItems() {
   const uit = [], alle = [...d().projecten, ...d().taken];
   for (const x of alle) {
-    if (x.status === "klaar" || !isAi(x)) continue;
+    if (!isAi(x)) continue;
+    // v240: een goedgekeurde taak houdt zijn open 🖐-taakjes hier tot jij ze afvinkt (je keurt het werk van de agent vaak goed
+    // terwijl jij nog iets moet doen, bijv. reverse DNS); oud werk (langer dan VOORJOU_DAGEN goedgekeurd) laten we weg
+    if (x.status === "klaar" && (isHandmatig(x) || !(Date.parse(x.klaarOp || 0) > Date.now() - VOORJOU_DAGEN * 864e5))) continue;
     if (isHandmatig(x)) {
       if (x.type === "project" && d().taken.some(y => y.project === x.id && y.status !== "klaar")) continue;   // de taken zelf staan er al
       const p = x.type === "taak" && x.project ? project(x.project) : null;

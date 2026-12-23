@@ -1,6 +1,9 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 240, "datum": "2026-12-23", "wijzigingen": [
+      "'Voor jou te doen' op het AI-scherm: keurde je een AI-taak al goed terwijl er nog een taakje voor jou (🖐) open stond, bijv. reverse DNS instellen, dan verdween dat taakje uit het blok. Nu blijft het staan tot je het afvinkt (tot 60 dagen na het goedkeuren). Het telt ook weer mee op Vandaag."
+    ] },
     { "v": 239, "datum": "2026-12-23", "wijzigingen": [
       "AI-scherm: bovenaan staat nu 'Voor jou te doen' met alle kleine taakjes die je zelf moet doen om iets wat je aan een AI vroeg helemaal af te ronden (bijv. een instelling bij Hetzner of Cloudflare). Per taakje zie je bij welke AI-taak het hoort, de stappen, een knop ✓ Gedaan (met ongedaan maken) en 🔊 om het voor te laten lezen; met 'Alles voorlezen' hoor je ze allemaal achter elkaar.",
       "Daar staan zowel de deeltaken met 🖐 van je agenten als de taken die aan jou (handmatig) gegeven zijn. Agenten kunnen zo'n taakje nu netjes vastleggen met 'voor_eigenaar' (zie ai.md); wat jij afvinkt, blijft afgevinkt.",
