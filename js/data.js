@@ -413,6 +413,13 @@ export const aiAgent = t => (t?.ai?.aan && t.ai.agent) || aiProject(t)?.ai?.agen
 // project (aiAgent kijkt eerst naar de taak zelf); zo kan ook één taak in een Grok-project voor Claude of voor jou (handmatig) zijn.
 export const HANDMATIG = "handmatig", HANDNAAM = "Voor jou";
 export const isHandmatig = t => aiAgent(t) === HANDMATIG;
+// v239: een deeltaak van een agent die de eigenaar zelf moet doen ("Voor jou te doen" op het AI-scherm). Herkend aan het 🖐 aan het
+// begin van de titel: de agent zet `voor_eigenaar: true` (dan zet de app het 🖐 ervoor) of begint de titel zelf met 🖐 (oude manier).
+// Bewust in de titel en niet in een eigen veld: oudere apparaten en de AI-link houden de titel heel, een extra veld zouden ze wegschrijven.
+export const HAND_TEKEN = "🖐";
+export const isVoorJouDeel = y => /^\s*🖐/u.test(String(y?.titel ?? y ?? ""));
+/** Titel zonder 🖐 en zonder "Voor jou:" / "Voor Brendan:" / "Voor de eigenaar:" ervoor (om te tonen en voor te lezen) */
+export const voorJouTitel = t => String(t || "").replace(/^\s*🖐\uFE0F?\s*/u, "").replace(/^[Vv]oor\s+(?:jou|de eigenaar|[A-Z][\p{L}-]{1,30})\s*:\s*/u, "").trim() || String(t || "").trim();
 /** Wijkt de agent van deze taak af van die van zijn project? → de agent van het project (anders "") */
 export const afwijkendVan = t => { const p = aiProject(t); return p && t?.ai?.aan && t.ai.agent && t.ai.agent !== p.ai.agent ? p.ai.agent : ""; };
 /** Alle agenten die je een taak kunt geven: je eigen, plus (ingelogd) die van je gekoppelde accounts — app.js vult dit in */

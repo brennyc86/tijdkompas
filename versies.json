@@ -1,6 +1,11 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 239, "datum": "2026-12-23", "wijzigingen": [
+      "AI-scherm: bovenaan staat nu 'Voor jou te doen' met alle kleine taakjes die je zelf moet doen om iets wat je aan een AI vroeg helemaal af te ronden (bijv. een instelling bij Hetzner of Cloudflare). Per taakje zie je bij welke AI-taak het hoort, de stappen, een knop ✓ Gedaan (met ongedaan maken) en 🔊 om het voor te laten lezen; met 'Alles voorlezen' hoor je ze allemaal achter elkaar.",
+      "Daar staan zowel de deeltaken met 🖐 van je agenten als de taken die aan jou (handmatig) gegeven zijn. Agenten kunnen zo'n taakje nu netjes vastleggen met 'voor_eigenaar' (zie ai.md); wat jij afvinkt, blijft afgevinkt.",
+      "Op Vandaag en bij het AI-knopje telt het mee: '🖐 3 voor jou te doen'."
+    ] },
     { "v": 238, "datum": "2026-12-20", "wijzigingen": [
       "AI-taken: bij een taak waar een AI mee bezig is, loopt nu een voortgangsbalk (in je takenlijsten, op het AI-scherm, in een project en in de taak zelf). Het is een schatting uit de geschatte tijd en hoe lang de AI al bezig is; dat staat er ook bij. Zonder bericht van de AI blijft hij op 98% staan; 100% is het pas als de AI klaar meldt.",
       "De AI kan de balk bijstellen met een percentage en de resterende tijd; je ziet wanneer dat voor het laatst gebeurde. Is er geen schatting, dan zie je alleen hoe lang de AI bezig is. Wacht de AI op jouw antwoord, op toestemming of op een limiet, dan staat de balk stil en telt die tijd niet mee."

@@ -250,6 +250,9 @@ Taal in code, commentaar, commits en UI: **Nederlands**.
   bericht: één taak per onderdeel met een vaste `sleutel` (bijv. `worker-tijdkompas-agenda`, `firestore-rules`, `google-cloud`,
   `firebase-auth-domeinen`, `azure`), zodat een volgende wijziging dezelfde taak bijwerkt en de eigenaar alles in één keer doet.
   Omschrijving = de volledige nieuwste stand: stappen, exacte menupaden/knopnamen, links (bijv. "Copy raw file" van de juiste tak) en volgorde.
+  Een klein stapje dat bij één taak hoort (v239): deeltaak met `"voor_eigenaar": true` en de stappen in `omschrijving` (titel ook met 🖐).
+  Alles staat bij elkaar bovenaan het AI-scherm in "Voor jou te doen" (`voorJouItems()`/`aiVoorJouBlok()` in app.js; herkend aan 🖐 in de
+  titel via `isVoorJouDeel` in data.js; wat de eigenaar afvinkt blijft afgevinkt bij een nieuwe lijst). Test: `tests/voorjou.mjs`.
 - Twijfel je of een andere AI iets beter kan: stel voor om er een aparte taak voor die AI van te maken,
   en wacht op toestemming van de eigenaar.
 

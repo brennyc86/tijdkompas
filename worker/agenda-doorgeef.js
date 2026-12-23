@@ -71,7 +71,7 @@ async function fsGet(pad) {
  * 'grafsteen' is (alleenBus: true, gezet door de app na de live-gang). Zo werken oude links van agenten na het opruimen gewoon
  * door, zonder dat er nog iets leesbaars in de database staat, en zonder een tweede versie van dit doorgeefluik.
  */
-const WORKER_VERSIE = 232;   // v216: bestanden ook aan de app geven (CORS), om ze naar de eigen map te kopiëren; v232: veld 'verbruik' in meldingen
+const WORKER_VERSIE = 239;   // v216: bestanden ook aan de app geven (CORS), om ze naar de eigen map te kopiëren; v232: veld 'verbruik' in meldingen; v239: deeltaken met voor_eigenaar
 function aiBron(sleutel, f) {
   let inhoud = {}; try { inhoud = JSON.parse(waarde(f.json) || "{}"); } catch {}
   return { soort: "ai", sleutel, f, inhoud,
@@ -146,7 +146,9 @@ function meldingVelden(b, intern = {}) {
     if (!Array.isArray(b.deeltaken)) return { json: { fout: "deeltaken moet een lijst zijn: [{ titel, klaar }]" }, status: 400 };
     // v197: ook een omschrijving per deeltaak; het geheel blijft geldige JSON binnen 20000 tekens (de grens in firestore.rules)
     const d = b.deeltaken.slice(0, 50).map(x => typeof x === "string" ? { titel: x, klaar: false } : { titel: String(x?.titel || "").slice(0, 200), klaar: !!x?.klaar,
-      ...(x?.omschrijving != null && String(x.omschrijving).trim() ? { omschrijving: String(x.omschrijving).slice(0, 2000) } : {}) }).filter(x => x.titel.trim());
+      ...(x?.omschrijving != null && String(x.omschrijving).trim() ? { omschrijving: String(x.omschrijving).slice(0, 2000) } : {}),
+      // v239: een deeltaak die de eigenaar zelf moet doen ('Voor jou te doen' in de app)
+      ...(x?.voor_eigenaar === true || ["eigenaar", "handmatig"].includes(String(x?.voor || "").toLowerCase()) ? { voor_eigenaar: true } : {}) }).filter(x => x.titel.trim());
     velden.deeltaken = { stringValue: binnen20k(d, "omschrijving") };
   }
   // nieuw: taken (of, na toestemming, deelprojecten) die de agent zelf aanmaakt in zijn project
@@ -492,7 +494,7 @@ const MELDING_TOOL = { type: "function", name: "melding", description: "Meld iet
     taak: { type: "string", description: "id van de taak of het project (uit de gegevens)" },
     status: { type: "string", enum: ["open", "bezig", "beoordelen"], description: "bezig = opgepakt; beoordelen = klaar, de eigenaar keurt. Afvinken kan niet." },
     tekst: { type: "string", description: "toelichting voor het logboek: wat je deed of het resultaat (max. 3500 tekens)" },
-    deeltaken: { type: "array", items: { type: "object", additionalProperties: false, required: ["titel", "klaar"], properties: { titel: { type: "string" }, klaar: { type: "boolean" } } }, description: "je eigen deeltaken (vervangt de hele lijst)" },
+    deeltaken: { type: "array", items: { type: "object", additionalProperties: false, required: ["titel", "klaar"], properties: { titel: { type: "string" }, klaar: { type: "boolean" }, omschrijving: { type: "string" }, voor_eigenaar: { type: "boolean", description: "true = dit moet de eigenaar zelf doen (stappen in omschrijving)" } } }, description: "je eigen deeltaken (vervangt de hele lijst)" },
     vraag: { type: "string", description: "één duidelijke vraag aan de eigenaar" },
     bericht: { type: "string", description: "mededeling aan de eigenaar (geen vraag)" },
     nieuw: { type: "array", items: { type: "object", additionalProperties: false, required: ["titel"], properties: { titel: { type: "string" }, omschrijving: { type: "string" }, geschat_minuten: { type: "number" } } }, description: "nieuwe taken in dit project (alleen als het project aan jou gegeven is)" } } } };
@@ -944,7 +946,7 @@ export default {
     if (!HERKOMST.includes(origin)) return new Response("Niet toegestaan", { status: 403, headers: cors });
     if (req.method === "OPTIONS") return new Response(null, { headers: { ...cors, "Access-Control-Allow-Methods": "GET, POST", "Access-Control-Allow-Headers": "Content-Type, Authorization", "Access-Control-Max-Age": "600" } });
     // v197: de app vraagt wat dit doorgeefluik kan (bijv. of oude /ai-links op de brievenbus terugvallen; pas dan ruimt hij op)
-    if (new URL(req.url).pathname === "/versie") return new Response(JSON.stringify({ versie: WORKER_VERSIE, kan: ["bus", "bus-sein", "bus-auto", "bus-bestand", "ai-naar-bus", "handmatig", "sein-body", "feed-hash", "bestand-cors", "verbruik"] }), { headers: { ...cors, "Content-Type": "application/json" } });
+    if (new URL(req.url).pathname === "/versie") return new Response(JSON.stringify({ versie: WORKER_VERSIE, kan: ["bus", "bus-sein", "bus-auto", "bus-bestand", "ai-naar-bus", "handmatig", "sein-body", "feed-hash", "bestand-cors", "verbruik", "voor-eigenaar"] }), { headers: { ...cors, "Content-Type": "application/json" } });
     const gpad = new URL(req.url).pathname.match(/^\/google\/(status|ruil|vernieuw)$/);
     if (gpad) { try { return await geefGoogle(req, gpad[1], env, cors); } catch (e) { return new Response(JSON.stringify({ fout: "Doorgeefluik: " + String(e?.message || e).slice(0, 200) }), { status: 502, headers: { ...cors, "Content-Type": "application/json" } }); } }
     const bapp = new URL(req.url).pathname.match(/^\/bestand(?:\/(link|weg))?$/);

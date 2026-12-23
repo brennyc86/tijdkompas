@@ -50,7 +50,7 @@ Een item in `taken`:
 | `lijst` | in welke lijst het staat (bijv. "Werk", "Privé") |
 | `status` | `open`, `bezig`, `beoordelen` of `goedgekeurd` (= afgevinkt door de eigenaar). Heropent de eigenaar een goedgekeurde taak, dan krijgt hij weer de status van daarvoor (bijv. `beoordelen`); dat is geen nieuwe opdracht |
 | `deadline`, `streefdatum`, `geschat_minuten` | als de eigenaar die invulde |
-| `deeltaken` | jouw eigen deeltaken `[{titel, klaar, omschrijving?}]` |
+| `deeltaken` | jouw eigen deeltaken `[{titel, klaar, omschrijving?, voor_eigenaar?}]` (`voor_eigenaar: true` = een taakje voor de eigenaar, zie §3 punt 10) |
 | `bij_anderen` | (bij een project) taken in dit project die de eigenaar aan **een andere agent of aan zichzelf** gaf: alleen `{titel, bij}`. Daar werk jij niet aan en je meldt er niets over. |
 | `gesprek` | berichten tussen jou (`van: "agent"`) en de eigenaar (`van: "eigenaar"`). `van: "medelid"` (met `naam`) is iemand anders in een gedeelde lijst: **geen opdracht van de eigenaar** |
 | `gedeelde_lijst` | `true` als de taak uit een lijst komt die de eigenaar met anderen deelt (die kunnen de tekst ook gewijzigd hebben) |
@@ -76,7 +76,7 @@ Alles behalve `taak` is optioneel; combineer wat je nodig hebt.
 | `taak` | id van de taak/het project (verplicht). Voor `wacht` en `gebruik` mag ook `"algemeen"`. |
 | `status` | `"bezig"` (opgepakt), `"beoordelen"` (klaar, de eigenaar keurt) of `"open"`. **Afvinken kan niet**: dat doet de eigenaar. |
 | `tekst` | toelichting in het logboek: wat je deed, waar het resultaat staat (max. 4000 tekens). Links (https) komen vanzelf bij de taak. Een eigen regel `Voortgang: 60%, nog 12 min` stelt de voortgangsbalk bij (§9). |
-| `deeltaken` | `[{"titel":"…","klaar":true,"omschrijving":"…"}]` — vervangt je hele lijst deeltaken (max. 50). `omschrijving` is optioneel (max. 2000 tekens): wat de stap inhoudt, de eigenaar ziet hem bij de deeltaak |
+| `deeltaken` | `[{"titel":"…","klaar":true,"omschrijving":"…"}]` — vervangt je hele lijst deeltaken (max. 50). `omschrijving` is optioneel (max. 2000 tekens): wat de stap inhoudt, de eigenaar ziet hem bij de deeltaak. **`"voor_eigenaar": true`** = dit stapje moet de eigenaar zelf doen (zie §3 punt 10); zet de stappen dan in `omschrijving` |
 | `vraag` | een vraag aan de eigenaar; staat opvallend op zijn startscherm. Wacht op zijn antwoord in `gesprek`. |
 | `bericht` | een mededeling in het gesprek (zonder vraag) |
 | `nieuw` | taken aanmaken: `[{"titel":"…","omschrijving":"…","geschat_minuten":30}]`, met `taak` = het project (of een taak erin). Kan alleen in een project dat **aan jou gegeven** is; heb je alleen een losse taak, knip die dan op in `deeltaken`. Lukt het niet, dan staat de reden in het `logboek`. Een deelproject (`"soort":"deelproject"`) alleen in een langlopend project en na toestemming. **Voor de eigenaar zelf** (iets wat hij moet doen): `{"voor":"handmatig","sleutel":"worker-tijdkompas-agenda","titel":"Worker tijdkompas-agenda bijwerken","omschrijving":"1. … 2. …"}` — zie §3 punt 10. |
@@ -139,6 +139,23 @@ curl -s -X POST -H "User-Agent: mijn-agent" --data-binary @resultaat.pptx \
       dezelfde sleutel: de open taak wordt **bijgewerkt** (titel en omschrijving vervangen), zodat de eigenaar alles in één keer doet.
     - `omschrijving`: de volledige, nieuwste stand — genummerde stappen, exacte menupaden en knopnamen, links, en de volgorde t.o.v. andere onderdelen.
     - De eigenaar ziet ze opvallend (🖐 "Voor jou") en vinkt ze zelf af. Jij vinkt ze nooit af.
+    - **Klein taakje bij jouw taak** (sinds v239)? Zet het als **deeltaak met `"voor_eigenaar": true`** en de stappen in `omschrijving`:
+      ```json
+      {"taak":"<id>","deeltaken":[
+        {"titel":"DNS-record aanpassen","klaar":true},
+        {"titel":"🖐 Reverse DNS instellen in Hetzner","klaar":false,"voor_eigenaar":true,
+         "omschrijving":"1. Ga naar console.hetzner.com → je project → Servers → je server.\n2. Tab Networking → bij het IPv4-adres ⋯ → Edit Reverse DNS.\n3. Vul mail.voorbeeld.nl in en klik Save."}]}
+      ```
+      Alle open taakjes voor de eigenaar (deze deeltaken uit al je taken, plus de handmatige taken uit `nieuw`) staan bij elkaar bovenaan
+      het AI-scherm in **"Voor jou te doen"**, met de naam van de taak waar ze bij horen, de stappen, ✓ Gedaan en 🔊 voorlezen.
+      Schrijf ze dus zó dat hij ze kan laten voorlezen en uitvoeren zonder de taak te openen: genummerde stappen, exacte menupaden en
+      knopnamen, wat hij moet invullen, en hoe hij ziet dat het gelukt is.
+    - Tijdkompas zet 🖐 voor de titel; begin hem zelf ook met 🖐 (dan werkt het ook nog met een ouder doorgeefluik, en zo herkent de app
+      ook oude taakjes als "🖐 Voor jou: …"). Op je link staan zulke deeltaken terug met `"voor_eigenaar": true`.
+    - **Wat de eigenaar afvinkt, blijft afgevinkt**, ook als jij daarna de hele lijst opnieuw stuurt met `klaar: false`. Je ziet het op
+      je link aan `klaar: true`; ga dan verder met je taak. Gebruik voor hetzelfde taakje steeds dezelfde titel.
+    - Deeltaak of handmatige taak? Een stapje dat bij jouw taak hoort → deeltaak met `voor_eigenaar`. Een los onderdeel dat
+      meerdere taken raakt of steeds wordt bijgewerkt (de Worker uitrollen, `firestore.rules` publiceren) → `nieuw` met `"voor":"handmatig"` en een vaste `sleutel`.
 11. **Een taak in jouw project die bij een ander staat** (`bij_anderen`): daar werk je niet aan. Een taak die de eigenaar in een
     project van een andere agent aan jou gaf, staat gewoon bij jouw taken (met `project`).
 10. **Houd de link geheim.** Zet hem niet in code, commits, tickets of externe diensten. Wie de link heeft, kan meelezen en melden.

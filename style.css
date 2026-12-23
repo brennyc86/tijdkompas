@@ -1425,3 +1425,12 @@ body.welkomopen{overflow:hidden}
 .aipper legend{display:flex;align-items:center;gap:8px}
 .aipinfo{margin-top:8px}
 .aipinfo summary{cursor:pointer;color:var(--accent)}
+/* v239: 'Voor jou te doen' bovenaan het AI-scherm (zelfde oranje als handmatig) */
+.aibeoordeel.voorjou{border-left:4px solid #e67e22;background:linear-gradient(90deg,rgba(230,126,34,.10),transparent 60%)}
+.voorjourij .ibody{display:flex;flex-direction:column;gap:4px;min-width:0}
+.voorjoukop{display:flex;align-items:flex-start;gap:6px}
+.voorjoutitel{overflow-wrap:anywhere}
+.voorjoustappen{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.45;padding:6px 8px;border-radius:8px;background:rgba(230,126,34,.07)}
+.voorjouknoppen{display:flex;gap:6px;flex-wrap:wrap}
+.aideel li.voorjoudeel{color:#b85f12}
+.voorjoubalk{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:-4px 0 4px}

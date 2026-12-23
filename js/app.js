@@ -3,7 +3,7 @@ import "./kader.js";   // eerst: niet starten in een frame van een andere site (
 import { isTest, beleid, BEHEERDER_UITLEG } from "./omgeving.js";   // v192: test/testbv: balk bovenin, titel en manifest met de naam van de omgeving
 import { modus, mag, functieMag } from "./toestemming.js";   // v182: modus (cloud/lokaal/demo) en wat er bewaard mag worden; bewaakt de opslag vanaf het begin
 import { startWelkom, modusBalk, openWelkom, cookieVenster, toonWelkom, vraagCookies, nieuwAccountVraag, koppelInlogVraag } from "./welkom.js";
-import { opslag, bewaar, bewaarStil, KWADRANTEN, kwadrant, IMPACTVAKKEN, impactVak, isAi, aiStatus, AISTATUS, aiProject, aiAgent, agentNaam, HANDMATIG, HANDNAAM, isHandmatig, afwijkendVan, overzicht, project, taak, takenVan, projectVoortgang, isLang, deelprojecten, ouderVan, projectIcoon, zelfInTePlannen, allesVan,
+import { opslag, bewaar, bewaarStil, KWADRANTEN, kwadrant, IMPACTVAKKEN, impactVak, isAi, aiStatus, AISTATUS, aiProject, aiAgent, agentNaam, HANDMATIG, HANDNAAM, isHandmatig, HAND_TEKEN, isVoorJouDeel, voorJouTitel, afwijkendVan, overzicht, project, taak, takenVan, projectVoortgang, isLang, deelprojecten, ouderVan, projectIcoon, zelfInTePlannen, allesVan,
          nieuweTaak, nieuwProject, werkBij, verwijder, koppel, rondAf, heropen, voorAfVan, linkInfo, kalibratie, uid, locatie, effectieveLocatie, sessie,
          map, submappen, lijstenIn, lijstenOnder, mappenOnder, mapPad, boom, lijstVolgorde, idsVan,
          HP_DB, afspraak, koersVan, binnenDoel, koersScore, koersSuggesties, koppelKoers, mijnId, isIk, personen, naamVanPersoon, isMijn, isTeam, wie, wachtNogOp, wachtenOp, maaktKring, anderen as andereLeden, agentHaak, actueel } from "./data.js";
@@ -1109,12 +1109,13 @@ function aiTelling(gekoppeld = null) {   // v168: null = alles; false = alleen j
   const klaar = alle.filter(x => x.status !== "klaar" && aiStatus(x) === "beoordelen" && !aiGedempt(x)).length;   // v188: gedempt telt niet mee
   const wacht = Object.entries(d().aiWacht || {}).filter(([aid, x]) => mee(aiWachtGekoppeld(aid, aiWachtItem(x?.taak)))).length
     + aiStiltes().filter(s => mee(aiWachtGekoppeld(s.aid, aiWachtItem(s.id)))).length;
-  return { vragen, berichten, klaar, wacht, totaal: vragen + berichten + klaar + wacht };
+  const voorJou = voorJouItems().filter(i => mee(!!vanGekoppeld(i.x))).length;   // v239: taakjes voor jou om werk van een agent af te ronden
+  return { vragen, berichten, klaar, wacht, voorJou, totaal: vragen + berichten + klaar + wacht + voorJou };
 }
 /** Op Vandaag nog maar één regel: wat er op jou wacht, met een knop naar het AI-scherm */
 function aiVandaagRegel() {
   const delen = (n) => [n.klaar && `👀 ${n.klaar} ter beoordeling`, n.vragen && `❓ ${n.vragen} ${n.vragen === 1 ? "vraag" : "vragen"}`,
-                 n.wacht && `⏸ ${n.wacht} ${n.wacht === 1 ? "agent wacht of reageert niet" : "agenten wachten of reageren niet"}`, n.berichten && `💬 ${n.berichten} ${n.berichten === 1 ? "nieuw bericht" : "nieuwe berichten"}`].filter(Boolean).join(" · ");
+                 n.wacht && `⏸ ${n.wacht} ${n.wacht === 1 ? "agent wacht of reageert niet" : "agenten wachten of reageren niet"}`, n.berichten && `💬 ${n.berichten} ${n.berichten === 1 ? "nieuw bericht" : "nieuwe berichten"}`, n.voorJou && `🖐 ${n.voorJou} voor jou te doen`].filter(Boolean).join(" · ");
   // v168: eerst wat bij je actieve inlog hoort, daarna (licht) wat van je gekoppelde account komt
   const eigen = aiTelling(false), ander = aiTelling(true); if (!eigen.totaal && !ander.totaal) return "";
   return `<a class="paneel aiaandacht" href="#ai"><b>🤖 Je AI-agenten:</b> ${eigen.totaal ? `<span class="aieigen">${delen(eigen)}</span>` : ""}${ander.totaal ? `<span class="elders aigekoppeld" title="Van je gekoppelde account">🔗 Gekoppeld: ${delen(ander)}</span>` : ""} <span class="knop klein prim" style="margin-left:auto">Naar AI →</span></a>`;
@@ -1138,6 +1139,7 @@ function aiPagina() {
   }).join("");
   return `<div class="titelbalk"><h1>🤖 AI</h1><span class="sub">je AI-agenten en wat ze voor je doen</span></div>
   ${aiProjChips()}
+  ${aiVoorJouBlok()}
   ${aiBeoordelenBlok(true)}
   <h3>Je agenten</h3>
   ${agenten.length ? `<div class="aitabelwrap"><table class="aitabel"><thead><tr><th>Agent</th><th>Toegang</th><th>Werkt</th><th>Open taken</th><th>Laatst actief</th><th>Meldingen vandaag</th><th>Status</th></tr></thead><tbody>${rijen}</tbody></table></div>
@@ -1307,6 +1309,59 @@ function aiLaatstRegel(x, h) {
   if (!laatst || !String(laatst.tekst || "").trim()) return h;
   const kort = String(laatst.tekst).replace(/\s+/g, " ").trim();
   return `<div class="aiwerkrij">${h}<div class="ailaatst"${aiTekstAttr(laatst.wie)}>${leesBij("lw:" + x.id, `<small class="hint">${aiBadge()} <b>${esc(laatst.wie)}</b>${laatst.t ? " · " + esc(fmtTijd(laatst.t)) : ""}: ${esc(kort.length > 220 ? kort.slice(0, 217) + "…" : kort)}</small>`, `${x.titel}. Bericht van AI-agent ${laatst.wie}: ${laatst.tekst}`)}</div></div>`;
+}
+// ---------- v239: 'Voor jou te doen' — wat de eigenaar zelf moet doen om werk van een agent af te ronden ----------
+/** Alle open taakjes voor jou: de 🖐-deeltaken van AI-taken die nog niet af zijn, en de taken die aan jou (handmatig) gegeven zijn.
+ *  → [{ soort: "deel"|"taak", x (de taak/het project), y (deeltaak), titel, oms, agent, bij }] */
+function voorJouItems() {
+  const uit = [], alle = [...d().projecten, ...d().taken];
+  for (const x of alle) {
+    if (x.status === "klaar" || !isAi(x)) continue;
+    if (isHandmatig(x)) {
+      if (x.type === "project" && d().taken.some(y => y.project === x.id && y.status !== "klaar")) continue;   // de taken zelf staan er al
+      const p = x.type === "taak" && x.project ? project(x.project) : null;
+      uit.push({ soort: "taak", x, titel: x.titel, oms: String(x.omschrijving || ""), agent: aiGemaakt(x), bij: p, sleutel: x.id });
+      continue;
+    }
+    for (const y of x.ai?.deeltaken || []) if (!y.klaar && isVoorJouDeel(y))
+      uit.push({ soort: "deel", x, y, titel: y.titel, oms: String(x.deeltaakInfo?.[y.titel] || ""), agent: agentNaam(aiAgent(x)), bij: x, sleutel: x.id + ":" + y.id });
+  }
+  return uit.filter(i => aiProjAan(i.x));
+}
+const voorJouLees = (i) => `Voor jou te doen: ${voorJouTitel(i.titel)}.` + (i.bij ? ` Hoort bij „${i.bij.titel}”.` : "") + (i.agent ? ` Van AI-agent ${i.agent}.` : "") + (i.oms.trim() ? ` Stappen: ${i.oms.trim()}` : "");
+function aiVoorJouBlok() {
+  const lijst = voorJouItems(); if (!lijst.length) return "";
+  const rij = (i) => {
+    const ai = !!i.agent, attr = ai ? aiTekstAttr(i.agent) : "";
+    return `<div class="airij voorjourij" data-voorjou="${esc(i.sleutel)}"><div class="ibody">
+      <div class="voorjoukop">${voorleesKnop("vj:" + i.sleutel, "", voorJouLees(i))} <b class="voorjoutitel"${attr}>🖐 ${esc(voorJouTitel(i.titel))}</b></div>
+      <small class="hint">${i.bij ? `bij <a href="#" class="ititel" data-aiopen="${esc(i.bij.id)}" data-aitype="${esc(i.bij.type)}">${i.bij.type === "project" ? pIcoon(i.bij) + " " : ""}${esc(i.bij.titel)}</a>` : `<a href="#" class="ititel" data-aiopen="${esc(i.x.id)}" data-aitype="${esc(i.x.type)}">losse taak</a>`}${ai ? " · " + aiLabel(i.agent) : ""}</small>
+      ${i.oms.trim() ? `<div class="aitekst voorjoustappen"${attr}>${tekstMetLinks(i.oms.trim())}</div>` : `<div class="hint">Geen stappen meegegeven${i.soort === "deel" ? "; open de taak of vraag het de agent" : ""}.</div>`}
+      <div class="voorjouknoppen"><button type="button" class="knop klein prim" data-voorjouklaar="${esc(i.x.id)}" data-aitype="${esc(i.x.type)}"${i.y ? ` data-voorjoudeel="${esc(i.y.id)}"` : ""}>✓ Gedaan</button></div></div></div>`;
+  };
+  const alles = lijst.map(voorJouLees).join(" … ");
+  return `<div class="paneel aibeoordeel voorjou"><h3 style="margin-top:0">🖐 Voor jou te doen</h3>
+    <div class="voorjoubalk"><span class="hint">${lijst.length === 1 ? "Eén taakje" : lijst.length + " taakjes"} om werk van je agenten helemaal af te ronden</span>${voorleesKnop("vj:alle", "Alles voorlezen", alles).replace('class="spraaklees"', 'class="knop klein"')}</div>
+    ${voorJouGroepen(lijst).map((g, _, gr) => `${gr.length > 1 ? `<div class="aiprojkop">${g.p ? `${pIcoon(g.p)} ${esc(g.p.titel)}` : "Losse taken"} <small class="hint">${g.l.length}</small></div>` : ""}${aiSplits(g.l, rij, (i) => !!vanGekoppeld(i.x), (i) => i.x)}`).join("")}</div>`;
+}
+/** Per (hoofd)project, projecten alfabetisch, losse taken als laatste */
+function voorJouGroepen(lijst) {
+  const m = new Map();
+  for (const i of lijst) { const p = aiHoofd(i.x), k = p?.id || "-"; if (!m.has(k)) m.set(k, { p, l: [] }); m.get(k).l.push(i); }
+  return [...m.values()].sort((a, b) => !a.p - !b.p || (a.p && b.p ? alfa(a.p, b.p) : 0));
+}
+/** v239: een taakje uit 'Voor jou te doen' afvinken (deeltaak of handmatige taak), met ongedaan maken */
+function voorJouKlaar(b) {
+  const x = aiItem(b.dataset.voorjouklaar, b.dataset.aitype); if (!x) return;
+  if (b.dataset.voorjoudeel) {
+    const y = (x.ai?.deeltaken || []).find(z => z.id === b.dataset.voorjoudeel); if (!y) return;
+    const zet = (v) => { x.ai = { ...x.ai, deeltaken: (x.ai.deeltaken || []).map(z => z.id === y.id && z.titel === y.titel ? { ...z, klaar: v } : z) }; bewaar(); render(); };
+    zet(true);
+    toast(`✓ „${voorJouTitel(y.titel)}” afgevinkt — ${agentNaam(aiAgent(x))} ziet het op zijn link`, { label: "↩ Ongedaan maken", f: () => zet(false) });
+    return;
+  }
+  rondAf(x, null); render();
+  toast(`✓ „${voorJouTitel(x.titel)}” afgerond`, { label: "↩ Ongedaan maken", f: () => { heropen(x); render(); } });
 }
 /** Wat op jou wacht, in deze volgorde: ter beoordeling, vragen, (met wacht=true: agenten die niet verder kunnen of niet reageren), nieuwe berichten */
 function aiBeoordelenBlok(wacht = false) {
@@ -1998,6 +2053,10 @@ function aiNieuw(t, m) {
   const rest = aiNieuwInProject(t, m, l);
   return [handTekst, rest].filter(Boolean).join(" · ");
 }
+/** v239: titel van een deeltaak uit een melding; met voor_eigenaar: true (of voor: "eigenaar"/"handmatig") komt er 🖐 voor,
+ *  zodat hij bij 'Voor jou te doen' staat (ook op apparaten en links die het veld niet kennen) */
+const deelVoorJou = (y) => y?.voor_eigenaar === true || y?.voor_eigenaar === "true" || ["eigenaar", HANDMATIG].includes(String(y?.voor || "").toLowerCase());
+const deelTitel = (y) => { const t = String(y?.titel || "").trim(); return (deelVoorJou(y) && !isVoorJouDeel(t) ? HAND_TEKEN + " " + t : t).slice(0, 200); };
 /** v197: sleutel van een handmatige taak (bijv. "worker-tijdkompas-agenda"): zelfde sleutel = dezelfde open taak bijwerken */
 const handSleutel = (x) => typeof x === "string" && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/.test(x) ? x.toLowerCase() : "";
 /**
@@ -2179,10 +2238,12 @@ export async function aiVerwerk(bron = null) {
           else if (ai.status === "open" && (typeof m.deeltaken === "string" || (m.tekst && !m.vraag) || (m.bericht && !m.vraag))) ai.status = "bezig";   // meldt voortgang → opgepakt (ook als de AI vergat 'bezig' te zetten)
           if (naAf) ai.status = aiStatus(x);   // afgeronde taak: AI-status blijft zoals hij was
           if (typeof m.deeltaken === "string") { try { const dl = JSON.parse(m.deeltaken);
-            if (Array.isArray(dl)) { const goed = dl.filter(y => y && typeof y.titel === "string" && y.titel.trim()).slice(0, 50);
-              ai.deeltaken = goed.map((y, i) => ({ id: "d" + i, titel: y.titel.trim().slice(0, 200), klaar: !!y.klaar }));
+            if (Array.isArray(dl)) { const goed = dl.filter(y => y && typeof y.titel === "string" && y.titel.trim()).slice(0, 50).map(y => ({ ...y, titel: deelTitel(y) }));
+              // v239: wat jij al afvinkte bij 'Voor jou te doen', blijft afgevinkt (de agent stuurt steeds de hele lijst)
+              const jijKlaar = new Set((x.ai?.deeltaken || []).filter(y => y.klaar && isVoorJouDeel(y)).map(y => y.titel));
+              ai.deeltaken = goed.map((y, i) => ({ id: "d" + i, titel: y.titel, klaar: !!y.klaar || (isVoorJouDeel(y) && jijKlaar.has(y.titel)) }));
               // v197: omschrijving per deeltaak (los van ai, op titel: oudere versies laten dit veld staan)
-              const info = Object.fromEntries(goed.filter(y => typeof y.omschrijving === "string" && y.omschrijving.trim()).map(y => [y.titel.trim().slice(0, 200), y.omschrijving.trim().slice(0, 2000)]));
+              const info = Object.fromEntries(goed.filter(y => typeof y.omschrijving === "string" && y.omschrijving.trim()).map(y => [y.titel, y.omschrijving.trim().slice(0, 2000)]));
               if (Object.keys(info).length) x.deeltaakInfo = info; else delete x.deeltaakInfo; } } catch {} }
           if (typeof m.bericht === "string" && m.bericht.trim()) {
             ai.chat = [...(x.ai?.chat || []), { id: m.id, t: m.tijd?.toDate?.()?.toISOString?.() || new Date().toISOString(), van: "ai", naam: t.naam, tekst: m.bericht.trim().slice(0, 4000), vraag: !!m.vraag }].slice(-100);
@@ -2348,7 +2409,7 @@ function aiStatusVoorlees(c) {
 /** Deeltaken en logboek van de agent (ook bij een afgeronde taak: alles blijft na te lezen) */
 function aiVoortgangRest(c) {
   const dl = c.ai?.deeltaken || [], log = (c.ai?.log || []).slice().reverse();   // het hele logboek (max. 30), nieuwste eerst
-  return `${dl.length ? `<div class="hint" style="margin-top:6px">${aiBadge()} Deeltaken van ${esc(agentNaam(aiAgent(c)))} <small>(door de AI bijgehouden; hoef jij niet af te vinken)</small></div><ul class="aideel"${aiTekstAttr(agentNaam(aiAgent(c)))}>${dl.map(y => { const o = c.deeltaakInfo?.[y.titel]; return `<li class="${y.klaar ? "klaar" : ""}">${o ? `<details class="deelinfo"><summary>${y.klaar ? "✓" : "○"} ${esc(y.titel)}</summary><div class="deelomschr">${esc(o)}</div></details>` : `${y.klaar ? "✓" : "○"} ${esc(y.titel)}`}</li>`; }).join("")}</ul>` : ""}
+  return `${dl.length ? `<div class="hint" style="margin-top:6px">${aiBadge()} Deeltaken van ${esc(agentNaam(aiAgent(c)))} <small>(door de AI bijgehouden; hoef jij niet af te vinken${dl.some(isVoorJouDeel) ? "; 🖐 = voor jou: vink dat af op het AI-scherm bij ‘Voor jou te doen’" : ""})</small></div><ul class="aideel"${aiTekstAttr(agentNaam(aiAgent(c)))}>${dl.map(y => { const o = c.deeltaakInfo?.[y.titel]; return `<li class="${y.klaar ? "klaar" : ""}${isVoorJouDeel(y) ? " voorjoudeel" : ""}">${o ? `<details class="deelinfo"><summary>${y.klaar ? "✓" : "○"} ${esc(y.titel)}</summary><div class="deelomschr">${esc(o)}</div></details>` : `${y.klaar ? "✓" : "○"} ${esc(y.titel)}`}</li>`; }).join("")}</ul>` : ""}
     ${log.length ? `<details class="ailog"><summary>Logboek (${(c.ai?.log || []).length})</summary>${log.map((l, i) => `<div class="ailogregel"${l.door && l.door !== "jij" ? aiTekstAttr(l.door) : ""}><small class="hint">${esc(l.t ? new Date(l.t).toLocaleString("nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "")} · ${l.door && l.door !== "jij" ? aiBadge() + " " : ""}${esc(l.door || "")}</small>${l.door && l.door !== "jij" ? " " + voorleesKnop(`l:${c.id}:${i}`) : ""}<div class="aitekst"${l.door && l.door !== "jij" ? aiTekstAttr(l.door) : ""}>${esc(l.tekst)}</div></div>`).join("")}</details>` : ""}`;
 }
 
@@ -7568,6 +7629,8 @@ async function hoofdKlik(e) {
   }
   const agl = e.target.closest("[data-aigoedlive]");
   if (agl) { aiGoedLiveKlik(aiItem(agl.dataset.aigoedlive, agl.dataset.aitype)); return; }
+  const vjk = e.target.closest("[data-voorjouklaar]");
+  if (vjk) { voorJouKlaar(vjk); return; }
   const aig = e.target.closest("[data-aigelezen]");
   if (aig) { aiZetGelezen(aiItem(aig.dataset.aigelezen, aig.dataset.aitype)); render(); return; }
   const aia = e.target.closest("[data-aiantwoordstuur]");
