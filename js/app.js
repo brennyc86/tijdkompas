@@ -1355,13 +1355,14 @@ function voorJouKlaar(b) {
   const x = aiItem(b.dataset.voorjouklaar, b.dataset.aitype); if (!x) return;
   if (b.dataset.voorjoudeel) {
     const y = (x.ai?.deeltaken || []).find(z => z.id === b.dataset.voorjoudeel); if (!y) return;
-    const zet = (v) => { x.ai = { ...x.ai, deeltaken: (x.ai.deeltaken || []).map(z => z.id === y.id && z.titel === y.titel ? { ...z, klaar: v } : z) }; bewaar(); render(); };
+    const zet = (v) => { const n = aiItem(x.id, x.type); if (!n?.ai) return;   // opnieuw opzoeken: na een synchronisatie kan het een ander object zijn
+      n.ai = { ...n.ai, deeltaken: (n.ai.deeltaken || []).map(z => z.titel === y.titel ? { ...z, klaar: v } : z) }; bewaar(); render(); };
     zet(true);
     toast(`✓ „${voorJouTitel(y.titel)}” afgevinkt — ${agentNaam(aiAgent(x))} ziet het op zijn link`, { label: "↩ Ongedaan maken", f: () => zet(false) });
     return;
   }
   rondAf(x, null); render();
-  toast(`✓ „${voorJouTitel(x.titel)}” afgerond`, { label: "↩ Ongedaan maken", f: () => { heropen(x); render(); } });
+  toast(`✓ „${voorJouTitel(x.titel)}” afgerond`, { label: "↩ Ongedaan maken", f: () => { const n = aiItem(x.id, x.type); if (n) { heropen(n); render(); } } });
 }
 /** Wat op jou wacht, in deze volgorde: ter beoordeling, vragen, (met wacht=true: agenten die niet verder kunnen of niet reageren), nieuwe berichten */
 function aiBeoordelenBlok(wacht = false) {
