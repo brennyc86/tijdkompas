@@ -1258,13 +1258,16 @@ async function aiRonde() {
     // 'intern' = welke dingen op dit moment op de agent wachten; staat mee op de link, zodat élk venster/account/apparaat
     // kan zien of er iets níeuws bij kwam (en dan het seintje stuurt) — niet afhankelijk van wat dít venster onthield
     const sb = await seinBlobVoor(t);
+    let achter = false;
     const { _k, doc } = aiDocVoor(t, sb.blob, undefined, sb.oud ? t.sein : ""), { json, hash: h } = doc;
     seinNu.set(t.aid, new Set(_k));
     try {
       // v196: dezelfde inhoud ook versleuteld in de brievenbus (naast ai/<sleutel>; fout daar raakt de gewone link niet)
       // v231: het seintje wordt ingepland vóór het schrijven (en bewaard op dit apparaat), en pas verstuurd als de link bij is
       const bus = await busBijwerken(t, doc, (oud) => { if (doc.seinBlob && oud) seinPlan(t.aid, _k.filter(k => !oud.has(k)), false); })
-        .catch(e => { busFout.set(t.id, foutTekst(e)); if (!e?.blijvend) opnieuw = true; return null; });
+        .catch(e => { busFout.set(t.id, foutTekst(e)); if (e?.achter) achter = true; if (!e?.blijvend) opnieuw = true; return null; });
+      // v242: dit tabblad loopt achter op de link: niets schrijven (ook niet in ai/<sleutel>), straks opnieuw
+      if (achter) { aiStand.set(t.id, { ...(aiStand.get(t.id) || {}), fout: busFout.get(t.id) }); continue; }
       if (aiStand.get(t.id)?.hash === h) { seinKlaar(t.aid); continue; }
       if (json.length > 790000) throw new Error("te veel AI-taken voor één link (kies minder lijsten)");
       // v231: lukt het lezen even niet (offline), dan deze ronde stoppen en straks opnieuw (tot v230: 'geen document' → geen seintje)
@@ -1289,8 +1292,11 @@ async function aiRonde() {
       }
       // staat precies dit er al (een ander tabblad, apparaat of je gekoppelde account was je voor)? Niet nog eens schrijven, geen tweede seintje
       if (nu0?.exists() && nu0.data().hash === h) { aiStand.set(t.id, { hash: h, bijgewerkt: nu0.data().bijgewerkt, ...(sb.fout ? { seinFout: sb.fout } : {}) }); seinKlaar(t.aid); continue; }
-      let oud = null;
-      if (nu0?.exists()) { try { oud = new Set(JSON.parse(nu0.data().json || "{}").intern || []); } catch { oud = new Set(); } }
+      let oud = null, oudInhoud = null;
+      if (nu0?.exists()) { try { oudInhoud = JSON.parse(nu0.data().json || "{}"); oud = new Set(oudInhoud.intern || []); } catch { oud = new Set(); } }
+      // v242: staat er een nieuwere stand in ai/<sleutel> (ander tabblad/apparaat), dan nu niet schrijven
+      const voor = oudInhoud ? linkVoorsprong(oudInhoud, JSON.parse(json)) : [];
+      if (achterNu("a:" + t.id, voor)) { aiStand.set(t.id, { ...(aiStand.get(t.id) || {}), fout: achterFout(voor).message }); opnieuw = true; continue; }
       doc.bijgewerkt = new Date().toISOString();
       let seinFout = sb.fout, metSein = !!(doc.seinBlob || doc.sein);
       // Weigert Firebase het seintje-veld, dan een stap terug (en nooit vaker dan deze ene ronde; de hash gaat in aiStand):
@@ -1489,6 +1495,89 @@ export const busFout = new Map();    // sleutel → waarom de brievenbus niet bi
  * v197: met het versleutelde seintje (seinBlob) erbij, zodat /bus/<sleutel>/sein en /auto werken; weigeren de regels dat
  * (nog niet gepubliceerd), dan zonder seintje.
  */
+// ---------- v242: een tabblad dat achterloopt, overschrijft de AI-link niet ----------
+// Aanleiding (24 dec 2026, 18:28 UTC): een tabblad met v240 (een apparaat dat sliep, of een oud venster) had de gegevens van 17:53.
+// Het schreef de AI-link opnieuw (de planning in de link verandert met de tijd, dus de inhoud was 'anders') en zette zo de stand
+// van 17:53 terug: berichten van de agent en van Brendan van daarna stonden niet meer op de link. Het bijgewerkte tabblad schreef
+// niet opnieuw (zijn eigen stand stond er volgens hem al). Logboek en gesprek van een taak groeien alleen aan; staat er op de
+// link bij een taak een nieuwer logboek- of gespreksbericht dan dit tabblad kent, dan loopt dit tabblad achter: dan niet schrijven
+// (en geen meldingen van de agent op die taak toepassen) tot zijn gegevens bij zijn. Blijft dat langer dan ACHTER_MAX zo (bijv. een
+// bericht dat elders echt verdween), dan toch.
+export const achterHaak = { ms: 15 * 60e3 };   // voor tests
+const achterSinds = new Map();   // sleutel → wanneer dit tabblad voor het eerst achterliep
+function linkTijden(inhoud) {
+  const m = new Map();
+  const loop = (ts) => { for (const x of Array.isArray(ts) ? ts : []) {
+    if (!x || typeof x.id !== "string") continue;
+    let t = m.get(x.id) || "";
+    for (const y of [...(Array.isArray(x.logboek) ? x.logboek : []), ...(Array.isArray(x.gesprek) ? x.gesprek : [])]) if (typeof y?.tijd === "string" && y.tijd > t) t = y.tijd;
+    m.set(x.id, t); loop(x.taken);
+  } };
+  loop(inhoud?.taken);
+  return m;
+}
+/** Taken waar de inhoud op de link (oud) verder is dan wat dit tabblad nu zou schrijven (nieuw): logboek/gesprek nieuwer */
+export function linkVoorsprong(oud, nieuw) {
+  const a = linkTijden(oud), b = linkTijden(nieuw);
+  return [...a].filter(([id, t]) => t && b.has(id) && t > b.get(id)).map(([id]) => id);
+}
+/** De laatste tijd in logboek/gesprek van een taak zoals dit tabblad hem kent */
+export const itemTijd = (x) => [...(x?.ai?.log || []), ...(x?.ai?.chat || [])].reduce((t, y) => typeof y?.t === "string" && y.t > t ? y.t : t, "");
+/** Loopt dit tabblad (nog) achter? Houdt bij sinds wanneer; na achterHaak.ms telt het niet meer */
+function achterNu(sleutel, ids) {
+  if (!ids.length) { achterSinds.delete(sleutel); return false; }
+  if (!achterSinds.has(sleutel)) achterSinds.set(sleutel, Date.now());
+  if (Date.now() - achterSinds.get(sleutel) < achterHaak.ms) return true;
+  achterSinds.delete(sleutel); return false;
+}
+const achterFout = (ids) => Object.assign(new Error(`dit apparaat loopt achter op de AI-link (nieuwere berichten bij ${ids.length} ${ids.length === 1 ? "taak" : "taken"}); de link wordt bijgewerkt zodra alles binnen is`), { achter: true });
+/** Wat er nu op de AI-link staat (brievenbus, anders ai/<sleutel>), ontsleuteld; null als het niet te lezen is */
+export async function aiLinkNu(sleutel) {
+  try {
+    const b = await F.getDoc(F.doc(db, "aibus", await busId(sleutel)));
+    if (b?.exists() && b.data().blob) return JSON.parse(await ontsleutel(sleutel, b.data().blob));
+  } catch {}
+  try {
+    const a = await F.getDoc(F.doc(db, "ai", sleutel));
+    if (a?.exists() && typeof a.data().json === "string") return JSON.parse(a.data().json);
+  } catch {}
+  return null;
+}
+/** Voor aiVerwerk: taak-id's waarvoor de link verder is dan dit tabblad (Map id → tijd op de link), met dezelfde terugval na achterHaak.ms */
+export function aiAchterVoor(sleutel, link, items) {
+  const a = linkTijden(link), uit = new Set();
+  for (const [id, t] of a) {
+    const x = items(id);
+    if (!x || !t || itemTijd(x) >= t) { achterSinds.delete("v:" + sleutel + ":" + id); continue; }
+    if (achterNu("v:" + sleutel + ":" + id, [id])) uit.add(id);
+  }
+  return uit;
+}
+/** v242: herstellen. Heeft een ander tabblad dat achterliep de link teruggezet, dan schreef dit tabblad hem tot v241 niet opnieuw
+ *  (zijn eigen stand stond er volgens hem al). Nu kijkt het elke minuut: staat er een andere stand op de link en heeft dit tabblad
+ *  nieuwere logboek-/gespreksberichten, dan schrijft het de link opnieuw. Alleen lezen als de hash anders is dan wat het zelf schreef. */
+export async function aiLinkControle() {
+  if (!cloud.gebruiker || !cloudGeladen() || !familieBinnen() || aiLoopt) return;
+  if (bronStand.actief && (!serverMag("ai") || (isTest && localStorage.getItem("tk_testai") !== "1"))) return;
+  for (const t of alleAgenten()) {
+    if (geheimOntbreekt(t.id) || t.geheimWeg) continue;
+    const st = aiStand.get(t.id); if (!st?.hash) continue;   // nog niet geschreven: dat doet de gewone ronde
+    let link = null;
+    try {
+      if (st.alleenBus) {
+        const b = await F.getDoc(F.doc(db, "aibus", await busId(t.id)));
+        if (!b?.exists() || b.data().hash === busStand.get(t.id)?.hash) continue;
+        link = JSON.parse(await ontsleutel(t.id, b.data().blob));
+      } else {
+        const a = await F.getDoc(F.doc(db, "ai", t.id));
+        if (!a?.exists() || a.data().hash === st.hash || typeof a.data().json !== "string") continue;
+        link = JSON.parse(a.data().json);
+      }
+    } catch { continue; }
+    if (linkVoorsprong(aiInhoud(t), link).length) { busStand.delete(t.id); aiStand.delete(t.id); aiLater(500); }
+  }
+}
+try { globalThis.setInterval?.(() => { if (globalThis.document?.visibilityState !== "hidden") aiLinkControle().catch(() => {}); }, 60e3); } catch {}
 async function busBijwerken(t, doc, voorSchrijven = () => {}) {
   if (busStand.get(t.id)?.hash === doc.hash) return busStand.get(t.id).r;
   if (busStand.get(t.id)?.hash === "x:" + doc.hash) throw Object.assign(new Error(busFout.get(t.id) || "de versleutelde brievenbus kon niet worden bijgewerkt"), { blijvend: true });
@@ -1499,8 +1588,12 @@ async function busBijwerken(t, doc, voorSchrijven = () => {}) {
   if (nu?.exists() && nu.data().hash === doc.hash) {   // stond er al (ander venster/apparaat): geen tweede seintje
     const r = { geschreven: false, oud: null, bijgewerkt: nu.data().bijgewerkt }; busStand.set(t.id, { hash: doc.hash, r }); busFout.delete(t.id); return r;
   }
-  let oud = null;
-  if (nu?.exists()) { try { oud = new Set(JSON.parse(await ontsleutel(t.id, nu.data().blob)).intern || []); } catch { oud = new Set(); } }
+  let oud = null, oudInhoud = null;
+  if (nu?.exists()) { try { oudInhoud = JSON.parse(await ontsleutel(t.id, nu.data().blob)); oud = new Set(oudInhoud.intern || []); } catch { oud = new Set(); } }
+  // v242: staat er een nieuwere stand op de link (ander tabblad/apparaat), dan nu niet schrijven
+  if (oudInhoud) { let nieuw = null; try { nieuw = JSON.parse(doc.json); } catch {}
+    const ids = nieuw ? linkVoorsprong(oudInhoud, nieuw) : [];
+    if (achterNu("b:" + t.id, ids)) throw achterFout(ids); }
   const blob = await versleutel(t.id, doc.json);
   if (blob.length >= 1000000) { busStand.set(t.id, { hash: "x:" + doc.hash }); throw Object.assign(new Error("te veel AI-taken voor de versleutelde brievenbus (kies minder lijsten)"), { blijvend: true }); }
   voorSchrijven(oud);   // v231: seintje inplannen vóór het schrijven (zie seinPlan)

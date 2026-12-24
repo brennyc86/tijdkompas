@@ -1,6 +1,10 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 242, "datum": "2026-12-24", "wijzigingen": [
+      "AI-link: een oud venster of een apparaat dat net uit de slaapstand komt (met gegevens van eerder) zette de AI-link terug naar die oude stand. Berichten van de agent en van jou leken dan niet aangekomen. Nu schrijft zo'n venster de link pas als zijn gegevens bij zijn, en zet een bijgewerkt venster een teruggezette link binnen een minuut weer goed.",
+      "Een venster dat achterloopt, verwerkt de berichten van de agent bij die taak ook pas als het bij is. Zo kan het je nieuwere berichten niet meer overschrijven."
+    ] },
     { "v": 241, "datum": "2026-12-23", "wijzigingen": [
       "'Voor jou te doen': bij elk taakje staat nu 💬 Reageer / vraag. Loop je vast, wil je aanwijzingen, of wil je het anders aanpakken dan de agent voorstelt? Stuur de agent een bericht; hij krijgt een seintje en zijn antwoord komt bij het taakje te staan, zodat je het hele gesprek daar ziet.",
       "Moet het daardoor helemaal anders, dan kan de agent het taakje sluiten en vervangen door een nieuw; het gesprek gaat mee naar het nieuwe taakje. Dat kan ook als je de taak al goedkeurde."

@@ -105,6 +105,9 @@ jobs:
       - name: Test seintje na 🚀 of bericht komt altijd aan (app weg, opnieuw proberen, even offline)
         working-directory: tests
         run: node sein-raket.mjs
+      - name: Test tabblad dat achterloopt zet de AI-link niet terug (gewone melding komt aan, niets kwijt)
+        working-directory: tests
+        run: node achterstand.mjs
       - name: Test gelinkte accounts — loskoppelen aan beide kanten
         working-directory: tests
         run: node ontkoppel.mjs

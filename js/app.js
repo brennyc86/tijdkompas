@@ -38,7 +38,7 @@ import { geheimStaat, opGeheimen, startGeheimen, kopieerNaarKluis, wissenMag, wi
 import { profielMag, isHoofdHier, opslagOpties, hoofdopslag, verbindingVoor, toegangStand, toegangNodig, toegangStaat, geefToegang, trekToegangIn, wachtrij, verwerkRij, rijOpruimen, famKluis, famKluisWachtwoord, kiesHoofdopslag, startProfiel, opProfiel, verhuisStand, verhuisVergeet } from "./profiel.js";   // v212: koppelen fase 2/3 (hoofdopslag, toegang, wachtrij)
 import { familieControle } from "./geheimen.js";
 import { kluis, kluisStart, kluisMaak, kluisOpen, kluisDicht, kluisVernieuw, kluisWachtwoordZet, kluisZonderWachtwoord, kluisOpnieuw, itemErbij, itemWeg, itemWaarde, neemOver, opKluis, SOORTEN as KLUISSOORTEN } from "./kluis.js";   // v201: sleutelkluis
-import { appStaat, laadFouten, allesEchtGeladen, alleAgenten, aiSein, seinVastleggen, aiLijstMag, aiGedeeldAan, lijstAlleenFamilie, aiLater, aiSnel, seinWachtVoor, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieBotsKeuzes, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, losVanHoofd, losVanHoofdMogelijk, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink, inlogHaak, wachtendBewijs,
+import { aiLinkNu, aiAchterVoor, appStaat, laadFouten, allesEchtGeladen, alleAgenten, aiSein, seinVastleggen, aiLijstMag, aiGedeeldAan, lijstAlleenFamilie, aiLater, aiSnel, seinWachtVoor, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieBotsKeuzes, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, losVanHoofd, losVanHoofdMogelijk, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink, inlogHaak, wachtendBewijs,
          koppel as koppelStaat, vraagKoppelcode, gebruikKoppelcode, beantwoordKoppel, stopKoppelcode, stuurBevestiging, controleerBevestiging } from "./cloud.js";
 familieHaak.agenda = familieAgenda;
 familieHaak.instVan = (o) => (ingelogd() && gelinkteInfo(o)?.inst) || null;
@@ -2322,7 +2322,16 @@ export async function aiVerwerk(bron = null) {
       if (t.geheimWeg) continue;                     // v212: koppellink van je gelinkte account staat in zijn kluis en is hier niet te lezen
       let lijst = [];
       try { lijst = await lees(t.id); } catch { continue; }
+      // v242: loopt dit tabblad achter op de AI-link (nieuwere berichten bij een taak, van een ander tabblad/apparaat)? Dan de
+      // meldingen voor die taak nog niet toepassen (anders schrijft dit tabblad zijn oude logboek/gesprek terug); ze blijven liggen
+      let achter = new Set();
+      if (lijst.some(m => typeof m.taak === "string" && m.taak !== "algemeen")) {
+        const link = bron ? (bron.link ? await bron.link(t.id) : null) : await aiLinkNu(t.id).catch(() => null);
+        if (link) achter = aiAchterVoor(t.id, link, (id) => taak(id) || project(id));
+      }
       for (const m of lijst.slice(0, 200)) {
+        { const x0 = achter.size ? taak(m.taak) || project(m.taak) : null;   // v242: eerst bij zijn (zie hierboven); niets van deze melding nu
+          if (x0 && achter.has(x0.id) && !(x0.ai?.log || []).some(l => l.id === m.id)) continue; }
         // gebruik: alleen informatie over tegoed/limiet. Een melding met alléén gebruik zegt niets over of de agent
         // weer bezig is: die wist geen 'wacht' (toestemming/limiet) en komt niet bij een taak of in een gesprek
         // v181: ook 'aanhaak' (hoe de agent aanhaakt: meeluisteren of vaste momenten) is alleen informatie
