@@ -1,6 +1,9 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 248, "datum": "2026-12-24", "wijzigingen": [
+      "Klik je rechts op een taak onder een agent, dan kom je nu ook bij een grote afstand in één keer bij de taak, midden in beeld. De omlijning verschijnt pas als hij er echt staat, zodat je hem altijd ziet. Scroll je zelf tijdens het springen, dan stopt het springen."
+    ] },
     { "v": 247, "datum": "2026-12-24", "wijzigingen": [
       "Rechter kolom: klik op een taak onder een agent en je gaat naar die taak op het AI-scherm, midden in beeld en even oplichtend. Daar kun je hem meteen goedkeuren. Staat het project uit of is de taak gedempt, dan wordt hij toch even getoond (je instellingen blijven zoals ze waren). Al goedgekeurd: dan opent het taakvenster."
     ] },

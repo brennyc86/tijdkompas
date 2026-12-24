@@ -1,5 +1,6 @@
 // Tijdkompas — test v245/v246: rechter kolom, onder elke agent alleen wat nu speelt: echt aan het werk (naam + balkje),
 // volgens de planning binnen 30 min ('start 22:45') en voltooid < 5 min ('voltooid'). Oude 'bezig' zonder activiteit: weg.
+// v247/v248: klik op een naam → kaart midden in beeld en omlijnd, met één klik, ook ver weg en als de pagina tijdens het scrollen verandert.
 // Browsertest (Playwright, lokaal; niet in Actions); serveert de repo zelf.
 // Draai met:  cd tests && node rechts-agenttaken-browser.mjs     (optioneel: TK_URL, TK_PLAYWRIGHT, TK_CHROME, TK_SHOTS=<map>)
 import fs from "fs";
@@ -164,6 +165,54 @@ try {
     // afgerond (goedgekeurd) staat niet meer op het AI-scherm: dan opent het taakvenster
     await page.click('#rechts [data-rnaartaak="vaf"]'); await page.waitForTimeout(800);
     ok(await page.evaluate(() => !!document.querySelector("dialog[open]")), "al goedgekeurd: het taakvenster gaat open");
+    ok(!paginaFouten.length, "geen fouten in de pagina" + (paginaFouten.length ? ": " + paginaFouten.join(" | ") : ""));
+    await ctx.close();
+  }
+  // ---------- v248: lange pagina, doel ver weg, vloeiend scrollen, en de pagina verandert tijdens het scrollen ----------
+  for (const [width, height] of [[1440, 900], [1920, 1080]]) {
+    console.log(`— ver scrollen, ${width} px breed`);
+    const ctx = await browser.newContext({ serviceWorkers: "block", viewport: { width, height }, reducedMotion: "no-preference" });
+    await serveer(ctx); await alsIngelogdeBrowser(ctx);
+    const page = await ctx.newPage(), paginaFouten = [];
+    page.on("pageerror", e => paginaFouten.push(String(e.message || e)));
+    await page.goto(URL0 + "#vandaag"); await vul(page);
+    // 40 extra taken ter beoordeling (lange pagina) en een taak waar aan gewerkt wordt in een project dat uit staat
+    await page.evaluate(async () => { const m = await import("/js/data.js"); const D = m.opslag.d;
+      const iso = (min) => new Date(Date.now() + min * 60000).toISOString(), b = D.taken.find(t => t.id === "b40");
+      const pres = D.projecten.find(p => p.titel === "Presentatie boordcomputer");
+      for (let i = 0; i < 40; i++) D.taken.push({ ...b, id: "extra" + i, titel: "Extra klus " + i, ai: { ...b.ai, status: "beoordelen", log: [{ id: "x" + i, t: iso(-60), door: "Claude", tekst: "Status: Ter beoordeling" }] } });
+      D.taken.push({ ...b, id: "pv", titel: "Verweg in uitgezet project", project: pres.id, ai: { ...b.ai, log: [{ id: "pv1", t: iso(-3), door: "Claude", tekst: "Status: AI is bezig" }] } });
+      D.instellingen = { ...(D.instellingen || {}), aiProjUit: [pres.id] }; m.bewaar(); });
+    await page.reload(); await page.waitForSelector("#main h1"); await page.waitForTimeout(300);
+    const staat = (id) => page.evaluate((id) => { const el = document.querySelector(`#main .item[data-id="${id}"]`); if (!el) return null; const r = el.getBoundingClientRect();
+      return { mid: Math.round(r.top + r.height / 2), half: Math.round(innerHeight / 2), y: Math.round(scrollY), max: document.documentElement.scrollHeight - innerHeight, focus: document.activeElement === el, flits: el.classList.contains("rflits"), hash: location.hash }; }, id);
+    const goed = (m) => m && (Math.abs(m.mid - m.half) <= 30 || m.y <= 1 || m.y >= m.max - 1);
+    const storingen = {
+      geen: async () => {},
+      "render tijdens het scrollen": async () => { for (const t of [150, 250, 200]) { await page.waitForTimeout(t); await page.evaluate(async () => { const m = await import("/js/data.js"); m.bewaar(); }); } },
+      "pagina groeit tijdens het scrollen": async () => { await page.waitForTimeout(200); await page.evaluate(() => { const d = document.createElement("div"); d.style.height = "900px"; d.className = "testblok"; document.getElementById("main").prepend(d); }); },
+    };
+    for (const [id, wat] of [["b40", "ver weg"], ["pv", "ver weg, project uitgezet"]]) for (const [naam, storing] of Object.entries(storingen)) {
+      await page.goto(URL0 + "#vandaag"); await page.waitForTimeout(250); await page.evaluate(() => scrollTo(0, 0));
+      await page.click(`#rechts [data-rnaartaak="${id}"]`);
+      await page.waitForTimeout(120);
+      const vroeg = await staat(id);
+      await storing();
+      let m = null; for (let i = 0; i < 30; i++) { await page.waitForTimeout(100); m = await staat(id); if (goed(m) && m.flits) break; }
+      ok(!vroeg?.flits, `${wat}, ${naam}: nog niet omlijnd zolang hij onderweg is`);
+      ok(m && m.hash === "#ai" && goed(m) && m.flits && m.focus, `${wat}, ${naam}: met één klik midden in beeld en omlijnd (${m ? `midden ${m.mid} / ${m.half}, scroll ${m.y} van ${m.max}, flits ${m.flits}, focus ${m.focus}` : "niet gevonden"})`);
+      await page.waitForTimeout(600);
+      const later = await staat(id);
+      ok(goed(later), `${wat}, ${naam}: blijft daarna in het midden staan (${later?.mid} / ${later?.half})`);
+      if (SHOTS && naam === "render tijdens het scrollen") await page.screenshot({ path: `${SHOTS}/rechts-ver-${id}-${width}.png` });
+    }
+    // zelf scrollen tijdens het springen: dan stopt het (geen gevecht om de scrollbalk)
+    await page.goto(URL0 + "#vandaag"); await page.waitForTimeout(250); await page.evaluate(() => scrollTo(0, 0));
+    await page.click('#rechts [data-rnaartaak="b40"]'); await page.waitForTimeout(150);
+    await page.mouse.move(600, 400); await page.mouse.wheel(0, -400); await page.waitForTimeout(150);
+    const y1 = await page.evaluate(() => scrollY); await page.mouse.wheel(0, -300); await page.waitForTimeout(1500);
+    const y2 = await page.evaluate(() => scrollY);
+    ok(y2 <= y1, `zelf scrollen breekt het springen af (${Math.round(y1)} → ${Math.round(y2)})`);
     ok(!paginaFouten.length, "geen fouten in de pagina" + (paginaFouten.length ? ": " + paginaFouten.join(" | ") : ""));
     await ctx.close();
   }

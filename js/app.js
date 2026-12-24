@@ -814,6 +814,7 @@ function render() {
   }
   // v185: onder elke pagina: gemaakt met AI, met de AI-verklaring (AI-verordening art. 50)
   main.innerHTML = banner + inhoud + `<footer class="aiv-voet"><span class="aiv-badge" aria-hidden="true">AI (KI)</span> Gemaakt met AI · <a href="ai-verklaring.html" target="_blank" rel="noopener">AI-verklaring</a> · <a href="privacy.html" target="_blank" rel="noopener">Privacy</a></footer>`;
+  main.dataset.scherm = v;   // v248: welk scherm er nu echt staat (naarAiTaak wacht hierop)
   zetTerug(main);
   vulStemKeuzes(main);
   try { tekenRechts(v, main); } catch (e) { console.error(e); }   // v243: rechter kolom (alleen op een groot scherm)
@@ -1367,21 +1368,62 @@ function aiTaakKaart(id) {
   }
   const a = m.querySelector(`[data-aiopen="${q}"]`)?.closest(".airij"); return kan(a) ? a : null;
 }
-function naarAiTaak(id, type) {
+// v248 (Brendan: "bij een grote afstand moet ik 2 keer klikken; de omlijning zie je dan niet"): tijdens het vloeiend scrollen
+// veranderde de pagina nog (schermwissel, groep die openklapt, een render na synchronisatie zet de scrollstand terug). Daarom:
+// eerst wachten tot het AI-scherm er staat en de opbouw rustig is, dan scrollen en elke frame nakijken waar de kaart nu staat
+// (kaart opnieuw zoeken als hij vervangen is); verschuift het doel of stopt het scrollen te vroeg, opnieuw (na twee keer direct).
+// Pas als hij echt in het midden staat (of de pagina niet verder kan): omlijnen en focus. Zelf scrollen/klikken breekt het af.
+const naarStaat = { n: 0 };
+const tweeFrames = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+function kaartDoel(el) {   // scrollY waarbij de kaart in het midden staat (binnen wat de pagina toelaat)
+  const r = el.getBoundingClientRect(), max = Math.max(0, document.documentElement.scrollHeight - innerHeight);
+  const y = r.height > innerHeight - 120 ? scrollY + r.top - 70 : scrollY + r.top + r.height / 2 - innerHeight / 2;
+  return Math.round(Math.max(0, Math.min(max, y)));
+}
+function kaartFlits(el) {
+  el.classList.remove("rflits"); void el.offsetWidth; el.classList.add("rflits");
+  clearTimeout(el._rflits); el._rflits = setTimeout(() => el.classList.remove("rflits"), 2600);
+  if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+  try { el.focus({ preventScroll: true }); } catch {}
+}
+async function naarAiTaak(id, type) {
   const x = aiItem(id, type); if (!x) return;
-  const ga = (poging = 0) => {
-    if (huidige() !== "ai" || !document.querySelector("#main h1")) { if (poging < 40) setTimeout(() => ga(poging + 1), 50); return; }
-    let el = aiTaakKaart(id);
-    if (!el && !aiTijdelijkZien.has(id)) { aiTijdelijkZien.add(id); render(); el = aiTaakKaart(id); }
-    if (!el) { openEditor(x); return; }
-    const rustig = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    el.scrollIntoView({ behavior: rustig ? "auto" : "smooth", block: "center" });
-    el.classList.remove("rflits"); void el.offsetWidth; el.classList.add("rflits");
-    clearTimeout(el._rflits); el._rflits = setTimeout(() => el.classList.remove("rflits"), 2600);
-    if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
-    try { el.focus({ preventScroll: true }); } catch {}
-  };
-  if (huidige() !== "ai") { location.hash = "#ai"; setTimeout(ga, 60); } else ga();
+  const mijn = ++naarStaat.n, weg = () => naarStaat.n !== mijn;
+  if (huidige() !== "ai") location.hash = "#ai";
+  for (let i = 0; i < 60 && !(huidige() === "ai" && main.dataset.scherm === "ai"); i++) { await new Promise(r => setTimeout(r, 50)); if (weg()) return; }
+  await tweeFrames(); if (weg()) return;
+  let el = aiTaakKaart(id);
+  if (!el && !aiTijdelijkZien.has(id)) { aiTijdelijkZien.add(id); render(); await tweeFrames(); if (weg()) return; el = aiTaakKaart(id); }
+  if (!el) { openEditor(x); return; }
+  const rustig = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // zelf scrollen of klikken: dan stoppen we
+  // (ook het vloeiend scrollen zelf stilzetten: niet elke browser breekt dat af bij een muiswiel)
+  const stop = () => { if (naarStaat.n === mijn) { naarStaat.n++; scrollTo({ top: scrollY, behavior: "instant" }); } };
+  const zelf = ["wheel", "touchstart", "keydown", "mousedown"];
+  zelf.forEach(t => addEventListener(t, stop, { passive: true, once: true }));
+  const opruimen = () => zelf.forEach(t => removeEventListener(t, stop));
+  let doel = kaartDoel(el), pogingen = 0, stil = 0, vorige = scrollY;
+  const tot = performance.now() + 4000;
+  scrollTo({ top: doel, behavior: rustig ? "auto" : "smooth" });
+  while (true) {
+    await new Promise(r => requestAnimationFrame(r));
+    if (weg()) { opruimen(); return; }
+    if (!el.isConnected) { el = aiTaakKaart(id); if (!el) { opruimen(); return; } }   // opnieuw getekend: dezelfde kaart weer zoeken
+    const nieuw = kaartDoel(el);
+    if (Math.abs(scrollY - nieuw) <= 2) break;                                    // staat goed
+    stil = Math.abs(scrollY - vorige) < 0.5 ? stil + 1 : 0; vorige = scrollY;
+    const verschoven = Math.abs(nieuw - doel) > 4;
+    if (performance.now() > tot) { scrollTo({ top: nieuw, behavior: "auto" }); break; }
+    if (verschoven || stil >= 6) {                                                // doel verschoven of scrollen gestopt: opnieuw
+      doel = nieuw; pogingen++; stil = 0;
+      scrollTo({ top: doel, behavior: rustig || pogingen > 2 ? "auto" : "smooth" });
+    }
+  }
+  opruimen();
+  await new Promise(r => requestAnimationFrame(r));
+  if (weg()) return;
+  if (!el.isConnected) el = aiTaakKaart(id);
+  if (el) { if (Math.abs(scrollY - kaartDoel(el)) > 2) scrollTo({ top: kaartDoel(el), behavior: "auto" }); kaartFlits(el); }
 }
 document.addEventListener("click", (e) => {
   const b = e.target.closest?.("#rechts [data-rnaartaak]"); if (!b) return;
