@@ -1485,6 +1485,7 @@ body.welkomopen{overflow:hidden}
 .rtbalk.stil i{background:var(--meta)}
 .rtbalk.onbekend i{background:repeating-linear-gradient(90deg,var(--groen) 0 6px,transparent 6px 12px);opacity:.55}
 .rtvoltooid{flex:none;color:var(--groen);font-size:12px;font-weight:700}
+.rtstart{flex:none;color:var(--meta);font-size:12px;white-space:nowrap}
 @media (prefers-reduced-motion:reduce){.rtbalk i{transition:none}}
 .rmeer{font-size:12.5px;display:inline-block;margin-top:2px}
 @media print{.rkolom{display:none!important}}

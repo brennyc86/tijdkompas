@@ -1,4 +1,5 @@
-// Tijdkompas — test v245: rechter kolom, onder elke agent de taken waar hij aan werkt (naam + balkje, of 'voltooid' tot 5 min).
+// Tijdkompas — test v245/v246: rechter kolom, onder elke agent alleen wat nu speelt: echt aan het werk (naam + balkje),
+// volgens de planning binnen 30 min ('start 22:45') en voltooid < 5 min ('voltooid'). Oude 'bezig' zonder activiteit: weg.
 // Browsertest (Playwright, lokaal; niet in Actions); serveert de repo zelf.
 // Draai met:  cd tests && node rechts-agenttaken-browser.mjs     (optioneel: TK_URL, TK_PLAYWRIGHT, TK_CHROME, TK_SHOTS=<map>)
 import fs from "fs";
@@ -45,15 +46,22 @@ async function vul(page) {
       T("v7", "Al lang klaar", "beoordelen", "aClaude", [L(-30, "Status: AI is bezig"), L(-7, "Status: Ter beoordeling")]),
       T("vgeen", "Klaar zonder logregel", "beoordelen", "aClaude", [L(-30, "Status: AI is bezig")]),
       T("vaf", "Goedgekeurd", "beoordelen", "aClaude", [L(-30, "Status: AI is bezig"), L(-1, "Status: Ter beoordeling")], { status: "klaar", klaarOp: iso(-0.5) }),
-      T("open1", "Nog niet begonnen", "open", "aClaude", [L(-30, "Aangemaakt door jou", "jij")]),
+      T("open1", "Eerste in de rij", "open", "aClaude", [L(-30, "Aangemaakt door jou", "jij")]),
+      T("p20", "Over twintig minuten", "open", "aClaude", [L(-30, "Aangemaakt door jou", "jij")], { aiPlan: { stand: "datum", start: iso(20) } }),
+      T("p45", "Over drie kwartier", "open", "aClaude", [L(-30, "Aangemaakt door jou", "jij")], { aiPlan: { stand: "datum", start: iso(45) } }),
+      T("oud", "Oude bezig met schatting", "bezig", "aClaude", [L(-3 * 1440, "Status: AI is bezig")], { schatting: 60 }),
+      T("oud2", "Oude bezig zonder schatting", "bezig", "aClaude", [L(-120, "Status: AI is bezig")]),
+      T("lang", "Lange klus", "bezig", "aClaude", [L(-120, "Status: AI is bezig"), L(-100, "Voortgang: 20%, nog 6 uur")]),
+      T("vraag", "Wacht op jou", "bezig", "aClaude", [L(-6, "Status: AI is bezig")], { ai: { aan: true, agent: "aClaude", status: "bezig", deeltaken: [], log: [L(-6, "Status: AI is bezig")], opmerking: "",
+        chat: [{ id: "q1", t: iso(-3), van: "ai", naam: "Claude", tekst: "Welke kleur?", vraag: true }] } }),
       T("g1", "Grok-werk", "bezig", "aGrok", [L(-8, "Status: AI is bezig", "Grok"), L(-4, "Voortgang: 70%", "Grok")]));
     m.bewaar(); localStorage.setItem("tk_actief", JSON.stringify(D.overzichten.map(o => o.id)));
   }, LANG);
 }
 const lees = (page) => page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#rechts [data-ragent]")].map(a => [a.dataset.ragent,
-  [...a.querySelectorAll("[data-rtaak]")].map(r => { const n = r.querySelector(".rtnaam"), b = r.querySelector(".rtbalk"), v = r.querySelector(".rtvoltooid"), rb = a.getBoundingClientRect();
+  [...a.querySelectorAll("[data-rtaak]")].map(r => { const n = r.querySelector(".rtnaam"), b = r.querySelector(".rtbalk"), v = r.querySelector(".rtvoltooid, .rtstart"), rb = a.getBoundingClientRect();
     return { id: r.dataset.rtaak, naam: n.textContent, afgekapt: n.scrollWidth > n.clientWidth + 1, ellipsis: getComputedStyle(n).textOverflow, balk: b ? (b.getAttribute("aria-valuenow") ?? "?") : null,
-      onbekend: !!b?.classList.contains("onbekend"), voltooid: v?.textContent || null, kleurV: v ? getComputedStyle(v).color : null, kleurB: b ? getComputedStyle(b.querySelector("i")).backgroundColor : null,
+      onbekend: !!b?.classList.contains("onbekend"), voltooid: r.querySelector(".rtvoltooid")?.textContent || null, kleurV: v ? getComputedStyle(v).color : null, kleurB: b ? getComputedStyle(b.querySelector("i")).backgroundColor : null,
       gat: b || v ? Math.round((b || v).getBoundingClientRect().left - n.getBoundingClientRect().right) : null, binnen: (b || v) ? (b || v).getBoundingClientRect().right <= rb.right + 0.5 : true,
       hoog: Math.round(r.getBoundingClientRect().height) }; })])));
 
@@ -85,9 +93,18 @@ try {
     ok(!c.v7, "7 min geleden: weg");
     ok(!c.vgeen, "klaar zonder betrouwbaar tijdstip: niet getoond (niet vanaf het laden gerekend)");
     ok(c.vaf?.voltooid === "voltooid", "al goedgekeurd (afgerond) binnen 5 min: 'voltooid'");
-    ok(!c.open1, "nog niet begonnen: niet in het lijstje");
+    const st = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#rechts [data-ragent="aClaude"] .rtaak.straks')].map(r => [r.dataset.rtaak, r.querySelector(".rtstart").textContent])));
+    const klok20 = await page.evaluate(() => new Date(Math.round((Date.now() + 20 * 60000) / 300000) * 300000).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" }));
+    ok(st.open1 === "start nu", `planning: eerste in de rij → '${st.open1}'`);
+    ok(st.p20 === "start " + klok20 && !c.p20.balk && !c.p20.voltooid, `planning over 20 min → '${st.p20}' (verwacht 'start ${klok20}'), geen balk`);
+    ok(!c.p45, "planning over 45 min: (nog) niet getoond");
+    ok(!c.oud && !c.oud2, "oude 'bezig' zonder activiteit (3 dagen / 2 uur stil): niet getoond");
+    ok(c.lang && +c.lang.balk > 20, `lange klus: 100 min geen bericht, maar volgens eigen melding nog uren bezig → getoond (${c.lang?.balk}%)`);
+    ok(!c.vraag, "bezig maar wacht op jouw antwoord: niet getoond");
+    const volg = (k.aClaude || []).map(r => r.id), pos = (id) => volg.indexOf(id);
+    ok(pos("b40") < pos("open1") && pos("p20") < pos("v2"), `volgorde: aan het werk, dan gepland, dan voltooid (${volg.join(",")})`);
     ok(!c.g1 && (k.aGrok || []).length === 1 && k.aGrok[0].id === "g1" && +k.aGrok[0].balk >= 70, `Grok-taak alleen onder Grok (${k.aGrok?.map(r => r.balk)}%)`);
-    ok(await page.evaluate(() => /3 bezig/.test(document.querySelector('#rechts [data-ragent="aClaude"] .rtaken')?.textContent || "")), "regel '3 bezig · …' staat er nog");
+    ok(await page.evaluate(() => /\d+ bezig/.test(document.querySelector('#rechts [data-ragent="aClaude"] .rtaken')?.textContent || "")), "regel 'n bezig · …' staat er nog");
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/rechts-agenttaken-${width}.png` });
     if (SHOTS) await page.locator('#rechts [data-rblok="agenten"]').screenshot({ path: `${SHOTS}/rechts-agenttaken-blok-${width}.png` });
     // na een tijdje: zonder opnieuw laden verdwijnt 'Bijna weg' (4,5 → 5,5 min) en loopt de balk op
@@ -100,6 +117,9 @@ try {
     await page.clock.fastForward("03:00"); await page.waitForTimeout(300);
     k = await lees(page);
     ok(!(k.aClaude || []).some(r => r.id === "v2" || r.id === "vaf"), "na 5 minuten: alle 'voltooid' weg");
+    await page.clock.fastForward("14:00"); await page.waitForTimeout(300);
+    k = await lees(page);
+    ok((k.aClaude || []).some(r => r.id === "p45"), `na 18 minuten: taak die over ± 27 min start verschijnt vanzelf (${(k.aClaude || []).map(r => r.id)})`);
     ok(await page.evaluate((s) => document.getElementById("rechts").scrollTop === s, scroll0), "kolom springt niet bij verversen");
     // op het AI-scherm hetzelfde blok
     await page.goto(URL0 + "#ai"); await page.waitForTimeout(300);

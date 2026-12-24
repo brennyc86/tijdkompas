@@ -1,6 +1,9 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 246, "datum": "2026-12-24", "wijzigingen": [
+      "Rechter kolom, onder elke agent: alleen nog wat nu speelt. Taken waar de agent echt aan werkt (hij liet het afgelopen half uur iets van zich horen, of zit nog binnen zijn eigen verwachte tijd), taken die volgens de planning binnen een half uur beginnen (met 'start 22:45'), en taken die minder dan 5 minuten geleden voltooid zijn. Oude taken die alleen nog op 'bezig' staan, of die stilstaan omdat ze op jou wachten, staan er niet meer."
+    ] },
     { "v": 245, "datum": "2026-12-24", "wijzigingen": [
       "Rechter kolom (groot scherm): onder elke agent staan de taken waar hij nu aan werkt, kort: de naam en direct erachter een klein balkje met de voortgang. Is een taak klaar (100%), dan staat er nog hooguit 5 minuten 'voltooid' en daarna verdwijnt hij uit het lijstje."
     ] },

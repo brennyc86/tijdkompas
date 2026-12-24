@@ -1259,10 +1259,15 @@ function aiMetersKort(t, nu = Date.now()) {
   if (!uit.length && g?.tegoed?.limiet) { const x = g.tegoed; uit.push({ naam: "tegoed", pct: pct((x.gebruikt || 0) / x.limiet * 100), tekst: `$${(+x.gebruikt || 0).toFixed(2)}`, hint: `van $${(+x.limiet).toFixed(2)}` }); }
   return uit;
 }
-// v245 (Brendan, 24 dec 2026): onder elke agent de taken waar hij nu aan werkt, één regel per taak: naam (afgekapt met …) en
-// direct erachter een kleine voortgangsbalk. Op 100% (klaar gemeld of afgerond): hooguit VOLTOOID_MS lang 'voltooid' in de kleur
-// van de balk, gerekend vanaf de logregel 'Status: Ter beoordeling' van de agent (anders klaarOp), niet vanaf het laden; daarna weg.
-const VOLTOOID_MS = 5 * 60000, RTAKEN_MAX = 8;
+// v245/v246 (Brendan, 24 dec 2026): onder elke agent kort de taken die nú spelen, één regel per taak: naam (afgekapt met …) en
+// direct erachter een klein balkje, 'start 22:45' of 'voltooid'. Alleen (Brendan, v246):
+//  a) taken waar echt aan gewerkt wordt: status bezig, niet stil (geen open vraag aan jou, geen limiet/wacht), én óf de agent liet
+//     de laatste ACTIEF_MS iets van zich horen bij die taak (logregel, bericht, verbruik), óf hij zit nog binnen de verwachte tijd
+//     van zijn eigen voortgang/schatting (+ RUIM_MS). Een oude 'bezig' zonder teken van leven valt dus weg.
+//  b) taken die volgens de AI-planning (planVoorAgent, zelfde als 'Planning' op het AI-scherm) binnen START_MS beginnen
+//     ('start nu' binnen 5 min, net als daar);
+//  c) voltooid: tot VOLTOOID_MS na de logregel 'Status: Ter beoordeling' van de agent (anders klaarOp); nooit vanaf het laden.
+const VOLTOOID_MS = 5 * 60000, START_MS = 30 * 60000, ACTIEF_MS = 30 * 60000, RUIM_MS = 10 * 60000, RTAKEN_MAX = 10;
 /** Wanneer de agent deze taak op 100% zette (ms), of null als dat niet betrouwbaar te zeggen is */
 function aiVoltooidOp(x) {
   const st = aiStatus(x);
@@ -1272,33 +1277,59 @@ function aiVoltooidOp(x) {
   const k = x.status === "klaar" ? Date.parse(x.klaarOp || "") : NaN;
   return Number.isFinite(k) ? k : null;
 }
-/** De regels 'naam + balk' (of 'voltooid') van één agent */
+/** Laatste teken van leven van de agent bij deze taak (ms): logregel van de agent, bericht van de agent of gemeld verbruik */
+function aiLaatstActief(x) {
+  const t = [...(x.ai?.log || []).filter(l => l.door && l.door !== "jij").map(l => l.t), ...(x.ai?.chat || []).filter(c => c.van === "ai").map(c => c.t),
+    ...(x.aiVerbruik?.log || []).map(l => l.t)].map(v => Date.parse(v || "")).filter(Number.isFinite);
+  return t.length ? Math.max(...t) : null;
+}
+/** Wordt er nu echt aan gewerkt? (zie a hierboven) */
+function aiWerktNu(x, v, nu) {
+  if (!v || v.stil) return false;
+  const laatst = aiLaatstActief(x);
+  if (laatst != null && nu - laatst <= ACTIEF_MS && laatst <= nu + 60000) return true;
+  return !v.vast && v.verwacht != null && nu <= v.verwacht + RUIM_MS;
+}
+const rKlok = (ms) => new Date(ms).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
+/** De regels van één agent */
 function rechtsAgentTaken(aid, alle, nu = Date.now()) {
   const kan = (x) => aiAgent(x) === aid && !isHandmatig(x) && !(x.type === "project" && takenVan(x.id).length);
-  const bezig = [], klaar = [];
+  const werk = [], klaar = [];
   for (const x of alle) {
     if (!kan(x)) continue;
     if (x.status !== "klaar" && aiStatus(x) === "bezig") {
       let v = null; try { v = voortgangVan(x, { status: "bezig", nu, wacht: d().aiWacht?.[aid], geleerd: () => aiLeerMin(x) }); } catch {}
-      bezig.push({ x, v, sort: v?.begin ?? 0 });
+      if (aiWerktNu(x, v, nu)) werk.push({ x, v, sort: v?.begin ?? 0 });
     } else {
       const op = aiVoltooidOp(x);
       if (op != null && op <= nu + 60000 && nu - op < VOLTOOID_MS) klaar.push({ x, op, sort: op });
     }
   }
-  bezig.sort((a, b) => a.sort - b.sort); klaar.sort((a, b) => b.sort - a.sort);
-  const regels = [...bezig, ...klaar];
+  // b) volgens de planning binnen een half uur
+  const straks = [];
+  try {
+    const pv = planVoorAgent(d(), aid, nu, { aiAgent, aiStatus });
+    for (const x of pv.open) {
+      const p = pv.plan.get(x.id), echt = alle.find(y => y.id === x.id);
+      if (!echt || !kan(echt) || p?.start == null || p.start > nu + START_MS) continue;
+      straks.push({ x: echt, start: p.start, sort: p.start });
+    }
+  } catch (e) { console.error("planning in de rechter kolom", e); }
+  werk.sort((a, b) => a.sort - b.sort); straks.sort((a, b) => a.sort - b.sort); klaar.sort((a, b) => b.sort - a.sort);
+  const regels = [...werk, ...straks, ...klaar];
   if (!regels.length) return "";
-  const rij = ({ x, v, op }) => {
+  const rij = ({ x, v, op, start }) => {
     const titel = esc(x.titel || "(zonder naam)");
-    if (op != null) return `<li class="rtaak voltooid" data-rtaak="${esc(x.id)}" title="${titel} · voltooid om ${esc(aiKlok(op))}"><span class="rtnaam">${titel}</span><b class="rtvoltooid">voltooid</b></li>`;
+    if (op != null) return `<li class="rtaak voltooid" data-rtaak="${esc(x.id)}" title="${titel} · voltooid om ${esc(rKlok(op))}"><span class="rtnaam">${titel}</span><b class="rtvoltooid">voltooid</b></li>`;
+    if (start != null) { const wanneer = start <= nu + 5 * 60000 ? "start nu" : `start ${rKlok(start)}`;
+      return `<li class="rtaak straks" data-rtaak="${esc(x.id)}" title="${titel} · volgens de planning: ${esc(wanneer)}"><span class="rtnaam">${titel}</span><span class="rtstart">${esc(wanneer)}</span></li>`; }
     const p = v?.pct == null ? null : Math.floor(v.pct + 1e-6);
-    const uitleg = p == null ? "bezig, nog geen schatting" : `${v.over == null ? "" : "± "}${p}%${v.stil ? " · staat stil" : v.vast ? " · duurt langer dan geschat" : ""}`;
+    const uitleg = p == null ? "bezig, nog geen schatting" : `${v.over == null ? "" : "± "}${p}%${v.vast ? " · duurt langer dan geschat" : ""}`;
     return `<li class="rtaak" data-rtaak="${esc(x.id)}" title="${titel} · ${esc(uitleg)}"><span class="rtnaam">${titel}</span>`
-      + `<span class="rtbalk${p == null ? " onbekend" : ""}${v?.stil || v?.vast ? " stil" : ""}" role="progressbar" aria-label="Voortgang van ${titel}" aria-valuemin="0" aria-valuemax="100"${p == null ? "" : ` aria-valuenow="${p}"`} aria-valuetext="${esc(uitleg)}"><i style="width:${p == null ? 100 : p}%"></i></span></li>`;
+      + `<span class="rtbalk${p == null ? " onbekend" : ""}${v?.vast ? " stil" : ""}" role="progressbar" aria-label="Voortgang van ${titel}" aria-valuemin="0" aria-valuemax="100"${p == null ? "" : ` aria-valuenow="${p}"`} aria-valuetext="${esc(uitleg)}"><i style="width:${p == null ? 100 : p}%"></i></span></li>`;
   };
   const meer = regels.length - RTAKEN_MAX;
-  return `<ul class="rtakenlijst" aria-label="Taken van deze agent">${regels.slice(0, RTAKEN_MAX).map(rij).join("")}</ul>${meer > 0 ? `<div class="hint rtaken">+ ${meer} meer</div>` : ""}`;
+  return `<ul class="rtakenlijst" aria-label="Taken van deze agent die nu spelen">${regels.slice(0, RTAKEN_MAX).map(rij).join("")}</ul>${meer > 0 ? `<div class="hint rtaken">+ ${meer} meer</div>` : ""}`;
 }
 function rechtsAgenten() {
   const agenten = alleAgenten(); if (!agenten.length) return "";
