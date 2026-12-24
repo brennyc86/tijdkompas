@@ -1320,12 +1320,14 @@ function rechtsAgentTaken(aid, alle, nu = Date.now()) {
   if (!regels.length) return "";
   const rij = ({ x, v, op, start }) => {
     const titel = esc(x.titel || "(zonder naam)");
-    if (op != null) return `<li class="rtaak voltooid" data-rtaak="${esc(x.id)}" title="${titel} · voltooid om ${esc(rKlok(op))}"><span class="rtnaam">${titel}</span><b class="rtvoltooid">voltooid</b></li>`;
+    // v247: de naam is een knop: naar de taak op het AI-scherm (midden in beeld), daar kun je hem goedkeuren
+    const rnaam = `<button type="button" class="rtnaam" data-rnaartaak="${esc(x.id)}" data-rtype="${esc(x.type)}" aria-label="${titel}: naar de taak op het AI-scherm">${titel}</button>`;
+    if (op != null) return `<li class="rtaak voltooid" data-rtaak="${esc(x.id)}" title="${titel} · voltooid om ${esc(rKlok(op))}">${rnaam}<b class="rtvoltooid">voltooid</b></li>`;
     if (start != null) { const wanneer = start <= nu + 5 * 60000 ? "start nu" : `start ${rKlok(start)}`;
-      return `<li class="rtaak straks" data-rtaak="${esc(x.id)}" title="${titel} · volgens de planning: ${esc(wanneer)}"><span class="rtnaam">${titel}</span><span class="rtstart">${esc(wanneer)}</span></li>`; }
+      return `<li class="rtaak straks" data-rtaak="${esc(x.id)}" title="${titel} · volgens de planning: ${esc(wanneer)}">${rnaam}<span class="rtstart">${esc(wanneer)}</span></li>`; }
     const p = v?.pct == null ? null : Math.floor(v.pct + 1e-6);
     const uitleg = p == null ? "bezig, nog geen schatting" : `${v.over == null ? "" : "± "}${p}%${v.vast ? " · duurt langer dan geschat" : ""}`;
-    return `<li class="rtaak" data-rtaak="${esc(x.id)}" title="${titel} · ${esc(uitleg)}"><span class="rtnaam">${titel}</span>`
+    return `<li class="rtaak" data-rtaak="${esc(x.id)}" title="${titel} · ${esc(uitleg)}">${rnaam}`
       + `<span class="rtbalk${p == null ? " onbekend" : ""}${v?.vast ? " stil" : ""}" role="progressbar" aria-label="Voortgang van ${titel}" aria-valuemin="0" aria-valuemax="100"${p == null ? "" : ` aria-valuenow="${p}"`} aria-valuetext="${esc(uitleg)}"><i style="width:${p == null ? 100 : p}%"></i></span></li>`;
   };
   const meer = regels.length - RTAKEN_MAX;
@@ -1352,6 +1354,40 @@ function rechtsAgenten() {
   return { titel: "🤖 Gebruik van je agents", klasse: "ragenten", html: `${rijen}<a class="rmeer" href="#ai" data-rnaar="aiGebruik">Alle details →</a>` };
 }
 rechtsBlok({ id: "agenten", volgorde: 20, maak: rechtsAgenten });
+/** v247 (Brendan: "als ik op een taak klik in dat lijstje, ernaartoe scrollen, met het hoofdscherm in het midden"): naar de kaart
+ *  van de taak op het AI-scherm. Staat hij er niet (project uitgezet, gedempt), dan tijdelijk tonen; is hij er dan nog niet
+ *  (bijv. al goedgekeurd), dan het taakvenster openen. */
+function aiTaakKaart(id) {
+  const m = document.getElementById("main"), q = CSS.escape(id);
+  const kan = (el) => el && el.getClientRects().length;
+  const opties = [`.aiklaar[data-id="${q}"]`, `.item[data-id="${q}"]`, `[data-aiprij="${q}"]`, `.airij[data-id="${q}"]`];
+  for (const sel of opties) for (const el of m.querySelectorAll(sel)) {
+    for (let dt = el.closest("details:not([open])"); dt; dt = dt.parentElement?.closest("details:not([open])")) dt.open = true;
+    if (kan(el)) return el;
+  }
+  const a = m.querySelector(`[data-aiopen="${q}"]`)?.closest(".airij"); return kan(a) ? a : null;
+}
+function naarAiTaak(id, type) {
+  const x = aiItem(id, type); if (!x) return;
+  const ga = (poging = 0) => {
+    if (huidige() !== "ai" || !document.querySelector("#main h1")) { if (poging < 40) setTimeout(() => ga(poging + 1), 50); return; }
+    let el = aiTaakKaart(id);
+    if (!el && !aiTijdelijkZien.has(id)) { aiTijdelijkZien.add(id); render(); el = aiTaakKaart(id); }
+    if (!el) { openEditor(x); return; }
+    const rustig = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({ behavior: rustig ? "auto" : "smooth", block: "center" });
+    el.classList.remove("rflits"); void el.offsetWidth; el.classList.add("rflits");
+    clearTimeout(el._rflits); el._rflits = setTimeout(() => el.classList.remove("rflits"), 2600);
+    if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+    try { el.focus({ preventScroll: true }); } catch {}
+  };
+  if (huidige() !== "ai") { location.hash = "#ai"; setTimeout(ga, 60); } else ga();
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest?.("#rechts [data-rnaartaak]"); if (!b) return;
+  e.preventDefault();
+  naarAiTaak(b.dataset.rnaartaak, b.dataset.rtype);
+});
 // 'Alle details →': naar het AI-scherm, bij Gebruik en limieten
 document.addEventListener("click", (e) => {
   const a = e.target.closest?.("#rechts [data-rnaar]"); if (!a) return;
@@ -1365,7 +1401,10 @@ const aiHoofd = (x) => { let p = x?.type === "project" ? x : x?.project ? projec
 const aiProjSleutel = (x) => aiHoofd(x)?.id || "-";
 /** Welke projecten je op het AI-scherm hebt uitgezet (instellingen.aiProjUit, gaat mee naar je andere apparaten; "-" = losse taken) */
 const aiProjUit = () => new Set(Array.isArray(d().instellingen?.aiProjUit) ? d().instellingen.aiProjUit : []);
-const aiProjAan = (x) => !aiProjUit().has(aiProjSleutel(x?.alles || x));
+const aiProjAan = (x) => !aiProjUit().has(aiProjSleutel(x?.alles || x)) || aiTijdelijkZien.has((x?.alles || x)?.id);
+/** v247: wat je via de rechter kolom opzocht, staat tijdelijk (tot herladen) op het AI-scherm, ook als het project uit staat of het
+ *  gedempt is. Alleen hier in het geheugen: je instellingen veranderen er niet door. */
+const aiTijdelijkZien = new Set();
 /** Lijst gegroepeerd per (hoofd)project met een kopje (eerst projecten van je actieve inlog, alfabetisch; losse taken als laatste);
  *  binnen een groep eerst je actieve inlog, dan je gekoppelde account (aiSplits). Uitgezette projecten vallen weg. */
 function aiGroepen(lijst, html, gek, info) {
@@ -1407,7 +1446,7 @@ function aiWerkItems() {
 /** v189: alles wat op het AI-scherm in een lijst kan staan (ter beoordeling, vragen, nieuwe berichten, je agenten), vóór het projectfilter */
 function aiSchermItems() {
   const tonen = voorkeur.lees("aiGedemptTonen", false);
-  const klaar = [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && isAi(x) && aiStatus(x) === "beoordelen" && (tonen || !aiGedempt(x)));
+  const klaar = [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && isAi(x) && aiStatus(x) === "beoordelen" && (tonen || !aiGedempt(x) || aiTijdelijkZien.has(x.id)));
   const vragen = [...d().projecten, ...d().taken].filter(x => (x.status !== "klaar" || x.ai?.aan) && isAi(x) && aiVraagOpen(x));
   const berichten = [...d().projecten, ...d().taken].filter(x => isAi(x) && aiBerichtLos(x));
   return [...klaar, ...vragen, ...berichten, ...aiWerkItems()];
@@ -1588,7 +1627,7 @@ function aiVragenBlok(lijst) {
 function aiKlaarBlok() {
   const alle = [...d().projecten, ...d().taken].filter(x => x.status !== "klaar" && isAi(x) && aiStatus(x) === "beoordelen" && aiProjAan(x));
   const gedempt = alle.filter(aiGedempt), tonen = voorkeur.lees("aiGedemptTonen", false);
-  const lijst = tonen ? alle : alle.filter(x => !aiGedempt(x));
+  const lijst = tonen ? alle : alle.filter(x => !aiGedempt(x) || aiTijdelijkZien.has(x.id));
   const vink = gedempt.length ? `<label class="aigedemptvink hint"><input type="checkbox" data-actie="aiGedemptTonen"${tonen ? " checked" : ""}> 🔇 ${gedempt.length} gedempt${gedempt.length === 1 ? "e taak" : "e taken"} tonen</label>` : "";
   if (!lijst.length) return vink ? `<div class="paneel aibeoordeel aigedemptalleen"><b>🤖 Ter beoordeling</b> ${vink}</div>` : "";
   // per (hoofd)project met meer dan één ding te doen: in één keer

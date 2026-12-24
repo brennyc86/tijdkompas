@@ -131,6 +131,42 @@ try {
     ok(!paginaFouten.length, "geen fouten in de pagina" + (paginaFouten.length ? ": " + paginaFouten.join(" | ") : ""));
     await ctx.close();
   }
+  // ---------- v247: klik op een taaknaam → naar de kaart op het AI-scherm, midden in beeld ----------
+  for (const [width, height] of [[1440, 900], [1920, 1080]]) {
+    console.log(`— klikken, ${width} px breed`);
+    const ctx = await browser.newContext({ serviceWorkers: "block", viewport: { width, height } });
+    await serveer(ctx); await alsIngelogdeBrowser(ctx);
+    const page = await ctx.newPage(), paginaFouten = [];
+    page.on("pageerror", e => paginaFouten.push(String(e.message || e)));
+    await page.goto(URL0 + "#vandaag"); await vul(page);
+    // 'Net klaar' in een project dat op het AI-scherm uit staat; 'Bijna weg' gedempt
+    await page.evaluate(async () => { const m = await import("/js/data.js"); const D = m.opslag.d;
+      const pres = D.projecten.find(p => p.titel === "Presentatie boordcomputer"); D.taken.find(t => t.id === "v2").project = pres.id;
+      D.instellingen = { ...(D.instellingen || {}), aiProjUit: [pres.id], aiGedempt: { v4: new Date().toISOString() } }; m.bewaar(); });
+    await page.reload(); await page.waitForSelector("#main h1"); await page.waitForTimeout(300);
+    const midden = (sel) => page.evaluate((sel) => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect();
+      return { mid: Math.round(r.top + r.height / 2), half: Math.round(innerHeight / 2), y: scrollY, max: document.documentElement.scrollHeight - innerHeight, focus: document.activeElement === el, flits: el.classList.contains("rflits"), hash: location.hash }; }, sel);
+    const goedMidden = (m) => m && (Math.abs(m.mid - m.half) <= 40 || m.y <= 1 || m.y >= m.max - 1);
+    const knop = await page.evaluate(() => { const b = document.querySelector('#rechts [data-rnaartaak="b40"]'); return b ? { tag: b.tagName, type: b.type, label: b.getAttribute("aria-label") } : null; });
+    ok(knop?.tag === "BUTTON" && knop.type === "button" && /naar de taak/.test(knop.label || ""), `taaknaam is een knop met uitleg (${knop?.label})`);
+    for (const [id, sel, wat] of [["b40", '#main .item[data-id="b40"]', "aan het werk (vanaf Vandaag)"], ["blang", '#main .item[data-id="blang"]', "aan het werk, lange naam"],
+      ["v2", '#main .aiklaar[data-id="v2"]', "voltooid, project staat uit"], ["v4", '#main .aiklaar[data-id="v4"]', "voltooid, gedempt"],
+      ["p20", '#main .item[data-id="p20"]', "start over 20 min"]]) {
+      await page.click(`#rechts [data-rnaartaak="${id}"]`); await page.waitForTimeout(1200);
+      const m = await midden(sel);
+      ok(m && m.hash === "#ai" && goedMidden(m) && m.focus && m.flits, `${wat}: kaart midden in beeld, focus en oplichten (${m ? `midden ${m.mid} / ${m.half}, focus ${m.focus}, flits ${m.flits}` : "niet gevonden"})`);
+      if (id === "v2" && SHOTS) await page.screenshot({ path: `${SHOTS}/rechts-klik-v2-${width}.png` });
+    }
+    const raket = await page.evaluate(() => !!document.querySelector('#main .aiklaar[data-id="v2"] [data-aigoed]'));
+    ok(raket, "bij de kaart staat de goedkeurknop (raketje)");
+    const inst = await page.evaluate(async () => { const m = await import("/js/data.js"); return { uit: m.opslag.d.instellingen.aiProjUit.length, demp: Object.keys(m.opslag.d.instellingen.aiGedempt || {}).length }; });
+    ok(inst.uit === 1 && inst.demp === 1, "je instellingen (project uit, gedempt) zijn niet veranderd");
+    // afgerond (goedgekeurd) staat niet meer op het AI-scherm: dan opent het taakvenster
+    await page.click('#rechts [data-rnaartaak="vaf"]'); await page.waitForTimeout(800);
+    ok(await page.evaluate(() => !!document.querySelector("dialog[open]")), "al goedgekeurd: het taakvenster gaat open");
+    ok(!paginaFouten.length, "geen fouten in de pagina" + (paginaFouten.length ? ": " + paginaFouten.join(" | ") : ""));
+    await ctx.close();
+  }
   for (const [width, height] of [[390, 844], [1280, 800]]) {
     console.log(`— ${width} px breed`);
     const ctx = await browser.newContext({ serviceWorkers: "block", viewport: { width, height }, isMobile: width < 700, hasTouch: width < 700 });

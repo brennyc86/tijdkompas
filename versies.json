@@ -1,6 +1,9 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 247, "datum": "2026-12-24", "wijzigingen": [
+      "Rechter kolom: klik op een taak onder een agent en je gaat naar die taak op het AI-scherm, midden in beeld en even oplichtend. Daar kun je hem meteen goedkeuren. Staat het project uit of is de taak gedempt, dan wordt hij toch even getoond (je instellingen blijven zoals ze waren). Al goedgekeurd: dan opent het taakvenster."
+    ] },
     { "v": 246, "datum": "2026-12-24", "wijzigingen": [
       "Rechter kolom, onder elke agent: alleen nog wat nu speelt. Taken waar de agent echt aan werkt (hij liet het afgelopen half uur iets van zich horen, of zit nog binnen zijn eigen verwachte tijd), taken die volgens de planning binnen een half uur beginnen (met 'start 22:45'), en taken die minder dan 5 minuten geleden voltooid zijn. Oude taken die alleen nog op 'bezig' staan, of die stilstaan omdat ze op jou wachten, staan er niet meer."
     ] },

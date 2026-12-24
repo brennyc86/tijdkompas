@@ -1479,7 +1479,13 @@ body.welkomopen{overflow:hidden}
 /* v245: taken waar de agent nu aan werkt: naam (afgekapt) en direct erachter een klein balkje, of 'voltooid' */
 .rtakenlijst{list-style:none;margin:5px 0 0;padding:0;display:flex;flex-direction:column;gap:3px}
 .rtaak{display:flex;align-items:center;gap:6px;min-width:0;font-size:12.5px;line-height:1.3}
-.rtnaam{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rtnaam{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:0;background:none;padding:0;margin:0;font:inherit;color:inherit;text-align:left;cursor:pointer;border-radius:3px}
+.rtnaam:hover{text-decoration:underline;color:var(--accent)}
+.rtnaam:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+/* v247: kaart waar je vanuit de rechter kolom naartoe sprong licht even op */
+.rflits{animation:rflits 2.4s ease-out}
+@keyframes rflits{0%,35%{box-shadow:0 0 0 3px var(--accent)}100%{box-shadow:0 0 0 3px transparent}}
+@media (prefers-reduced-motion:reduce){.rflits{animation:none;box-shadow:0 0 0 3px var(--accent)}}
 .rtbalk{flex:0 0 46px;height:6px;border-radius:3px;background:var(--kaart2);border:1px solid var(--rand);overflow:hidden;box-sizing:content-box}
 .rtbalk i{display:block;height:100%;background:var(--groen);transition:width .6s}
 .rtbalk.stil i{background:var(--meta)}
