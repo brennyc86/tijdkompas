@@ -22,7 +22,7 @@ import { boodschappenWeergave, initBoodschappen, focusInvoer, winkelVelden, wink
 import { veiligeUrl, veiligeFoto, veiligGebruik, GRENS, veiligeBestanden, veiligVerbruik } from "./veilig.js";
 import { planVoorAgent, KLASSEN, leerK, verbruikTussen, grensVan, grensOp, budgetVan, periodeNu, eenheidVan, gebruikSleutel, EENHEDEN } from "./aiplan.js";   // v232: AI-taken plannen
 import { voortgangVan, stilBij, geleerdeMinuten } from "./voortgang.js";   // v238: voortgangsbalk bij taken in uitvoering
-import { rechtsBlok, tekenRechts, springNaar } from "./rechts.js";   // v243: rechter kolom op grote schermen (springknoppen, gebruik van je agents)
+import { rechtsBlok, tekenRechts, springNaar, verversRechts } from "./rechts.js";   // v243: rechter kolom op grote schermen (springknoppen, gebruik van je agents)
 import { initAdresZoeker } from "./adres.js";
 import { heeftInhoud, accountLeeg, telLokaal, voegSamen } from "./overzetten.js";
 import { leesSchema, volgendeCheck, volgendeMomenten, achterStand, veiligAanhaak, kortMoment, MARGE } from "./aanhaak.js";
@@ -436,7 +436,7 @@ function aiBalkenBij() {
     if (h && el.dataset.h !== h) { const t = document.createElement("template"); t.innerHTML = h; const n = t.content.firstElementChild; n.dataset.h = h; el.replaceWith(n); }
   }
 }
-setInterval(aiBalkenBij, 15000);
+setInterval(() => { aiBalkenBij(); if (document.visibilityState !== "hidden") verversRechts("agenten", huidige()); }, 15000);   // v245: ook de balkjes/'voltooid' in de rechter kolom
 document.addEventListener("visibilitychange", aiBalkenBij);
 /** 'wacht' van een agent is voorbij: de wachttijd bewaren bij de taken waar hij aan bezig was (telt niet mee in de balk) */
 function aiWachtEinde(aid, tot = new Date().toISOString()) {
@@ -1259,6 +1259,47 @@ function aiMetersKort(t, nu = Date.now()) {
   if (!uit.length && g?.tegoed?.limiet) { const x = g.tegoed; uit.push({ naam: "tegoed", pct: pct((x.gebruikt || 0) / x.limiet * 100), tekst: `$${(+x.gebruikt || 0).toFixed(2)}`, hint: `van $${(+x.limiet).toFixed(2)}` }); }
   return uit;
 }
+// v245 (Brendan, 24 dec 2026): onder elke agent de taken waar hij nu aan werkt, één regel per taak: naam (afgekapt met …) en
+// direct erachter een kleine voortgangsbalk. Op 100% (klaar gemeld of afgerond): hooguit VOLTOOID_MS lang 'voltooid' in de kleur
+// van de balk, gerekend vanaf de logregel 'Status: Ter beoordeling' van de agent (anders klaarOp), niet vanaf het laden; daarna weg.
+const VOLTOOID_MS = 5 * 60000, RTAKEN_MAX = 8;
+/** Wanneer de agent deze taak op 100% zette (ms), of null als dat niet betrouwbaar te zeggen is */
+function aiVoltooidOp(x) {
+  const st = aiStatus(x);
+  if (x.status !== "klaar" && st !== "beoordelen") return null;
+  const l = [...(x.ai?.log || [])].filter(l => l.door && l.door !== "jij" && /(^| — )Status: Ter beoordeling/.test(l.tekst || "")).map(l => Date.parse(l.t)).filter(Number.isFinite);
+  if (l.length) return Math.max(...l);
+  const k = x.status === "klaar" ? Date.parse(x.klaarOp || "") : NaN;
+  return Number.isFinite(k) ? k : null;
+}
+/** De regels 'naam + balk' (of 'voltooid') van één agent */
+function rechtsAgentTaken(aid, alle, nu = Date.now()) {
+  const kan = (x) => aiAgent(x) === aid && !isHandmatig(x) && !(x.type === "project" && takenVan(x.id).length);
+  const bezig = [], klaar = [];
+  for (const x of alle) {
+    if (!kan(x)) continue;
+    if (x.status !== "klaar" && aiStatus(x) === "bezig") {
+      let v = null; try { v = voortgangVan(x, { status: "bezig", nu, wacht: d().aiWacht?.[aid], geleerd: () => aiLeerMin(x) }); } catch {}
+      bezig.push({ x, v, sort: v?.begin ?? 0 });
+    } else {
+      const op = aiVoltooidOp(x);
+      if (op != null && op <= nu + 60000 && nu - op < VOLTOOID_MS) klaar.push({ x, op, sort: op });
+    }
+  }
+  bezig.sort((a, b) => a.sort - b.sort); klaar.sort((a, b) => b.sort - a.sort);
+  const regels = [...bezig, ...klaar];
+  if (!regels.length) return "";
+  const rij = ({ x, v, op }) => {
+    const titel = esc(x.titel || "(zonder naam)");
+    if (op != null) return `<li class="rtaak voltooid" data-rtaak="${esc(x.id)}" title="${titel} · voltooid om ${esc(aiKlok(op))}"><span class="rtnaam">${titel}</span><b class="rtvoltooid">voltooid</b></li>`;
+    const p = v?.pct == null ? null : Math.floor(v.pct + 1e-6);
+    const uitleg = p == null ? "bezig, nog geen schatting" : `${v.over == null ? "" : "± "}${p}%${v.stil ? " · staat stil" : v.vast ? " · duurt langer dan geschat" : ""}`;
+    return `<li class="rtaak" data-rtaak="${esc(x.id)}" title="${titel} · ${esc(uitleg)}"><span class="rtnaam">${titel}</span>`
+      + `<span class="rtbalk${p == null ? " onbekend" : ""}${v?.stil || v?.vast ? " stil" : ""}" role="progressbar" aria-label="Voortgang van ${titel}" aria-valuemin="0" aria-valuemax="100"${p == null ? "" : ` aria-valuenow="${p}"`} aria-valuetext="${esc(uitleg)}"><i style="width:${p == null ? 100 : p}%"></i></span></li>`;
+  };
+  const meer = regels.length - RTAKEN_MAX;
+  return `<ul class="rtakenlijst" aria-label="Taken van deze agent">${regels.slice(0, RTAKEN_MAX).map(rij).join("")}</ul>${meer > 0 ? `<div class="hint rtaken">+ ${meer} meer</div>` : ""}`;
+}
 function rechtsAgenten() {
   const agenten = alleAgenten(); if (!agenten.length) return "";
   const nu = Date.now(), dag = vandaagStr(), alle = [...d().projecten, ...d().taken].filter(isAi), stil = aiStiltes();
@@ -1275,7 +1316,7 @@ function rechtsAgenten() {
     const taken = [bezig ? `${bezig} bezig` : "", beoord ? `${beoord} te beoordelen` : "", rest > 0 ? `${rest} open` : ""].filter(Boolean).join(" · ");
     return `<div class="ragent" data-ragent="${esc(t.aid)}"><div class="ragentkop">${aiLogo(t.naam, 15)} <b>${esc(t.naam)}</b>${t.vanUid ? ` <small class="hint" title="${esc(t.email || "")}">🔗</small>` : ""}${staat}</div>
       ${meters || `<div class="hint rgeen">geen verbruik bekend · ${n} ${n === 1 ? "melding" : "meldingen"} vandaag</div>`}
-      ${taken ? `<div class="hint rtaken">${esc(taken)}</div>` : ""}</div>`;
+      ${taken ? `<div class="hint rtaken">${esc(taken)}</div>` : ""}${rechtsAgentTaken(t.aid, alle, nu)}</div>`;
   }).join("");
   return { titel: "🤖 Gebruik van je agents", klasse: "ragenten", html: `${rijen}<a class="rmeer" href="#ai" data-rnaar="aiGebruik">Alle details →</a>` };
 }

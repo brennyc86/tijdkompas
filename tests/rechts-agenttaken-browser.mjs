@@ -1,0 +1,131 @@
+// Tijdkompas — test v245: rechter kolom, onder elke agent de taken waar hij aan werkt (naam + balkje, of 'voltooid' tot 5 min).
+// Browsertest (Playwright, lokaal; niet in Actions); serveert de repo zelf.
+// Draai met:  cd tests && node rechts-agenttaken-browser.mjs     (optioneel: TK_URL, TK_PLAYWRIGHT, TK_CHROME, TK_SHOTS=<map>)
+import fs from "fs";
+import path from "path";
+import { createRequire } from "module";
+import { alsIngelogdeBrowser } from "./browser-start.mjs";
+
+const require = createRequire(import.meta.url);
+const ROOT = new URL("..", import.meta.url).pathname;
+const URL0 = process.env.TK_URL || "https://tk.test/";
+const TYPE = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".webmanifest": "application/manifest+json" };
+async function serveer(ctx) {
+  if (process.env.TK_URL) return;
+  await ctx.route("**/*", (r) => {
+    const u = new URL(r.request().url());
+    if (u.host !== "tk.test") return r.abort();
+    const p = path.join(ROOT, decodeURIComponent(u.pathname === "/" ? "/index.html" : u.pathname));
+    if (!p.startsWith(ROOT) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) return r.fulfill({ status: 404, body: "" });
+    r.fulfill({ status: 200, contentType: TYPE[path.extname(p)] || "application/octet-stream", body: fs.readFileSync(p) });
+  });
+}
+const pw = require(process.env.TK_PLAYWRIGHT || "/home/claude/tools/browsertest/node_modules/playwright-core");
+const chrome = process.env.TK_CHROME || "/home/claude/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell";
+let fouten = 0;
+const ok = (c, x) => { console.log((c ? "  ✓ " : "  ✗ ") + x); if (!c) fouten++; };
+const SHOTS = process.env.TK_SHOTS;
+const LANG = "Een heel erg lange taaknaam die nooit op één regel in de smalle rechter kolom past, ook niet op 1920";
+
+async function vul(page) {
+  await page.evaluate(async (LANG) => {
+    const m = await import("/js/data.js"); m.opslag.demo(); const D = m.opslag.d; D.demo = false;
+    const iso = (min) => new Date(Date.now() + min * 60000).toISOString(), ov = D.overzichten[0].id;
+    D.aiToegang = [{ id: "c".repeat(40), aid: "aClaude", naam: "Claude", toegang: [] }, { id: "d".repeat(40), aid: "aGrok", naam: "Grok", toegang: [] }];
+    const basis = D.taken[0];
+    const T = (id, titel, status, agent, log, meer = {}) => ({ ...basis, id, titel, project: null, overzicht: ov, status: "open", klaarOp: null, links: [], wachtOp: [], deadline: null, streef: null, schatting: null,
+      ai: { aan: true, agent, status, deeltaken: [], log, chat: [], opmerking: "" }, ...meer });
+    const L = (min, tekst, door = "Claude") => ({ id: "l" + Math.random().toString(36).slice(2), t: iso(min), door, tekst });
+    D.taken.push(
+      T("b40", "Logo maken", "bezig", "aClaude", [L(-20, "Status: AI is bezig"), L(-10, "Voortgang: 40%")]),
+      T("blang", LANG, "bezig", "aClaude", [L(-30, "Status: AI is bezig")], { schatting: 60 }),
+      T("bzonder", "Zonder schatting", "bezig", "aClaude", [L(-5, "Status: AI is bezig")]),
+      T("v2", "Net klaar", "beoordelen", "aClaude", [L(-30, "Status: AI is bezig"), L(-2, "Status: Ter beoordeling")]),
+      T("v4", "Bijna weg", "beoordelen", "aClaude", [L(-30, "Status: AI is bezig"), L(-4.5, "Status: Ter beoordeling")]),
+      T("v7", "Al lang klaar", "beoordelen", "aClaude", [L(-30, "Status: AI is bezig"), L(-7, "Status: Ter beoordeling")]),
+      T("vgeen", "Klaar zonder logregel", "beoordelen", "aClaude", [L(-30, "Status: AI is bezig")]),
+      T("vaf", "Goedgekeurd", "beoordelen", "aClaude", [L(-30, "Status: AI is bezig"), L(-1, "Status: Ter beoordeling")], { status: "klaar", klaarOp: iso(-0.5) }),
+      T("open1", "Nog niet begonnen", "open", "aClaude", [L(-30, "Aangemaakt door jou", "jij")]),
+      T("g1", "Grok-werk", "bezig", "aGrok", [L(-8, "Status: AI is bezig", "Grok"), L(-4, "Voortgang: 70%", "Grok")]));
+    m.bewaar(); localStorage.setItem("tk_actief", JSON.stringify(D.overzichten.map(o => o.id)));
+  }, LANG);
+}
+const lees = (page) => page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#rechts [data-ragent]")].map(a => [a.dataset.ragent,
+  [...a.querySelectorAll("[data-rtaak]")].map(r => { const n = r.querySelector(".rtnaam"), b = r.querySelector(".rtbalk"), v = r.querySelector(".rtvoltooid"), rb = a.getBoundingClientRect();
+    return { id: r.dataset.rtaak, naam: n.textContent, afgekapt: n.scrollWidth > n.clientWidth + 1, ellipsis: getComputedStyle(n).textOverflow, balk: b ? (b.getAttribute("aria-valuenow") ?? "?") : null,
+      onbekend: !!b?.classList.contains("onbekend"), voltooid: v?.textContent || null, kleurV: v ? getComputedStyle(v).color : null, kleurB: b ? getComputedStyle(b.querySelector("i")).backgroundColor : null,
+      gat: b || v ? Math.round((b || v).getBoundingClientRect().left - n.getBoundingClientRect().right) : null, binnen: (b || v) ? (b || v).getBoundingClientRect().right <= rb.right + 0.5 : true,
+      hoog: Math.round(r.getBoundingClientRect().height) }; })])));
+
+const browser = await pw.chromium.launch({ executablePath: chrome });
+try {
+  for (const [width, height] of [[1440, 900], [1920, 1080]]) {
+    console.log(`— ${width} px breed`);
+    const ctx = await browser.newContext({ serviceWorkers: "block", viewport: { width, height } });
+    await serveer(ctx); await alsIngelogdeBrowser(ctx);
+    const page = await ctx.newPage(), paginaFouten = [];
+    page.on("pageerror", e => paginaFouten.push(String(e.message || e)));
+    await page.clock.install();
+    await page.goto(URL0 + "#vandaag"); await vul(page); await page.reload(); await page.waitForSelector("#main h1"); await page.waitForTimeout(300);
+    let k = await lees(page);
+    const c = Object.fromEntries((k.aClaude || []).map(r => [r.id, r]));
+    console.log("    Claude:", (k.aClaude || []).map(r => `${r.naam.slice(0, 20)}=${r.voltooid || r.balk}`).join(" | "));
+    // zelfde percentage als de grote balk bij de taak (zelfde berekening: 40% na 10 min → ± 80% nu)
+    const hoofd = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#main [data-aibalk] [role=progressbar]")].map(e => [e.closest("[data-aibalk]").dataset.aibalk, e.getAttribute("aria-valuenow")])));
+    ok(c.b40 && +c.b40.balk > 40 && (hoofd.b40 == null || hoofd.b40 === c.b40.balk), `bezig met 'Voortgang: 40%' 10 min geleden: ${c.b40?.balk}% (balk bij de taak: ${hoofd.b40 ?? "niet in beeld"})`);
+    ok(c.blang && +c.blang.balk >= 45 && +c.blang.balk <= 55, `bezig met geschatte tijd 60 min, 30 min bezig: ± 50% (${c.blang?.balk})`);
+    ok(c.bzonder?.onbekend, "bezig zonder schatting: balkje zonder percentage (gestreept)");
+    ok(c.blang?.afgekapt && c.blang.ellipsis === "ellipsis", "lange naam afgekapt met …");
+    ok(Object.values(c).every(r => r.hoog <= 22), `één regel per taak (hoogste ${Math.max(...Object.values(c).map(r => r.hoog))} px)`);
+    ok(Object.values(c).every(r => r.gat != null && r.gat >= 0 && r.gat <= 10 && r.binnen), `balk/voltooid direct achter de naam en binnen het blok (${Object.values(c).map(r => r.gat).join(",")})`);
+    ok(c.b40 && c.b40.gat <= 10, "korte naam: balkje direct erachter (niet uitgelijnd naar rechts)");
+    ok(c.v2?.voltooid === "voltooid" && !c.v2.balk, "2 min geleden klaar gemeld: 'voltooid' i.p.v. balk");
+    ok(c.v2?.kleurV === c.b40?.kleurB, `'voltooid' in de kleur van de balk (${c.v2?.kleurV} = ${c.b40?.kleurB})`);
+    ok(c.v4?.voltooid === "voltooid", "4,5 min geleden: nog 'voltooid'");
+    ok(!c.v7, "7 min geleden: weg");
+    ok(!c.vgeen, "klaar zonder betrouwbaar tijdstip: niet getoond (niet vanaf het laden gerekend)");
+    ok(c.vaf?.voltooid === "voltooid", "al goedgekeurd (afgerond) binnen 5 min: 'voltooid'");
+    ok(!c.open1, "nog niet begonnen: niet in het lijstje");
+    ok(!c.g1 && (k.aGrok || []).length === 1 && k.aGrok[0].id === "g1" && +k.aGrok[0].balk >= 70, `Grok-taak alleen onder Grok (${k.aGrok?.map(r => r.balk)}%)`);
+    ok(await page.evaluate(() => /3 bezig/.test(document.querySelector('#rechts [data-ragent="aClaude"] .rtaken')?.textContent || "")), "regel '3 bezig · …' staat er nog");
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/rechts-agenttaken-${width}.png` });
+    if (SHOTS) await page.locator('#rechts [data-rblok="agenten"]').screenshot({ path: `${SHOTS}/rechts-agenttaken-blok-${width}.png` });
+    // na een tijdje: zonder opnieuw laden verdwijnt 'Bijna weg' (4,5 → 5,5 min) en loopt de balk op
+    const scroll0 = await page.evaluate(() => { const r = document.getElementById("rechts"); return r.scrollTop; });
+    await page.clock.fastForward("01:00"); await page.waitForTimeout(300);
+    k = await lees(page);
+    const c2 = Object.fromEntries((k.aClaude || []).map(r => [r.id, r]));
+    ok(!c2.v4 && c2.v2?.voltooid === "voltooid", "na 1 minuut (vanzelf ververst): 'Bijna weg' verdwenen, 'Net klaar' nog 'voltooid'");
+    ok(+c2.blang?.balk > +c.blang?.balk, `balkje loopt vanzelf op (${c.blang?.balk} → ${c2.blang?.balk})`);
+    await page.clock.fastForward("03:00"); await page.waitForTimeout(300);
+    k = await lees(page);
+    ok(!(k.aClaude || []).some(r => r.id === "v2" || r.id === "vaf"), "na 5 minuten: alle 'voltooid' weg");
+    ok(await page.evaluate((s) => document.getElementById("rechts").scrollTop === s, scroll0), "kolom springt niet bij verversen");
+    // op het AI-scherm hetzelfde blok
+    await page.goto(URL0 + "#ai"); await page.waitForTimeout(300);
+    k = await lees(page);
+    ok((k.aClaude || []).some(r => r.id === "b40"), "AI-scherm: lijstje staat er ook");
+    const gelijk = await page.evaluate(() => [...document.querySelectorAll("#rechts [data-rtaak]")].filter(r => r.querySelector(".rtbalk:not(.onbekend)")).map(r => {
+      const m = document.querySelector(`#main [data-aibalk="${r.dataset.rtaak}"] [role=progressbar]`); return m ? [r.querySelector(".rtbalk").getAttribute("aria-valuenow"), m.getAttribute("aria-valuenow")] : null; }).filter(Boolean));
+    ok(gelijk.length >= 2 && gelijk.every(([a, b]) => a === b), `AI-scherm: balkje rechts = balk bij de taak (${gelijk.map(x => x.join("=")).join(", ")})`);
+    ok(!paginaFouten.length, "geen fouten in de pagina" + (paginaFouten.length ? ": " + paginaFouten.join(" | ") : ""));
+    await ctx.close();
+  }
+  for (const [width, height] of [[390, 844], [1280, 800]]) {
+    console.log(`— ${width} px breed`);
+    const ctx = await browser.newContext({ serviceWorkers: "block", viewport: { width, height }, isMobile: width < 700, hasTouch: width < 700 });
+    await serveer(ctx); await alsIngelogdeBrowser(ctx);
+    const page = await ctx.newPage(), paginaFouten = [];
+    page.on("pageerror", e => paginaFouten.push(String(e.message || e)));
+    await page.goto(URL0 + "#vandaag"); await vul(page); await page.reload(); await page.waitForSelector("#main h1");
+    for (const v of ["vandaag", "ai"]) {
+      await page.goto(URL0 + "#" + v); await page.waitForTimeout(300);
+      const n = await page.evaluate(() => ({ rij: document.querySelectorAll("[data-rtaak]").length, breed: document.documentElement.scrollWidth }));
+      ok(!n.rij && n.breed <= width, `${v}: geen kolom en geen lijstje (${n.breed} px)`);
+    }
+    ok(!paginaFouten.length, "geen fouten in de pagina" + (paginaFouten.length ? ": " + paginaFouten.join(" | ") : ""));
+    await ctx.close();
+  }
+} finally { await browser.close(); }
+console.log(fouten ? `✗ ${fouten} fout(en)` : "✓ rechter kolom, taken per agent: alles goed");
+process.exit(fouten ? 1 : 0);

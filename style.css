@@ -1476,5 +1476,15 @@ body.welkomopen{overflow:hidden}
 .rmwaarde{font-size:12.5px;white-space:nowrap}
 .rmhint{grid-column:2/-1;font-size:11px;margin-top:-2px}
 .rtaken,.rgeen{font-size:12px;margin-top:2px}
+/* v245: taken waar de agent nu aan werkt: naam (afgekapt) en direct erachter een klein balkje, of 'voltooid' */
+.rtakenlijst{list-style:none;margin:5px 0 0;padding:0;display:flex;flex-direction:column;gap:3px}
+.rtaak{display:flex;align-items:center;gap:6px;min-width:0;font-size:12.5px;line-height:1.3}
+.rtnaam{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rtbalk{flex:0 0 46px;height:6px;border-radius:3px;background:var(--kaart2);border:1px solid var(--rand);overflow:hidden;box-sizing:content-box}
+.rtbalk i{display:block;height:100%;background:var(--groen);transition:width .6s}
+.rtbalk.stil i{background:var(--meta)}
+.rtbalk.onbekend i{background:repeating-linear-gradient(90deg,var(--groen) 0 6px,transparent 6px 12px);opacity:.55}
+.rtvoltooid{flex:none;color:var(--groen);font-size:12px;font-weight:700}
+@media (prefers-reduced-motion:reduce){.rtbalk i{transition:none}}
 .rmeer{font-size:12.5px;display:inline-block;margin-top:2px}
 @media print{.rkolom{display:none!important}}

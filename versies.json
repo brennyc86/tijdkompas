@@ -1,6 +1,9 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 245, "datum": "2026-12-24", "wijzigingen": [
+      "Rechter kolom (groot scherm): onder elke agent staan de taken waar hij nu aan werkt, kort: de naam en direct erachter een klein balkje met de voortgang. Is een taak klaar (100%), dan staat er nog hooguit 5 minuten 'voltooid' en daarna verdwijnt hij uit het lijstje."
+    ] },
     { "v": 244, "datum": "2026-12-24", "wijzigingen": [
       "Rechter kolom (groot scherm): onder het kopje waar je nu bent zie je ingesprongen de projecten in dat stuk, met het aantal erbij. Klik erop om er direct heen te gaan. Bijvoorbeeld op het AI-scherm bij Ter beoordeling: per project. Alleen bij het kopje waar je bent; de andere blijven ingeklapt.",
       "Bij Taken (per project) staan deelprojecten zo onder hun hoofdproject."

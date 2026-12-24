@@ -133,6 +133,18 @@ export function tekenRechts(v, main) {
   markeer();
 }
 
+/** v245: één blok opnieuw opbouwen (bijv. de voortgangsbalkjes elke 15 s), zonder de rest van de kolom; alleen als er iets veranderde */
+export function verversRechts(id, v) {
+  const a = document.getElementById("rechts"); if (!a || a.hidden || !isBreed()) return;
+  const b = blokken.find(x => x.id === id), sec = a.querySelector(`[data-rblok="${CSS.escape(id)}"]`); if (!b || !sec) return;
+  let r = ""; try { r = b.maak(v); } catch (e) { console.error("rechter kolom", id, e); return; }
+  if (!r || !r.html) return;
+  const html = `${r.titel ? `<h2 class="rkop">${esc(r.titel)}</h2>` : ""}${r.html}`;
+  if (sec.dataset.h === html) return;
+  if (sec.dataset.h == null) { const t = document.createElement("section"); t.innerHTML = html; if (t.innerHTML === sec.innerHTML) { sec.dataset.h = html; return; } }
+  sec.innerHTML = html; sec.dataset.h = html;
+}
+
 /** Het kopje waar je nu bent oplichten */
 function markeer() {
   const a = document.getElementById("rechts"); if (!a || a.hidden || !koppen.length) return;
