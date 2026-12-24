@@ -8,6 +8,11 @@
 //   - Aantal: `data-aantal` (+ `data-eenheid="taak|taken"`) op het kopje, anders `.tel` in het kopje, anders geteld:
 //     taakrijen (.item, .mkaart) en AI-rijen (.airij) tussen dit kopje en het volgende.
 //   - `data-sprong="Korte naam"` geeft het knopje een eigen naam; `data-sprong="nee"` slaat een kopje over.
+// v244 (Brendan, 24 dec 2026: "binnen het hoofdstuk waar ik in ben, en enkel voor die, ook de onderverdeling naar projecten"):
+//   onder de knop van het kopje waar je nu bent een ingesprongen lijstje met de onderdelen (projecten) erin, met aantal; de
+//   andere kopjes blijven ingeklapt. Onderdelen: `.aiprojkop` (AI-scherm), `[data-subkop]`, of een h2/h3 met `data-subvan="<id>"`
+//   die direct volgt op het kopje met `data-proj="<id>"` (Taken: deelprojecten onder hun hoofdproject). Minstens twee, anders niets.
+//   Twee keer hetzelfde project in één hoofdstuk (bijv. 'Mee bezig' en 'Klaar om opgepakt') = één knopje, aantallen opgeteld.
 // Alleen in beeld op brede schermen (CSS: body.metrechts + min-width); op telefoon en tablet verandert er niets.
 // Puur weergave: leest alleen wat al op het scherm staat, schrijft niets in de gegevens.
 
@@ -27,12 +32,15 @@ export function rechtsBlok(b) {
 let gekozen = null;   // knop waar je net op drukte: { i, naam, tot, y }
 let koppen = [];   // de kopjes van het scherm bij de laatste keer tekenen (index = data-rsprong)
 const RIJEN = ".item, .mkaart, .airij";
+const SUBKOP = ".aiprojkop, [data-subkop]";
+const voor = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);   // b staat na a
 
 /** Leesbare naam van een kopje: zonder knoppen, tellers en hints erin */
 export function kopNaam(h) {
   if (h.dataset.sprong && h.dataset.sprong !== "nee") return h.dataset.sprong.slice(0, 48);
+  if (h.dataset.subkop && h.dataset.subkop !== "ja") return h.dataset.subkop.slice(0, 48);
   const c = h.cloneNode(true);
-  c.querySelectorAll("button, select, input, .knop, .tel, small, .hint, .spraaklees, .tag, .aiv-badge").forEach(x => x.remove());
+  c.querySelectorAll("button, select, input, .knop, .tel, small, .hint, .spraaklees, .tag, .aiv-badge, [data-subkop-nee]").forEach(x => x.remove());
   const t = c.textContent.replace(/\s+/g, " ").replace(/\s*→\s*$/, "").trim();
   return t.length > 48 ? t.slice(0, 46) + "…" : t;
 }
@@ -43,11 +51,11 @@ export function zoekKoppen(main) {
   if (!main) return [];
   const hs = [...main.querySelectorAll("h2, h3")].filter(h => h.dataset.sprong !== "nee" && !h.closest("dialog, .aiv-voet, [data-sprong-nee]") && zichtbaar(h) && kopNaam(h));
   const rijen = [...main.querySelectorAll(RIJEN)].filter(r => !r.parentElement?.closest(RIJEN));   // geen rijen in rijen
-  return hs.map((h, i) => {
+  const alle = hs.map((h, i) => {
     let aantal = null, eenheid = "";
     if (h.dataset.aantal != null && h.dataset.aantal !== "") { aantal = +h.dataset.aantal; eenheid = h.dataset.eenheid || ""; }
     else {
-      const tel = h.querySelector(".tel");
+      const tel = h.querySelector(".tel") || h.parentElement?.closest(".groepkop")?.querySelector(":scope > .tel");   // v244: ook het getal naast het kopje (Taken)
       if (tel && /^\d+$/.test(tel.textContent.trim())) { aantal = +tel.textContent.trim(); eenheid = "taak|taken"; }
       else {
         const volgende = hs[i + 1];
@@ -58,6 +66,32 @@ export function zoekKoppen(main) {
     }
     return { el: h, naam: kopNaam(h), aantal: Number.isFinite(aantal) ? aantal : null, eenheid };
   });
+  // v244: deelprojecten (data-subvan) die direct onder hun hoofdproject staan, worden een onderdeel van dat kopje
+  const top = [];
+  for (const k of alle) {
+    const van = k.el.dataset.subvan, ouder = top.at(-1);
+    if (van && ouder && (ouder.el.dataset.proj === van)) (ouder.subs ||= []).push({ el: k.el, naam: k.naam, aantal: k.aantal });
+    else top.push(k);
+  }
+  // onderdelen (projectkopjes) tussen elk kopje en het volgende
+  const subkoppen = [...main.querySelectorAll(SUBKOP)].filter(s => !s.closest("dialog, [data-sprong-nee]") && zichtbaar(s));
+  top.forEach((k, i) => {
+    const volgende = top[i + 1]?.el;
+    const binnen = subkoppen.filter(s => voor(k.el, s) && (!volgende || voor(s, volgende)));
+    const lijst = [...(k.subs || [])];
+    binnen.forEach((s, j) => {
+      const naam = kopNaam(s); if (!naam) return;
+      const tot = binnen[j + 1] || volgende;
+      // het getal dat er op de pagina bij staat (data-aantal, of <small class="hint">/.tel in het kopje); anders de rijen tellen
+      const h = s.dataset.aantal ?? s.querySelector(":scope > small.hint, :scope > .tel")?.textContent.trim();
+      let n = /^\d+$/.test(String(h ?? "")) ? +h : rijen.filter(r => voor(s, r) && (!tot || voor(r, tot))).length;
+      const zelfde = lijst.find(x => x.naam === naam);
+      if (zelfde) { if (n != null) zelfde.aantal = (zelfde.aantal || 0) + n; }
+      else lijst.push({ el: s, naam, aantal: Number.isFinite(n) ? n : null });
+    });
+    k.subs = lijst.length >= 2 ? lijst : [];
+  });
+  return top;
 }
 /** "4 taken" / "1 taak" (eenheid "enkelvoud|meervoud") */
 export function aantalTekst(n, eenheid) {
@@ -69,8 +103,11 @@ export function aantalTekst(n, eenheid) {
 function sprongBlok() {
   if (koppen.length < 2) return "";
   return { titel: "Op deze pagina", klasse: "rsprong", html: `<div class="rsprongen">${koppen.map((k, i) =>
-    `<button type="button" class="rsprongknop" data-rsprong="${i}" title="Naar ${esc(k.naam)}"><span class="rsnaam">${esc(k.naam)}</span>${k.aantal != null
-      ? `<span class="rsaantal${k.aantal ? "" : " nul"}">${esc(aantalTekst(k.aantal, k.eenheid))}</span>` : ""}</button>`).join("")}</div>` };
+    `<button type="button" class="rsprongknop" data-rsprong="${i}" title="Naar ${esc(k.naam)}"${k.subs.length ? ` aria-expanded="false" aria-controls="rsubs${i}"` : ""}><span class="rsnaam">${esc(k.naam)}</span>${k.aantal != null
+      ? `<span class="rsaantal${k.aantal ? "" : " nul"}">${esc(aantalTekst(k.aantal, k.eenheid))}</span>` : ""}</button>${k.subs.length
+      ? `<div class="rsubs" id="rsubs${i}" data-rsubsvan="${i}" role="group" aria-label="Projecten in ${esc(k.naam)}" hidden>${k.subs.map((s, j) =>
+        `<button type="button" class="rsubknop" data-rsub="${i}.${j}" title="Naar ${esc(s.naam)}"><span class="rsnaam">${esc(s.naam)}</span>${s.aantal != null
+          ? `<span class="rsaantal klein${s.aantal ? "" : " nul"}">${esc(String(s.aantal))}</span>` : ""}</button>`).join("")}</div>` : ""}`).join("")}</div>` };
 }
 rechtsBlok({ id: "sprong", volgorde: 10, maak: sprongBlok });
 
@@ -81,7 +118,8 @@ export function tekenRechts(v, main) {
   const a = document.getElementById("rechts"); if (!a) return;
   if (!isBreed()) { if (!a.hidden) { a.hidden = true; a.innerHTML = ""; } document.body.classList.remove("metrechts"); koppen = []; return; }
   koppen = zoekKoppen(main);
-  if (gekozen) { const i = koppen.findIndex(k => k.naam === gekozen.naam); if (i < 0) gekozen = null; else gekozen.i = i; }   // opnieuw getekend: zelfde kopje, anders vergeten
+  if (gekozen) { const i = koppen.findIndex(k => k.naam === gekozen.naam); if (i < 0) gekozen = null; else { gekozen.i = i;
+    if (gekozen.subNaam != null) { const j = koppen[i].subs.findIndex(s => s.naam === gekozen.subNaam); gekozen.sub = j < 0 ? null : j; } } }   // opnieuw getekend: zelfde kopje, anders vergeten
   const delen = [];
   for (const b of blokken) {
     let r = ""; try { r = b.maak(v); } catch (e) { console.error("rechter kolom", b.id, e); }
@@ -106,12 +144,23 @@ function markeer() {
   if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) {
     for (let i = koppen.length - 1; i >= 0; i--) { const r = koppen[i].el.getBoundingClientRect(); if (r.top < innerHeight) { actief = Math.max(actief, i); break; } }
   }
+  // v244: het onderdeel (project) binnen dat kopje waar je bent (hetzelfde: het laatst boven de grens; helemaal onderaan: het laatste in beeld)
+  const subs = koppen[actief]?.subs || [];
+  let sub = -1; beste = -Infinity;
+  subs.forEach((s, j) => { const t = s.el.isConnected ? s.el.getBoundingClientRect().top : Infinity; if (t <= grens && t > beste) { beste = t; sub = j; } });
+  if (subs.length && innerHeight + scrollY >= document.documentElement.scrollHeight - 4) {
+    for (let j = subs.length - 1; j >= 0; j--) { if (subs[j].el.getBoundingClientRect().top < innerHeight) { sub = Math.max(sub, j); break; } }
+  }
   // net op een knop gedrukt: die blijft oplichten tot je zelf verder scrolt (bij twee kolommen naast elkaar staan er soms twee kopjes bovenin)
   if (gekozen && koppen[gekozen.i]) {
     if (Date.now() < gekozen.tot) gekozen.y = scrollY;
-    if (Math.abs(scrollY - gekozen.y) < 40) actief = gekozen.i; else gekozen = null;
+    if (Math.abs(scrollY - gekozen.y) < 40) { if (actief !== gekozen.i) sub = -1; actief = gekozen.i; if (gekozen.sub != null) sub = gekozen.sub; } else gekozen = null;
   }
-  a.querySelectorAll("[data-rsprong]").forEach(b => { const aan = +b.dataset.rsprong === actief; b.classList.toggle("actief", aan); if (aan) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current"); });
+  const zet = (b, aan) => { b.classList.toggle("actief", aan); if (aan) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current"); };
+  a.querySelectorAll("[data-rsprong]").forEach(b => { const aan = +b.dataset.rsprong === actief; zet(b, aan); if (b.hasAttribute("aria-expanded")) b.setAttribute("aria-expanded", String(aan)); });
+  // alleen het lijstje van het kopje waar je bent staat open; de rest blijft ingeklapt
+  a.querySelectorAll("[data-rsubsvan]").forEach(l => { l.hidden = +l.dataset.rsubsvan !== actief; });
+  a.querySelectorAll("[data-rsub]").forEach(b => { const [i, j] = b.dataset.rsub.split(".").map(Number); zet(b, i === actief && j === sub); });
 }
 let rafM = 0;
 function laterMarkeren() { if (!rafM) rafM = requestAnimationFrame(() => { rafM = 0; markeer(); }); }
@@ -126,6 +175,16 @@ export function springNaar(el) {
 
 if (typeof document !== "undefined") {
   document.addEventListener("click", (e) => {
+    const s = e.target.closest?.("#rechts [data-rsub]");
+    if (s) {
+      e.preventDefault();
+      const [i, j] = s.dataset.rsub.split(".").map(Number), k = koppen[i];
+      if (!k?.subs[j]) return;
+      gekozen = { i, naam: k.naam, sub: j, subNaam: k.subs[j].naam, tot: Date.now() + 1500, y: scrollY };
+      springNaar(k.subs[j].el);
+      markeer();
+      return;
+    }
     const b = e.target.closest?.("#rechts [data-rsprong]"); if (!b) return;
     e.preventDefault();
     gekozen = { i: +b.dataset.rsprong, naam: koppen[+b.dataset.rsprong]?.naam, tot: Date.now() + 1500, y: scrollY };

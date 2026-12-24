@@ -1,6 +1,10 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 244, "datum": "2026-12-24", "wijzigingen": [
+      "Rechter kolom (groot scherm): onder het kopje waar je nu bent zie je ingesprongen de projecten in dat stuk, met het aantal erbij. Klik erop om er direct heen te gaan. Bijvoorbeeld op het AI-scherm bij Ter beoordeling: per project. Alleen bij het kopje waar je bent; de andere blijven ingeklapt.",
+      "Bij Taken (per project) staan deelprojecten zo onder hun hoofdproject."
+    ] },
     { "v": 243, "datum": "2026-12-24", "wijzigingen": [
       "Op een groot scherm (vanaf ongeveer 1360 pixels breed) staat rechts een nieuwe kolom met wat je snel wilt zien. Bovenin: knoppen naar elk kopje van de pagina (bijvoorbeeld op Vandaag: Doen, Anderen wachten op jou, Deadlines), met het aantal erbij, zoals \"4 taken\". Het kopje waar je bent, licht op.",
       "Daaronder het gebruik van je AI-agents: per agent de meters (bijvoorbeeld 5 uur en week, of tokens over), een limiet als die bereikt is en hoeveel taken bezig of te beoordelen zijn. Met 'Alle details' ga je naar Gebruik en limieten op het AI-scherm.",

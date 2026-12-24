@@ -1447,7 +1447,7 @@ body.welkomopen{overflow:hidden}
   body.metrechts .rkolom>*{max-width:400px}
   body.metrechts .rkolom:not([hidden]){display:flex;flex-direction:column;gap:14px;grid-column:3;position:sticky;top:53px;height:calc(100vh - 53px);overflow-y:auto;overscroll-behavior:contain;padding:18px 14px 90px;border-left:1px solid var(--rand);background:var(--bg2);box-sizing:border-box;scrollbar-width:thin}
   body.metrechts .fab{right:calc(max(280px, 100vw - 1500px) + 24px)}
-  #main :is(h2,h3){scroll-margin-top:70px}
+  #main :is(h2,h3,.aiprojkop,[data-subkop]){scroll-margin-top:70px}
 }
 .rblok{min-width:0}
 .rkop{font-size:11.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--meta);margin:0 0 8px;font-weight:700}
@@ -1458,6 +1458,13 @@ body.welkomopen{overflow:hidden}
 .rsnaam{flex:1;min-width:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .rsaantal{flex:none;font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--kaart2);color:var(--tekst);border:1px solid var(--rand);white-space:nowrap}
 .rsaantal.nul{opacity:.55;font-weight:400}
+/* v244: projecten binnen het kopje waar je bent (ingesprongen, alleen bij het actieve kopje) */
+.rsubs{display:flex;flex-direction:column;gap:2px;margin:0 0 4px 14px;padding-left:8px;border-left:2px solid var(--rand)}
+.rsubs[hidden]{display:none}
+.rsubknop{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:1px solid transparent;background:none;color:var(--tekst);border-radius:7px;padding:4px 8px;cursor:pointer;font:inherit;font-size:12.5px;line-height:1.25}
+.rsubknop:hover{border-color:var(--accent)}
+.rsubknop.actief{background:var(--kaart);border-color:var(--rand);box-shadow:inset 2px 0 0 var(--accent2,var(--accent))}
+.rsaantal.klein{font-size:11px;padding:0 7px}
 .ragent{padding:8px 10px;border:1px solid var(--rand);border-radius:10px;background:var(--kaart);margin-bottom:6px;font-size:13px}
 .ragentkop{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px}
 .rstaat{margin-left:auto;font-size:12px}
