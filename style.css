@@ -1439,3 +1439,35 @@ body.welkomopen{overflow:hidden}
 .voorjouinvoer>.knop{margin-left:auto}
 .aideel li.voorjoudeel{color:#b85f12}
 .voorjoubalk{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:-4px 0 4px}
+
+/* ---- v243: rechter kolom op grote schermen (js/rechts.js) ---- */
+.rkolom{display:none}
+@media (min-width:1360px){
+  body.metrechts{grid-template-columns:200px minmax(0,1300px) minmax(280px,1fr)}
+  body.metrechts .rkolom>*{max-width:400px}
+  body.metrechts .rkolom:not([hidden]){display:flex;flex-direction:column;gap:14px;grid-column:3;position:sticky;top:53px;height:calc(100vh - 53px);overflow-y:auto;overscroll-behavior:contain;padding:18px 14px 90px;border-left:1px solid var(--rand);background:var(--bg2);box-sizing:border-box;scrollbar-width:thin}
+  body.metrechts .fab{right:calc(max(280px, 100vw - 1500px) + 24px)}
+  #main :is(h2,h3){scroll-margin-top:70px}
+}
+.rblok{min-width:0}
+.rkop{font-size:11.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--meta);margin:0 0 8px;font-weight:700}
+.rsprongen{display:flex;flex-direction:column;gap:4px}
+.rsprongknop{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:1px solid var(--rand);background:var(--kaart);color:var(--tekst);border-radius:9px;padding:7px 10px;cursor:pointer;font:inherit;font-size:13.5px;line-height:1.25}
+.rsprongknop:hover{border-color:var(--accent)}
+.rsprongknop.actief{background:var(--kaart2);box-shadow:inset 3px 0 0 var(--accent2,var(--accent))}
+.rsnaam{flex:1;min-width:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.rsaantal{flex:none;font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--kaart2);color:var(--tekst);border:1px solid var(--rand);white-space:nowrap}
+.rsaantal.nul{opacity:.55;font-weight:400}
+.ragent{padding:8px 10px;border:1px solid var(--rand);border-radius:10px;background:var(--kaart);margin-bottom:6px;font-size:13px}
+.ragentkop{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px}
+.rstaat{margin-left:auto;font-size:12px}
+.rwacht{color:#d9a03f}
+.rmeter{display:grid;grid-template-columns:52px 1fr auto;align-items:center;gap:2px 8px;margin:3px 0}
+.rmeter .aimeter{width:100%;margin:0}
+.rmeter .aimeter.onzeker{opacity:.5}
+.rmnaam{color:var(--meta);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rmwaarde{font-size:12.5px;white-space:nowrap}
+.rmhint{grid-column:2/-1;font-size:11px;margin-top:-2px}
+.rtaken,.rgeen{font-size:12px;margin-top:2px}
+.rmeer{font-size:12.5px;display:inline-block;margin-top:2px}
+@media print{.rkolom{display:none!important}}

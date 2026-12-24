@@ -1,6 +1,11 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 243, "datum": "2026-12-24", "wijzigingen": [
+      "Op een groot scherm (vanaf ongeveer 1360 pixels breed) staat rechts een nieuwe kolom met wat je snel wilt zien. Bovenin: knoppen naar elk kopje van de pagina (bijvoorbeeld op Vandaag: Doen, Anderen wachten op jou, Deadlines), met het aantal erbij, zoals \"4 taken\". Het kopje waar je bent, licht op.",
+      "Daaronder het gebruik van je AI-agents: per agent de meters (bijvoorbeeld 5 uur en week, of tokens over), een limiet als die bereikt is en hoeveel taken bezig of te beoordelen zijn. Met 'Alle details' ga je naar Gebruik en limieten op het AI-scherm.",
+      "Op telefoon en tablet verandert er niets."
+    ] },
     { "v": 242, "datum": "2026-12-24", "wijzigingen": [
       "AI-link: een oud venster of een apparaat dat net uit de slaapstand komt (met gegevens van eerder) zette de AI-link terug naar die oude stand. Berichten van de agent en van jou leken dan niet aangekomen. Nu schrijft zo'n venster de link pas als zijn gegevens bij zijn, en zet een bijgewerkt venster een teruggezette link binnen een minuut weer goed.",
       "Een venster dat achterloopt, verwerkt de berichten van de agent bij die taak ook pas als het bij is. Zo kan het je nieuwere berichten niet meer overschrijven."
