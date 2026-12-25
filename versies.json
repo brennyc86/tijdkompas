@@ -1,6 +1,11 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 252, "datum": "2026-12-25", "wijzigingen": [
+      "Typen in een antwoord aan een agent blijft stabiel: werkte Tijdkompas ondertussen iets bij (synchronisatie, een bericht van een agent), dan sprong de cursor soms weg na een paar woorden. Het vak waarin je typt blijft nu gewoon staan, met je tekst en cursor.",
+      "↩ Terug bij een taak ter beoordeling: de cursor staat meteen in het berichtvak (op de telefoon gaat het toetsenbord direct open) en het venster springt niet meer heen en weer.",
+      "Na versturen is het antwoordvak leeg en gaat het toetsenbord weg."
+    ] },
     { "v": 251, "datum": "2026-12-25", "wijzigingen": [
       "Testomgeving: v249 (berichten van een AI-agent raken niet meer kwijt) samen met v250 (de balk onderin op de telefoon reageert weer altijd op één tik)."
     ] },

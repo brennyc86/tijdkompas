@@ -817,6 +817,54 @@ try { document.getElementById("nav")?.addEventListener("scroll", navRanden, { pa
   });
 })();
 let navGetoond = null;   // v250: voor welke pagina de onderbalk al naar de actieve knop schoof
+/** v252: de pagina opnieuw opbouwen zonder het veld te vervangen waarin je typt. Eerst werd main.innerHTML in één keer vervangen
+ *  en de cursor daarna in het nieuwe veld 'teruggezet'. Op een telefoon gaat dan het toetsenbord dicht of raakt de woordsuggestie
+ *  zijn woord kwijt, en stond hetzelfde veld twee keer op de pagina, dan kwam de cursor in het verkeerde. Nu blijven het veld met
+ *  de cursor en zijn voorouders staan; alles eromheen wordt vervangen door de nieuwe opbouw (zelfde uitkomst als innerHTML).
+ *  Lukt het niet (veld bestaat niet meer, andere opbouw), dan gewoon innerHTML. Geeft het behouden veld terug (of null). */
+const BEHOUD_SLEUTELS = ["id", "name", "data-aiantwoord", "data-aichattekst", "data-voorjoutekst", "data-concept"];
+function veldSleutel(el) {
+  const delen = BEHOUD_SLEUTELS.filter(a => el.hasAttribute(a)).map(a => `[${a}="${CSS.escape(el.getAttribute(a))}"]`);
+  return delen.length ? el.tagName.toLowerCase() + delen.join("") : "";
+}
+function zetInhoud(root, html) {
+  const f = document.activeElement;
+  const typt = f && f !== root && root.contains(f) && f.matches?.("textarea,input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]),select,[contenteditable=true]");
+  if (!typt) { root.innerHTML = html; return null; }
+  try {
+    const tpl = document.createElement("template"); tpl.innerHTML = html;
+    const nieuw = tpl.content;
+    // tegenhanger in de nieuwe opbouw: zelfde sleutel en hetzelfde volgnummer (staat hetzelfde veld er twee keer, dan het goede)
+    const sl = veldSleutel(f);
+    let n = null;
+    if (sl) { const i = [...root.querySelectorAll(sl)].indexOf(f); n = nieuw.querySelectorAll(sl)[i] || null; }
+    if (!n) {   // geen sleutel: zelfde plek in de opbouw
+      const pad = []; for (let e = f; e !== root; e = e.parentElement) pad.unshift([...e.parentElement.children].indexOf(e));
+      n = pad.reduce((e, i) => e?.children?.[i] || null, nieuw);
+      if (n && n.tagName !== f.tagName) n = null;
+    }
+    if (!n) { root.innerHTML = html; return null; }
+    const oud = [], nw = [];
+    for (let e = f; e !== root; e = e.parentElement) oud.push(e);
+    for (let e = n; e && e !== nieuw; e = e.parentNode) nw.push(e);
+    // andere opbouw, of een voorouder met eigen luisteraars (sleepkaartjes): dan gewoon zoals vroeger
+    if (oud.length !== nw.length || oud.some((e, i) => e.tagName !== nw[i].tagName || e.classList?.contains("kaartje"))) { root.innerHTML = html; return null; }
+    let oo = root, no = nieuw;
+    for (let i = oud.length - 1; i >= 0; i--) {
+      const o = oud[i], w = nw[i];
+      for (const k of [...oo.childNodes]) if (k !== o) oo.removeChild(k);
+      const voor = [], na = []; let gezien = false;
+      for (const k of [...no.childNodes]) { if (k === w) { gezien = true; continue; } (gezien ? na : voor).push(k); }
+      o.before(...voor); o.after(...na);
+      if (i > 0) {   // voorouders: attributen gelijk aan de nieuwe opbouw (het veld zelf houdt alles, ook hoogte en waarde)
+        for (const a of [...o.attributes]) if (!w.hasAttribute(a.name)) o.removeAttribute(a.name);
+        for (const a of [...w.attributes]) if (o.getAttribute(a.name) !== a.value) o.setAttribute(a.name, a.value);
+      }
+      oo = o; no = w;
+    }
+    return f;
+  } catch (e) { console.error(e); root.innerHTML = html; return null; }
+}
 let opslagGetekend = "";   // v228: stand van de melding over je eigen opslag bij de laatste weergave (opslagSleutel)
 function render() {
   deelKoppelingen();
@@ -833,7 +881,7 @@ function render() {
   const scroll = window.scrollY;
   const inv = $("#bsInvoer"), bsTekst = inv?.value, bsFocus = inv && document.activeElement === inv, bsPos = inv?.selectionStart;
   // half getypte antwoorden aan een AI-agent (op Vandaag) niet kwijtraken bij het verversen
-  const antw = $$("[data-aiantwoord]", main).map(t => ({ id: t.dataset.aiantwoord, w: t.value, f: document.activeElement === t, p: t.selectionStart })).filter(x => x.w || x.f);
+  const antw = $$("[data-aiantwoord]", main).map(t => ({ id: t.dataset.aiantwoord, i: $$(`[data-aiantwoord="${CSS.escape(t.dataset.aiantwoord)}"]`, main).indexOf(t), w: t.value, f: document.activeElement === t, p: t.selectionStart })).filter(x => x.w || x.f);
   // Een fout in één onderdeel mag de pagina niet laten 'hangen' (knop wel gekleurd, maar je bleef op de vorige pagina):
   // dan de pagina tóch tonen met een melding wat er misging, zodat het te herstellen is.
   let banner = "", inhoud = "";
@@ -846,14 +894,16 @@ function render() {
     if (!render.gemeld?.[v + tekst]) { render.gemeld = { ...(render.gemeld || {}), [v + tekst]: 1 }; setTimeout(() => { toast.vast = true; waarschuw(`Pagina „${v}” kon niet worden opgebouwd: ${tekst} (${plek})`); }, 0); }
   }
   // v185: onder elke pagina: gemaakt met AI, met de AI-verklaring (AI-verordening art. 50)
-  main.innerHTML = banner + inhoud + `<footer class="aiv-voet"><span class="aiv-badge" aria-hidden="true">AI (KI)</span> Gemaakt met AI · <a href="ai-verklaring.html" target="_blank" rel="noopener">AI-verklaring</a> · <a href="privacy.html" target="_blank" rel="noopener">Privacy</a></footer>`;
+  const behouden = zetInhoud(main, banner + inhoud + `<footer class="aiv-voet"><span class="aiv-badge" aria-hidden="true">AI (KI)</span> Gemaakt met AI · <a href="ai-verklaring.html" target="_blank" rel="noopener">AI-verklaring</a> · <a href="privacy.html" target="_blank" rel="noopener">Privacy</a></footer>`);
   main.dataset.scherm = v;   // v248: welk scherm er nu echt staat (naarAiTaak wacht hierop)
   zetTerug(main);
   vulStemKeuzes(main);
   try { tekenRechts(v, main); } catch (e) { console.error(e); }   // v243: rechter kolom (alleen op een groot scherm)
-  for (const a of antw) { const t = main.querySelector(`[data-aiantwoord="${CSS.escape(a.id)}"]`); if (t) { t.value = a.w; if (a.f) { t.focus(); try { t.setSelectionRange(a.p, a.p); } catch {} } } }
+  // half getypte antwoorden terug in het veld met hetzelfde volgnummer (hetzelfde veld kan twee keer op de pagina staan);
+  // het veld waarin je typt is (meestal) gewoon blijven staan: dan niets aan doen
+  for (const a of antw) { const t = $$(`[data-aiantwoord="${CSS.escape(a.id)}"]`, main)[a.i]; if (!t || t === behouden) continue; t.value = a.w; if (a.f) { t.focus(); try { t.setSelectionRange(a.p, a.p); } catch {} } }
   conceptVul(main);   // v184: bewaarde concept-antwoorden terug, ✓ Gelezen uit zolang er tekst staat
-  if (v === "boodschappen" && inv) { const n = $("#bsInvoer"); if (n) { n.value = bsTekst; if (bsFocus) { n.focus(); try { n.setSelectionRange(bsPos, bsPos); } catch {} } } }
+  if (v === "boodschappen" && inv) { const n = $("#bsInvoer"); if (n && n !== behouden) { n.value = bsTekst; if (bsFocus) { n.focus(); try { n.setSelectionRange(bsPos, bsPos); } catch {} } } }
   markeerFocus(main);
   if (v === "matrix") activeerSlepen();
   if (v === "vandaag") zetDagScroll();
@@ -1943,13 +1993,18 @@ const heropenKnop = (c) => { const v = isAi(c) ? voorAfVan(c) : null; return v ?
 function aiTerug(x) {
   if (!x) return;
   if (!(dlg.open && $$(".aigesprek [data-aichatstuur]", dlg).some(b => b.dataset.aichatstuur === x.id))) openEditor(x);
-  setTimeout(() => naarBerichtvak(dlg), 0);
+  // v252: meteen (nog binnen je tik) de cursor in het berichtvak: dan opent het toetsenbord van een telefoon direct, in plaats van
+  // dat je nog een keer in het vak moest tikken terwijl het venster nog aan het scrollen was
+  if (!naarBerichtvak(dlg)) setTimeout(() => naarBerichtvak(dlg), 0);
 }
 /** Naar het berichtvak van het AI-gesprek in een venster scrollen en de cursor erin zetten */
 function naarBerichtvak(root) {
-  const vak = $(".aigesprek [data-aichattekst]", root); if (!vak) return;
-  vak.scrollIntoView({ behavior: "smooth", block: "center" });
+  const vak = $(".aigesprek [data-aichattekst]", root); if (!vak) return false;
   try { vak.focus({ preventScroll: true }); } catch { vak.focus(); }
+  // v252: op een aanraakscherm niet vloeiend: dat liep door het opkomende toetsenbord heen en liet het venster heen en weer springen
+  const aanraak = matchMedia("(pointer: coarse)").matches;
+  vak.scrollIntoView({ behavior: aanraak ? "auto" : "smooth", block: "center" });
+  return true;
 }
 /** Stuurt een bericht van jou deze taak terug? Ja als de agent hem ter beoordeling zette (klaar meldde) en hij nog niet is goedgekeurd */
 /** Wie dit schrijft of toewijst (T2): je eigen inlog. Zonder inlog niets (dan telt het als oud bericht in je eigen lijst). */
@@ -5742,6 +5797,7 @@ function openEditor(item, standaard = {}, { terug = null, naNieuw = null } = {})
         // teruggestuurd: de agent werkt er weer aan, dus het venster gaat meteen dicht. Wat je hierin al had aangepast,
         // wordt eerst bewaard (zoals bij Opslaan); de melding komt daarna (anders verdwijnt hij met het venster)
         const melding = `↩ „${x.titel}” teruggestuurd naar ${agentNaam(aiAgent(x))} met je bericht`;
+        veld?.blur();   // v252: eerst het toetsenbord weg, dan pas het venster dicht (anders verschoof de pagina eronder)
         dlg.close(!nieuw && c.titel ? "ok" : "");
         setTimeout(() => toast(melding), 30); return;
       }
@@ -8024,7 +8080,8 @@ async function hoofdKlik(e) {
   if (aia) {
     const x = aiItem(aia.dataset.aiantwoordstuur, aia.dataset.aitype), veld = aia.closest(".aiinvoer")?.querySelector("textarea");
     const hoe = aiBericht(x, veld?.value);
-    if (hoe) { toast(hoe === "terug" ? `↩ „${x.titel}” teruggestuurd naar ${agentNaam(aiAgent(x))} met je bericht` : `Antwoord verstuurd naar ${agentNaam(aiAgent(x))}`); render(); } else veld?.focus();
+    // v252: verstuurd = veld leeg en toetsenbord weg (op een iPhone bleef de cursor anders in het veld staan, met de verstuurde tekst)
+    if (hoe) { if (veld) { veld.value = ""; veld.blur(); } toast(hoe === "terug" ? `↩ „${x.titel}” teruggestuurd naar ${agentNaam(aiAgent(x))} met je bericht` : `Antwoord verstuurd naar ${agentNaam(aiAgent(x))}`); render(); } else veld?.focus();
     return;
   }
   const aik = e.target.closest("[data-aigoed],[data-aiterug],[data-aiopen]");
