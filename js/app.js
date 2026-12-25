@@ -39,7 +39,7 @@ import { geheimStaat, opGeheimen, startGeheimen, kopieerNaarKluis, wissenMag, wi
 import { profielMag, isHoofdHier, opslagOpties, hoofdopslag, verbindingVoor, toegangStand, toegangNodig, toegangStaat, geefToegang, trekToegangIn, wachtrij, verwerkRij, rijOpruimen, famKluis, famKluisWachtwoord, kiesHoofdopslag, startProfiel, opProfiel, verhuisStand, verhuisVergeet } from "./profiel.js";   // v212: koppelen fase 2/3 (hoofdopslag, toegang, wachtrij)
 import { familieControle } from "./geheimen.js";
 import { kluis, kluisStart, kluisMaak, kluisOpen, kluisDicht, kluisVernieuw, kluisWachtwoordZet, kluisZonderWachtwoord, kluisOpnieuw, itemErbij, itemWeg, itemWaarde, neemOver, opKluis, SOORTEN as KLUISSOORTEN } from "./kluis.js";   // v201: sleutelkluis
-import { aiLinkNu, aiAchterVoor, appStaat, laadFouten, allesEchtGeladen, alleAgenten, aiSein, seinVastleggen, aiLijstMag, aiGedeeldAan, lijstAlleenFamilie, aiLater, aiSnel, seinWachtVoor, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieBotsKeuzes, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, losVanHoofd, losVanHoofdMogelijk, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink, inlogHaak, wachtendBewijs,
+import { nuOpgeslagen, aiLinkNu, aiAchterVoor, appStaat, laadFouten, allesEchtGeladen, alleAgenten, aiSein, seinVastleggen, aiLijstMag, aiGedeeldAan, lijstAlleenFamilie, aiLater, aiSnel, seinWachtVoor, aiBijwerken, aiStand, aiUrl, aiMeldingen, aiMeldingWeg, aiWeg, aiMag, familieBezetRuw, familieRegels, familieLijstInst, familieBotsKeuzes, familieVoorMij, emailVan, feedsLater, feedsBijwerken, feedStand, feedUrl, feedWeg, nieuweFeedSleutel, feedBlokken, cloud, cloudStart, cloudIngesteld, opCloud, login, koppelAccount, uitloggen, foutTekst, planSchrijven, accepteer, weiger, ingelogd, isHoofd, voegInlogToe, verwijderInlog, losVanHoofd, losVanHoofdMogelijk, cloudGeladen, familieAgenda, gelinkteInfo, stuurInlogLink, inlogHaak, wachtendBewijs,
          koppel as koppelStaat, vraagKoppelcode, gebruikKoppelcode, beantwoordKoppel, stopKoppelcode, stuurBevestiging, controleerBevestiging } from "./cloud.js";
 familieHaak.agenda = familieAgenda;
 familieHaak.instVan = (o) => (ingelogd() && gelinkteInfo(o)?.inst) || null;
@@ -2517,8 +2517,13 @@ export async function aiVerwerk(bron = null) {
   if (aiBezig || (!bron && (!ingelogd() || !cloudGeladen())) || !alleAgenten().length) return;
   aiBezig = true;
   let iets = false;
+  // v249: wat weg mag, pas weghalen als het toegepaste echt in Firestore staat (zie nuOpgeslagen); geraakt = taken die veranderden
+  const teWissen = [], geraakt = new Set();
   try {
-    for (const t of alleAgenten()) {                 // ook agenten van je gekoppelde accounts: hun meldingen over taken die jij gaf
+    for (const t of alleAgenten()) {
+      // v249: eerst wat al is toegepast als schrijfactie klaarzetten, vóór het volgende await: komt er intussen een snapshot binnen,
+      // dan schrijft bouw() dit eerst weg in plaats van het met de stand uit Firestore te overschrijven (zo raakten meldingen kwijt)
+      if (iets) planSchrijven();                 // ook agenten van je gekoppelde accounts: hun meldingen over taken die jij gaf
       if (t.geheimWeg) continue;                     // v212: koppellink van je gelinkte account staat in zijn kluis en is hier niet te lezen
       let lijst = [];
       try { lijst = await lees(t.id); } catch { continue; }
@@ -2587,7 +2592,7 @@ export async function aiVerwerk(bron = null) {
           const door = String(t.naam + (m.door && m.door !== t.naam ? ` (${m.door})` : "")).slice(0, 60);
           const delen = [nieuwTekst, m.status ? "Status: " + AISTATUS[m.status] : "", m.bericht ? (m.vraag ? "Vraag gesteld (zie gesprek)" : "Bericht (zie gesprek)") : "", typeof m.deeltaken === "string" ? `Deeltaken bijgewerkt (${ai.deeltaken.filter(y => y.klaar).length}/${ai.deeltaken.length} klaar)` : "", vervTekst, m.tekst ? String(m.tekst) : ""].filter(Boolean);
           ai.log = [...ai.log, { id: m.id, t: m.tijd?.toDate?.()?.toISOString?.() || new Date().toISOString(), door, tekst: delen.join(" — ").slice(0, 4000) }].slice(-30);
-          x.ai = ai; iets = true;
+          x.ai = ai; iets = true; geraakt.add(x.id);
           // bestand dat de agent uploadde (via het doorgeefluik): bij de taak zetten, met zijn naam
           if (typeof m.bestand === "string") {
             let bm = null; try { bm = veiligeBestanden([{ ...JSON.parse(m.bestand), van: "ai", door: t.naam, tijd: m.tijd?.toDate?.()?.toISOString?.() || new Date().toISOString() }])[0]; } catch {}
@@ -2604,10 +2609,14 @@ export async function aiVerwerk(bron = null) {
         }
         const leeftijd = Date.now() - (m.tijd?.toDate?.()?.getTime?.() || Date.now());
         if (!verwerkt && leeftijd < 3 * 864e5) continue;   // niet weggooien: hoort bij iets dat dit venster (nog) niet ziet
-        try { await wis(t.id, m.id); } catch {}
+        teWissen.push([t.id, m.id]);
       }
     }
     if (iets) { bewaar(); render(); }
+    // v249: pas weghalen als het in Firestore staat; lukt dat (nog) niet, dan blijven ze liggen en ziet de volgende ronde aan het
+    // logboek (melding-id) dat ze al zijn toegepast. Nooit eeuwig wachten op het weghalen zelf (offline: aiBezig zou vast blijven)
+    if (teWissen.length && await (bron?.opgeslagen || nuOpgeslagen)([...geraakt]))
+      for (const [s, id] of teWissen) { try { await Promise.race([wis(s, id), new Promise(r => setTimeout(r, 10e3))]); } catch {} }
     if (!aiVerwerk.eenKeer) { aiVerwerk.eenKeer = true; if (!iets && huidige() === "vandaag") render(); }
   } finally { aiBezig = false; }
 }

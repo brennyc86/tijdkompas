@@ -108,6 +108,9 @@ jobs:
       - name: Test tabblad dat achterloopt zet de AI-link niet terug (gewone melding komt aan, niets kwijt)
         working-directory: tests
         run: node achterstand.mjs
+      - name: Test melding van een agent raakt nooit kwijt (pas weg als hij opgeslagen is)
+        working-directory: tests
+        run: node melding-veilig.mjs
       - name: Test gelinkte accounts — loskoppelen aan beide kanten
         working-directory: tests
         run: node ontkoppel.mjs

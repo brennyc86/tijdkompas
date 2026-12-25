@@ -1,6 +1,9 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 249, "datum": "2026-12-25", "wijzigingen": [
+      "Berichten van een AI-agent raken niet meer kwijt. Kwam er precies tijdens het verwerken iets binnen van een ander tabblad of apparaat, dan kon een bericht (status, uitleg, vraag) verdwijnen zonder ooit bij de taak te staan. Nu blijft een bericht liggen tot het echt is opgeslagen, en wordt het nooit twee keer toegepast."
+    ] },
     { "v": 248, "datum": "2026-12-24", "wijzigingen": [
       "Klik je rechts op een taak onder een agent, dan kom je nu ook bij een grote afstand in één keer bij de taak, midden in beeld. De omlijning verschijnt pas als hij er echt staat, zodat je hem altijd ziet. Scroll je zelf tijdens het springen, dan stopt het springen."
     ] },

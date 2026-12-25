@@ -122,10 +122,12 @@ export function veiligeAi(a) {
   if (!a || typeof a !== "object" || Array.isArray(a)) return null;
   const deel = (Array.isArray(a.deeltaken) ? a.deeltaken : []).filter(x => x && typeof x.titel === "string" && x.titel.trim()).slice(0, 50)
     .map((x, i) => ({ id: veiligId(x.id) ? x.id : "d" + i, titel: tekst(x.titel, 200).trim(), klaar: !!x.klaar }));
+  // v249: melding-id's uit de brievenbus heten "bus:<id>"; die moeten blijven staan (zo ziet aiVerwerk dat een melding al is toegepast)
+  const mid = (x) => veiligId(x) || (typeof x === "string" && x.startsWith("bus:") && veiligId(x.slice(4))) ? x : "";
   const log = (Array.isArray(a.log) ? a.log : []).filter(x => x && typeof x.tekst === "string").slice(-30)
-    .map(x => ({ id: veiligId(x.id) ? x.id : "", t: tekst(x.t, 40), door: tekst(x.door, 60), tekst: tekst(x.tekst, 4000) }));
+    .map(x => ({ id: mid(x.id), t: tekst(x.t, 40), door: tekst(x.door, 60), tekst: tekst(x.tekst, 4000) }));
   const chat = (Array.isArray(a.chat) ? a.chat : []).filter(x => x && typeof x.tekst === "string" && x.tekst.trim()).slice(-100)
-    .map(x => ({ id: veiligId(x.id) ? x.id : "", t: tekst(x.t, 40), van: x.van === "ai" ? "ai" : "ik", naam: tekst(x.naam, 100), tekst: tekst(x.tekst, 4000), vraag: !!x.vraag,
+    .map(x => ({ id: mid(x.id), t: tekst(x.t, 40), van: x.van === "ai" ? "ai" : "ik", naam: tekst(x.naam, 100), tekst: tekst(x.tekst, 4000), vraag: !!x.vraag,
                  ...(x.van !== "ai" && veiligId(x.uid) ? { uid: x.uid } : {}),   // uid = wie het bericht schreef (T2)
                  // v241: over = bij welk 🖐-taakje dit bericht hoort (titel van de deeltaak, of "#<id>" van een handmatige taak)
                  ...(typeof x.over === "string" && x.over.trim() ? { over: tekst(x.over, 200).trim() } : {}) }));

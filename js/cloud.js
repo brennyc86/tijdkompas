@@ -1691,6 +1691,31 @@ export async function aiWeg(sleutel) {
 }
 
 let schrijfTimer = null;
+let laatsteCommit = Promise.resolve([]);   // v249: de laatste schrijfronde (→ paden die geweigerd werden)
+/** v249: voor aiVerwerk. Wat er in het geheugen veranderde nu meteen naar Firestore, en wachten tot de server het heeft
+ *  (hooguit opslaanHaak.ms). true = staat er; false = (nog) niet: offline, geweigerd, een nieuwere versie, nog niet opgebouwd.
+ *  Een melding van een agent wordt pas weggehaald als dit true is; anders blijft hij liggen en ziet de volgende ronde aan het
+ *  logboek (melding-id) dat hij al is toegepast. Zo raakt een melding nooit kwijt als het tabblad dichtgaat of bevriest. */
+export const opslaanHaak = { ms: 20e3 };   // voor tests
+export async function nuOpgeslagen(ids = null) {
+  if (!cloud.gebruiker) return true;   // zonder account: alleen deze browser
+  if (!gebouwd || schemaStand.teNieuw) return false;
+  clearTimeout(schrijfTimer); schrijfTimer = null;
+  // zoals bouw(): is er iets weggeschreven, dan een opbouw die nog klaarstond (van een eerdere snapshot) overslaan; de snapshot
+  // van deze schrijfactie bouwt straks opnieuw op, mét deze wijziging (anders even de oude stand in beeld)
+  if (schrijfVerschil() > 0) { clearTimeout(bouwTimer); bouwTimer = null; }
+  let klok; const tijd = new Promise(r => { klok = setTimeout(() => r("tijd"), opslaanHaak.ms); });
+  try {
+    const weg = await Promise.race([laatsteCommit, tijd]);
+    // geweigerd: alleen van belang als het om een van deze taken gaat (een andere geweigerde taak houdt de meldingen niet vast)
+    if (weg === "tijd" || weg.some(p => p === "?" || !ids || ids.some(id => p.endsWith("/items/" + id)))) return false;
+    if (typeof F.waitForPendingWrites === "function") {
+      const r = await Promise.race([F.waitForPendingWrites(db).then(() => "ok", () => "fout"), tijd]);
+      if (r !== "ok") return false;
+    }
+    return true;
+  } finally { clearTimeout(klok); }
+}
 export function planSchrijven() {
   if (!cloud.gebruiker || !geladen.lijsten) return;
   clearTimeout(schrijfTimer);
@@ -1836,6 +1861,7 @@ function schrijf(gewenst, oud, opruimen = false) {
   // sub-verzamelingen niet vanzelf weg, en de regels willen dat de lijst nog bestaat zolang je de inhoud weghaalt.
   // Bestanden van weggegooide taken ook weg, vóórdat een hele lijst verdwijnt (het doorgeefluik controleert dat je lid bent)
   let uitslag = { melding: "", paden: new Set() };
+  if (normaal) laatsteCommit = Promise.all(klaar).then(() => geweigerd.map(([[, p]]) => p), () => ["?"]);   // v249: zie nuOpgeslagen
   Promise.all(klaar).then(async () => { uitslag = await verhuizingenAfronden(verhuis, geweigerd); })
     .then(() => Promise.all(bestandenWeg.filter(([pad]) => !geweigerd.some(([[, p]]) => p === pad)).map(([, l, t, ids]) => bestandenOpruimen(l, t, ids).catch(() => {}))))
     .then(() => Promise.all(metInhoud.map(verwijderMetInhoud))).then(() => {
