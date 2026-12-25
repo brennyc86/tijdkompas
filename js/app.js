@@ -786,6 +786,37 @@ function navNaarActief() {
   navRanden();
 }
 try { document.getElementById("nav")?.addEventListener("scroll", navRanden, { passive: true }); window.addEventListener("resize", navRanden); } catch {}
+/** v250: telefoon — een tik op de onderbalk terwijl de pagina nog nagleidt na het scrollen. De browser gebruikt die tik dan
+ *  alleen om het glijden te stoppen en stuurt geen klik, dus je moest nog een keer tikken. De onderbalk staat vast, dus hier
+ *  is een korte tik op een knop (niet verschoven, niet opzij geveegd: dat geeft pointercancel) bedoeld als 'ga hierheen' —
+ *  behalve als de onderbalk zelf nog opzij gleed: dan zet de tik hem alleen stil.
+ *  Komt de gewone klik daarna alsnog, dan doet die niets extra's. */
+(() => {
+  const n = document.getElementById("nav"); if (!n) return;
+  let neer = null, vangKlik = null, geveegd = false, schoof = -1e9;
+  // na zelf opzij vegen (de browser neemt het over: pointercancel) telt elk schuifje van de balk als 'glijdt nog'
+  n.addEventListener("scroll", (e) => { if (geveegd) schoof = e.timeStamp; }, { passive: true });
+  n.addEventListener("pointerdown", (e) => {
+    const a = e.target.closest?.("a[href^='#']");
+    // gleed de onderbalk zelf nog (net opzij geveegd)? Dan is de tik om hem stil te zetten, zoals de browser dat ook doet
+    neer = e.pointerType === "touch" && e.isPrimary && a && e.timeStamp - schoof > 120 ? { a, x: e.clientX, y: e.clientY, t: e.timeStamp, sl: n.scrollLeft } : null;
+    geveegd = false;
+  }, { passive: true });
+  n.addEventListener("pointercancel", () => { neer = null; geveegd = true; }, { passive: true });
+  n.addEventListener("pointerup", (e) => {
+    const w = neer; neer = null;
+    if (!w || e.pointerType !== "touch" || e.target.closest?.("a[href^='#']") !== w.a) return;
+    if (Math.hypot(e.clientX - w.x, e.clientY - w.y) > 12 || Math.abs(n.scrollLeft - w.sl) > 4 || e.timeStamp - w.t > 700) return;
+    const doel = w.a.getAttribute("href");
+    vangKlik = { a: w.a, tot: performance.now() + 800 };
+    if (location.hash !== doel) location.hash = doel;
+  }, { passive: true });
+  n.addEventListener("click", (e) => {
+    const v = vangKlik; vangKlik = null;
+    if (v && v.a === e.target.closest?.("a") && performance.now() < v.tot) e.preventDefault();   // al gedaan bij het loslaten
+  });
+})();
+let navGetoond = null;   // v250: voor welke pagina de onderbalk al naar de actieve knop schoof
 let opslagGetekend = "";   // v228: stand van de melding over je eigen opslag bij de laatste weergave (opslagSleutel)
 function render() {
   deelKoppelingen();
@@ -794,7 +825,9 @@ function render() {
   $$("#nav a").forEach(a => a.classList.toggle("actief", a.dataset.v === v || (v === "afgerond" && a.dataset.v === "taken")));
   document.getElementById("nav")?.classList.toggle("takenopen", v === "taken" || v === "afgerond");
   document.getElementById("kopInst")?.classList.toggle("actief", v === "instellingen");
-  try { navNaarActief(); } catch {}
+  // v250: alleen bij een andere pagina de actieve knop in beeld schuiven. Bij elke andere weergave (synchronisatie, een
+  // AI-melding…) sprong de onderbalk anders terug terwijl je hem net opzij had geschoven, en tikte je op de verkeerde knop.
+  try { if (v !== navGetoond) { navGetoond = v; navNaarActief(); } else navRanden(); } catch {}
   try { const n = aiTelling().totaal, t = document.querySelector("#nav a[data-v='ai'] .navteller"); if (t) t.textContent = n ? String(n) : ""; } catch {}
   try { if (Object.values(d().aiWacht || {}).some(x => x?.soort === "limiet")) aiLimietOnthoud(); } catch {}   // ook als de melding via een ander apparaat binnenkwam
   const scroll = window.scrollY;

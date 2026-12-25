@@ -1,6 +1,11 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 250, "datum": "2026-12-25", "wijzigingen": [
+      "Op de telefoon reageert de balk onderin weer meteen op één tik: ook als de pagina na het scrollen nog doorglijdt.",
+      "Een lange link of een lang pad in een bericht van een agent maakte het AI-scherm breder dan je telefoon; daardoor schoof de balk onderin deels buiten beeld. De tekst breekt nu netjes af.",
+      "Heb je de balk onderin opzij geschoven, dan springt hij niet meer vanzelf terug zodra Tijdkompas iets bijwerkt."
+    ] },
     { "v": 248, "datum": "2026-12-24", "wijzigingen": [
       "Klik je rechts op een taak onder een agent, dan kom je nu ook bij een grote afstand in één keer bij de taak, midden in beeld. De omlijning verschijnt pas als hij er echt staat, zodat je hem altijd ziet. Scroll je zelf tijdens het springen, dan stopt het springen."
     ] },

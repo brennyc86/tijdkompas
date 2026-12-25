@@ -1136,7 +1136,14 @@ td.ainaam{white-space:nowrap}
   dialog #toast{right:12px}
   /* schermtoetsenbord open (zie app.js): onderbalk en ＋ even weg; ze komen terug zodra het toetsenbord weg is */
   body.toetsenbord .nav,body.toetsenbord .fab{visibility:hidden}
+  /* v250: de pagina wordt nooit breder dan het scherm. Eén lange regel zonder spaties (een link of pad in een logregel op het
+     AI-scherm) maakte de pagina anders 1500 px breed: dan werd de vaste onderbalk ook zo breed, schoof hij deels buiten beeld
+     (ook naar onderen) en kwamen tikken na het scrollen niet meer aan. overflow-x op body alleen is niet genoeg (Chrome op
+     Android rekent de breedte dan toch mee); op html wel. hidden als terugval voor oudere browsers, clip waar dat kan. */
+  html{overflow-x:hidden;overflow-x:clip}
 }
+/* v250: lange woorden/links in de laatste logregel van een agent breken af in plaats van de pagina op te rekken */
+.aileesinhoud{overflow-wrap:anywhere}
 
 /* ---------- bekijk-tabblad (bekijk.html, v166): smalle kopbalk + testomgeving in een frame ---------- */
 body.bekijk{display:flex;flex-direction:column;height:100vh;height:100dvh;min-height:0;overflow:hidden}
