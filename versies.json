@@ -1,6 +1,14 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 251, "datum": "2026-12-25", "wijzigingen": [
+      "Testomgeving: v249 (berichten van een AI-agent raken niet meer kwijt) samen met v250 (de balk onderin op de telefoon reageert weer altijd op één tik)."
+    ] },
+    { "v": 250, "datum": "2026-12-25", "wijzigingen": [
+      "Op de telefoon reageert de balk onderin weer meteen op één tik: ook als de pagina na het scrollen nog doorglijdt.",
+      "Een lange link of een lang pad in een bericht van een agent maakte het AI-scherm breder dan je telefoon; daardoor schoof de balk onderin deels buiten beeld. De tekst breekt nu netjes af.",
+      "Heb je de balk onderin opzij geschoven, dan springt hij niet meer vanzelf terug zodra Tijdkompas iets bijwerkt."
+    ] },
     { "v": 249, "datum": "2026-12-25", "wijzigingen": [
       "Berichten van een AI-agent raken niet meer kwijt. Kwam er precies tijdens het verwerken iets binnen van een ander tabblad of apparaat, dan kon een bericht (status, uitleg, vraag) verdwijnen zonder ooit bij de taak te staan. Nu blijft een bericht liggen tot het echt is opgeslagen, en wordt het nooit twee keer toegepast."
     ] },
