@@ -1502,3 +1502,6 @@ body.welkomopen{overflow:hidden}
 @media (prefers-reduced-motion:reduce){.rtbalk i{transition:none}}
 .rmeer{font-size:12.5px;display:inline-block;margin-top:2px}
 @media print{.rkolom{display:none!important}}
+/* v253 goedkeuren en promoten: keuze van het versienummer */
+.promootkeuzes{display:flex;flex-direction:column;gap:6px;margin:10px 0 4px}
+.promootkeuzes [hidden]{display:none!important}

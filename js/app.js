@@ -27,6 +27,7 @@ import { initAdresZoeker } from "./adres.js";
 import { heeftInhoud, accountLeeg, telLokaal, voegSamen } from "./overzetten.js";
 import { leesSchema, volgendeCheck, volgendeMomenten, achterStand, veiligAanhaak, kortMoment, MARGE } from "./aanhaak.js";
 import { testlinkVan, insluitbaar } from "./testlink.js";
+import { stabieleVersie, volgendeVersies, geldigeVersie, heeftVersies } from "./promoten.js";   // v253: goedkeuren en promoten (software met versies)
 import { spraakVak, voorleesKnop, spraakStart, spraakMelding, voorleesInstelling, vulStemKeuzes, voorleesBron } from "./spraak.js";
 import { volledig, opVolledig, startVolledig, controleerAlles as volledigControleren, samenvatting as volledigSamenvatting } from "./volledig.js";   // v221: staat alles in je map?
 import { bestandenKunnen, bestandenToevoegen as bestandenNaarTaak, kvOpenLink, bestandInJeMap, alleenUitMap, staatBijTijdkompas, bestandAccept, grootteTekst, bestandIcoon, bestandOveralWeg, bestandBytes, bestandOpenWijze, bestandenBijwerken, bestandStand, opBestanden, telBestanden, opruimenMag, kopieenOpruimen, mapVoorBestanden, kopieBijTijdkompasNodig, bestandenAuto } from "./bestanden.js";
@@ -1842,7 +1843,9 @@ function aiKlaarKnoppen(x, goedTekst = "✓ Goedkeuren", extra = "") {
   const goed = (test || aiLiveOpen(x)) && !wachtLive
     ? `<button type="button" class="knop klein prim" data-aigoedlive="${x.id}" data-aitype="${x.type}" title="Goedkeuren en ${naam} akkoord geven om het live te zetten; daarmee is de taak voor jou af (${naam} meldt zich alleen nog als het niet lukt)">🚀 <span class="klang">Goedkeuren en live zetten</span><span class="kkort">Goedkeuren + live</span></button>`
     : `${wachtLive ? lk : ""}<button type="button" class="knop klein prim" data-aigoed="${x.id}" data-aitype="${x.type}">${goedTekst}</button>`;
-  return `<div class="aiknoppen">${bekijk}${goed}<button type="button" class="knop klein" data-aiterug="${x.id}" data-aitype="${x.type}">↩ <span class="klang">Terug naar ${naam}</span><span class="kkort">Terug</span></button>${extra ? `<span class="aiknopscheid" aria-hidden="true"></span>${extra}` : ""}</div>`;
+  const promoot = !wachtLive && heeftVersies(x, projectTitelsVan(x))
+    ? `<button type="button" class="knop klein" data-aipromoot="${x.id}" data-aitype="${x.type}" title="Goedkeuren en ${naam} opdracht geven deze versie te promoten tot nieuwe stabiele versie; je kiest zo het versienummer">⬆ <span class="klang">Goedkeuren en promoten</span><span class="kkort">Promoten</span></button>` : "";
+  return `<div class="aiknoppen">${bekijk}${goed}${promoot}<button type="button" class="knop klein" data-aiterug="${x.id}" data-aitype="${x.type}">↩ <span class="klang">Terug naar ${naam}</span><span class="kkort">Terug</span></button>${extra ? `<span class="aiknopscheid" aria-hidden="true"></span>${extra}` : ""}</div>`;
 }
 /** Eén kaart per taak ter beoordeling: titel, agent, wat hij schreef (volledig, met enters en links) en de knoppen */
 function aiKlaarKaart(x) {
@@ -1882,6 +1885,42 @@ function aiGoedLive(x, bevestigd = false) {
   aiStuur(x, "🚀 Zet het live — goedgekeurd; je hoeft niets meer te melden. Lukt het niet, stel dan een vraag.");
   aiGoedkeurenZelf(x, open);
   return true;
+}
+/** v253: titels van het project van x en alle bovenliggende projecten (voor de regel 'BKOS' bij promoten) */
+function projectTitelsVan(x) {
+  const uit = []; let p = x?.type === "project" ? x : x?.project ? project(x.project) : null;
+  for (let i = 0; p && i < 10; i++) { uit.push(String(p.titel || "")); p = p.ouder ? project(p.ouder) : null; }
+  return uit;
+}
+/** v253 "⬆ Goedkeuren en promoten": kies de versie (volgende patch/minor/major van de stabiele versie, of zelf typen); daarna is de
+ *  taak goedgekeurd zoals met ✓ Goedkeuren en krijgt de agent in het gesprek de opdracht "Goedgekeurd en promoten naar <versie>". */
+function aiPromootVenster(x) {
+  if (!x || x.status === "klaar" || !isAi(x)) return;
+  const stabiel = stabieleVersie(x), keuzes = volgendeVersies(stabiel), soort = ["patch", "minor", "major"];
+  dlg2.innerHTML = `<form method="dialog" id="promootForm"><div class="dkop"><h2>⬆ Goedkeuren en promoten</h2><button type="button" class="sluit" data-sluit aria-label="Sluiten">×</button></div>
+    <div class="dlijf"><p style="margin-top:0"><b>${esc(x.titel)}</b></p>
+      <p class="hint" style="margin:0">${stabiel ? `Huidige stabiele versie: <b>${esc(stabiel)}</b>. Naar welke versie promoten?` : "Geen stabiele versie gevonden in de berichten van de agent. Typ het versienummer."}</p>
+      <div class="promootkeuzes">${keuzes.map((v, i) => `<label class="schakel"><input type="radio" name="promootv" value="${esc(v)}"${i === 0 ? " checked" : ""}> <b>${esc(v)}</b> <small class="hint">${soort[i]}</small></label>`).join("")}
+        <label class="schakel"${keuzes.length ? "" : ' hidden'}><input type="radio" name="promootv" value="ander"${keuzes.length ? "" : " checked"}> Ander versienummer…</label>
+        <label class="veld"${keuzes.length ? " hidden" : ""} id="promootAnderVeld">Versienummer<input type="text" id="promootAnder" inputmode="decimal" autocomplete="off" placeholder="bv. 0.2.6" maxlength="40"></label></div>
+      <p class="hint" id="promootFout" style="margin:0;color:var(--rood,#c00)" hidden>Dat is geen geldig versienummer (bv. 0.2.6).</p></div>
+    <div class="dvoet"><div class="rechts"><button type="button" class="knop" data-sluit>Annuleren</button><button type="button" class="knop prim" data-promootok>⬆ Goedkeuren en promoten</button></div></div></form>`;
+  const anderVeld = $("#promootAnderVeld", dlg2), ander = $("#promootAnder", dlg2);
+  dlg2.onchange = (e) => { if (e.target.name === "promootv") { anderVeld.hidden = e.target.value !== "ander"; if (!anderVeld.hidden) ander.focus(); } };
+  dlg2.onclick = (e) => {
+    if (!e.target.closest("[data-promootok]")) return;
+    const k = $("input[name=promootv]:checked", dlg2)?.value || "ander";
+    const v = (k === "ander" ? ander.value : k).trim().replace(/^v(?=\d)/i, "");
+    if (!geldigeVersie(v)) { $("#promootFout", dlg2).hidden = false; ander.focus(); return; }
+    const open = x.type === "project" ? d().taken.filter(t => t.project === x.id && t.status !== "klaar") : [];
+    if (open.length && !confirm(`„${x.titel}” goedkeuren en promoten naar ${v}? Ook de ${open.length} open ${open.length === 1 ? "taak" : "taken"} in dit project ${open.length === 1 ? "wordt" : "worden"} afgevinkt.`)) return;
+    dlg2.onclick = null; dlg2.onchange = null; dlg2.close();
+    aiStuur(x, `⬆ Goedgekeurd en promoten naar ${v}${stabiel ? ` (stabiel was ${stabiel})` : ""}. Promoot deze versie tot nieuwe stabiele versie ${v} en zet hem live; je hoeft niets meer te melden. Lukt het niet, stel dan een vraag.`);
+    aiGoedkeurenZelf(x, open);
+    toast(`⬆ „${x.titel}” goedgekeurd; ${agentNaam(aiAgent(x))} promoot naar ${v}`); render();
+  };
+  dlg2.returnValue = ""; dlg2.showModal();
+  if (!keuzes.length) ander.focus();
 }
 function aiGoedLiveKlik(x) {
   if (aiGoedLive(x)) { toast(`🚀 „${x.titel}” goedgekeurd; ${agentNaam(aiAgent(x))} zet het live`); render(); }
@@ -2073,8 +2112,8 @@ function conceptVul(root) {
 }
 function conceptStaat(root) {
   const vol = new Set($$("textarea[data-concept]", root).filter(t => t.value.trim()).map(t => t.dataset.concept));
-  for (const b of $$("[data-aigelezen],[data-aigoed],[data-aigoedlive]", root)) {
-    const id = b.dataset.aigelezen || b.dataset.aigoed || b.dataset.aigoedlive, blok = vol.has(id);
+  for (const b of $$("[data-aigelezen],[data-aigoed],[data-aigoedlive],[data-aipromoot]", root)) {
+    const id = b.dataset.aigelezen || b.dataset.aigoed || b.dataset.aigoedlive || b.dataset.aipromoot, blok = vol.has(id);
     if (blok === b.classList.contains("conceptblok")) continue;
     b.classList.toggle("conceptblok", blok); b.disabled = blok;
     if (blok) { b.dataset.titelWas = b.title || ""; b.title = "Je bent een antwoord aan het schrijven — verstuur het, of maak het vak leeg"; }
@@ -5806,6 +5845,7 @@ function openEditor(item, standaard = {}, { terug = null, naNieuw = null } = {})
       toast(`Verstuurd naar ${agentNaam(aiAgent(x))}`); return;
     }
     if (b.dataset.aigoedlive) { const x = aiItem(b.dataset.aigoedlive, b.dataset.aitype); dlg.close(); aiGoedLiveKlik(x); return; }
+    if (b.dataset.aipromoot) { const x = aiItem(b.dataset.aipromoot, b.dataset.aitype); dlg.close(); aiPromootVenster(x); return; }
     if (b.dataset.aigoed || b.dataset.aiterug) {
       const x = aiItem(b.dataset.aigoed || b.dataset.aiterug, b.dataset.aitype);
       if (b.dataset.aiterug) { naarBerichtvak(dlg); return; }   // je zit al in de taak: naar het berichtvak
@@ -8064,6 +8104,8 @@ async function hoofdKlik(e) {
   }
   const agl = e.target.closest("[data-aigoedlive]");
   if (agl) { aiGoedLiveKlik(aiItem(agl.dataset.aigoedlive, agl.dataset.aitype)); return; }
+  const apr = e.target.closest("[data-aipromoot]");
+  if (apr) { aiPromootVenster(aiItem(apr.dataset.aipromoot, apr.dataset.aitype)); return; }
   const vjk = e.target.closest("[data-voorjouklaar]");
   if (vjk) { voorJouKlaar(vjk); return; }
   const vjr = e.target.closest("[data-voorjoureageer]");
