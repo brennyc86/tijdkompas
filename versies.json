@@ -1,6 +1,9 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 254, "datum": "2026-12-28", "wijzigingen": [
+      "Privacybeleid bijgewerkt: nieuw kopje over AI en gegevens uit je Google-account (agenda gaat nooit naar een AI; een taak uit Google Taken alleen als je hem zelf aan een AI-agent geeft), en de website staat nu in Neurenberg (Duitsland). Uitleg voor de verificatie bij Google in docs/google-verificatie."
+    ] },
     { "v": 253, "datum": "2026-12-27", "wijzigingen": [
       "Nieuwe knop ⬆ Goedkeuren en promoten bij software met versies (zoals BKOS): je kiest de nieuwe stabiele versie (volgende patch, minor of major, of een eigen nummer). De taak is dan goedgekeurd en de agent krijgt de opdracht om naar die versie te promoten."
     ] },

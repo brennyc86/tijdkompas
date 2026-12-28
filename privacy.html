@@ -30,7 +30,7 @@ code{font-size:.9em;color:var(--accent)}
 
 <section id="nederlands" lang="nl">
 <h1>Privacyverklaring</h1>
-<p class="datum">Laatst bijgewerkt: 14 december 2026</p>
+<p class="datum">Laatst bijgewerkt: 28 december 2026</p>
 <div class="kaart eigen" id="eigen-opslag"><b>Zo min mogelijk bij Tijdkompas, zoveel mogelijk bij jou.</b> Tijdkompas wil zo min mogelijk gegevens
 zelf opslaan. Om goed te werken gebruikt het jouw eigen opslag: Tijdkompas maakt een map <i>Tijdkompas</i> in je eigen Google Drive (bij OneDrive:
 <i>Apps › Tijdkompas</i>), in jouw eigen account. Daar kun je zelf zien en controleren wat er van je bewaard wordt, en jij beslist erover.
@@ -102,6 +102,19 @@ houden met je agenda en takenlijsten. Niet voor advertenties, niet voor verkoop,
 <div class="kaart" lang="en">Tijdkompas's use and transfer of information received from Google APIs will adhere to the
 <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener noreferrer">Google API Services User Data Policy</a>,
 including the Limited Use requirements.</div>
+<h3 id="ai-google">AI en gegevens uit je Google-account</h3>
+<ul>
+  <li>Tijdkompas gebruikt zelf geen AI-dienst om je Google-gegevens te verwerken, draait geen eigen (zelf gehoste) AI-modellen en gebruikt
+    je gegevens nooit om een AI-model te trainen of te verbeteren.</li>
+  <li>Gegevens uit <b>Google Agenda</b> (afspraken, agenda's) gaan nooit naar een AI-agent of AI-dienst.</li>
+  <li>Gegevens uit <b>Google Taken</b> (titel, notitie, vervaldatum van een taak) gaan alleen naar een AI als jij <b>zelf die ene taak aan een
+    AI-agent toewijst</b>. Die functie staat uit tot je zelf een AI-agent koppelt. De taak gaat dan naar de AI die jij koppelde, met jouw eigen
+    account of jouw eigen API-sleutel, onder de voorwaarden van die dienst en jouw abonnement daar; Tijdkompas heeft met die diensten geen
+    contract over jouw gegevens. Kies een dienst of abonnement dat je invoer niet voor training gebruikt.</li>
+  <li>Standaard gebruikt de Worker <i>tijdkompas-agenda</i> bij automatisch werken alleen jouw eigen API-sleutel. Alleen voor accounts die de
+    beheerder er uitdrukkelijk voor aanmeldt, kan een OpenAI-API-sleutel van Tijdkompas worden gebruikt; OpenAI gebruikt wat via de API
+    binnenkomt standaard niet voor training.</li>
+</ul>
 
 <h2 id="waar">4. Waar staan je gegevens</h2>
 <div class="kaart" id="uitgangspunt"><b>Uitgangspunt.</b> Inloggen (Firebase), de koppelingen met Google en Microsoft en de Tijdkompas-dienst bij
@@ -134,7 +147,7 @@ de beheerder als vangnet.</div>
     schrijft Tijdkompas ze niet meer in de Tijdkompas-cloud. Alleen lijsten die je met iemand anders deelt gaan dan nog via de cloud, en de
     AI-link en abonneerlink staan uit tot je ze per functie aanzet. Wat er van vóór die keuze in de cloud stond, blijft daar (nog) staan.</li>
 </ul>
-<p>De website zelf staat op een eigen server bij Hetzner in Helsinki (Finland); daar komen geen gegevens uit je Google-account. De broncode staat op GitHub.</p>
+<p>De website zelf staat op een eigen server bij Hetzner in Neurenberg (Duitsland), met een reserveserver in Helsinki (Finland); daar komen geen gegevens uit je Google-account. De broncode staat op GitHub.</p>
 
 <h2>5. Delen</h2>
 <p>Tijdkompas deelt je gegevens alleen met anderen als jij daar uitdrukkelijk voor kiest:</p>
@@ -145,7 +158,7 @@ de beheerder als vangnet.</div>
     Laat je een AI automatisch werken, dan gaan die taken naar de AI-dienst die jij kiest. Zie de <a href="ai-verklaring.html">AI-verklaring</a>.</li>
 </ul>
 <p>Dienstverleners die Tijdkompas technisch laten werken: Google (Firebase), Cloudflare (de Worker <i>tijdkompas-agenda</i>, die
-links doorgeeft en alleen bewaart wat hierboven bij punt 4 staat) en Hetzner (eigen server in Helsinki, Finland: de website). We verkopen nooit gegevens.</p>
+links doorgeeft en alleen bewaart wat hierboven bij punt 4 staat) en Hetzner (eigen server in Neurenberg, Duitsland: de website). We verkopen nooit gegevens.</p>
 
 <h2>6. Hoe lang</h2>
 <ul>
@@ -173,7 +186,7 @@ links doorgeeft en alleen bewaart wat hierboven bij punt 4 staat) en Hetzner (ei
 
 <section id="english" lang="en">
 <h2 style="font-size:30px">Privacy policy (English)</h2>
-<p class="datum">Last updated: 14 December 2026</p>
+<p class="datum">Last updated: 28 December 2026</p>
 <div class="kaart eigen" id="own-storage"><b>As little as possible with Tijdkompas, as much as possible with you.</b> Tijdkompas aims to store as
 little data itself as possible. To work properly it uses your own storage: Tijdkompas creates a folder <i>Tijdkompas</i> in your own Google Drive
 (in OneDrive: <i>Apps › Tijdkompas</i>), in your own account. There you can see and check for yourself what is stored about you, and you decide
@@ -231,6 +244,18 @@ with your calendar and task lists. Never for advertising, sale, profiling or tra
 <div class="kaart">Tijdkompas's use and transfer of information received from Google APIs will adhere to the
 <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener noreferrer">Google API Services User Data Policy</a>,
 including the Limited Use requirements.</div>
+<h3 id="ai-google-en">AI and data from your Google account</h3>
+<ul>
+  <li>Tijdkompas itself does not use any AI service to process your Google data, does not run self-hosted AI models, and never uses your
+    data to train or improve an AI model.</li>
+  <li>Data from <b>Google Calendar</b> (events, calendars) is never sent to an AI agent or AI service.</li>
+  <li>Data from <b>Google Tasks</b> (a task's title, notes and due date) is only sent to an AI when <b>you yourself assign that specific task to
+    an AI agent</b>. That feature is off until you link an AI agent yourself. The task then goes to the AI you linked, with your own account or
+    your own API key, under the terms of that service and your plan there; Tijdkompas has no contract with those services about your data.
+    Choose a service or plan that does not use your input for training.</li>
+  <li>By default the Worker <i>tijdkompas-agenda</i> only uses your own API key when an AI works automatically. Only for accounts the
+    administrator explicitly enables can a Tijdkompas OpenAI API key be used; OpenAI does not use data sent through its API for training by default.</li>
+</ul>
 
 <h3 id="where">4. Where your data is stored</h3>
 <div class="kaart"><b>Principle.</b> Sign-in (Firebase), the links with Google and Microsoft and the Tijdkompas service on Cloudflare (Worker
@@ -260,7 +285,7 @@ points on your device, a clear message), but never keeps a copy with the adminis
     writes them in the Tijdkompas cloud. Only lists you share with someone else still go through the cloud, and the AI link and subscription link
     are off until you turn them on per feature. What was in the cloud before that choice stays there (for now).</li>
 </ul>
-<p>The website itself runs on our own server at Hetzner in Helsinki (Finland); no Google account data goes there. The source code is on GitHub.</p>
+<p>The website itself runs on our own server at Hetzner in Nuremberg (Germany), with a standby server in Helsinki (Finland); no Google account data goes there. The source code is on GitHub.</p>
 
 <h3>5. Sharing</h3>
 <p>Data is only shared with other people when you explicitly choose to: a task list you share (invited people see its tasks); a subscription link to
@@ -268,7 +293,7 @@ your planning, such as your busy times (anyone with the link sees the planned bl
 (it only sees the tasks you assign to it, which may come from Google Tasks; if you let an AI work automatically, those tasks go to the AI service
 you choose, see the <a href="ai-verklaring.html#ai-statement">AI statement</a>).
 Service providers that make Tijdkompas work: Google (Firebase), Cloudflare (the Worker <i>tijdkompas-agenda</i>, which passes links on and only
-stores what is listed under 4) and Hetzner (own server in Helsinki, Finland: the website). We never sell data.</p>
+stores what is listed under 4) and Hetzner (own server in Nuremberg, Germany: the website). We never sell data.</p>
 
 <h3>6. Retention</h3>
 <p>As long as you use Tijdkompas. Appointments are replaced on every refresh by what is in your calendar at that moment. When you unlink an
