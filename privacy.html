@@ -30,7 +30,7 @@ code{font-size:.9em;color:var(--accent)}
 
 <section id="nederlands" lang="nl">
 <h1>Privacyverklaring</h1>
-<p class="datum">Laatst bijgewerkt: 28 december 2026</p>
+<p class="datum">Laatst bijgewerkt: 30 december 2026</p>
 <div class="kaart eigen" id="eigen-opslag"><b>Zo min mogelijk bij Tijdkompas, zoveel mogelijk bij jou.</b> Tijdkompas wil zo min mogelijk gegevens
 zelf opslaan. Om goed te werken gebruikt het jouw eigen opslag: Tijdkompas maakt een map <i>Tijdkompas</i> in je eigen Google Drive (bij OneDrive:
 <i>Apps › Tijdkompas</i>), in jouw eigen account. Daar kun je zelf zien en controleren wat er van je bewaard wordt, en jij beslist erover.
@@ -149,6 +149,41 @@ de beheerder als vangnet.</div>
 </ul>
 <p>De website zelf staat op een eigen server bij Hetzner in Neurenberg (Duitsland), met een reserveserver in Helsinki (Finland); daar komen geen gegevens uit je Google-account. De broncode staat op GitHub.</p>
 
+<h3 id="gegevensbescherming">Gegevensbescherming: zo beschermt Tijdkompas je gegevens</h3>
+<p>Dit geldt voor alle gegevens, en in het bijzonder voor gegevens uit je Google-account (agenda, taken, Drive).</p>
+<ul>
+  <li><b>Versleuteld onderweg.</b> Al het verkeer tussen de app, Google, Microsoft, Firebase en de Worker <i>tijdkompas-agenda</i> gaat via
+    HTTPS (TLS). tijdkompas.nl stuurt gewone http-verzoeken door naar https en vraagt de browser met HSTS om alleen nog https te gebruiken.
+    Een strikte Content-Security-Policy bepaalt van welke adressen de app code mag laden.</li>
+  <li><b>Versleuteld opgeslagen.</b> De Tijdkompas-cloud (Google Firebase/Firestore) en de bestandsopslag bij Cloudflare (Workers KV)
+    versleutelen alles wat ze bewaren standaard (encryptie at rest door Google en Cloudflare).</li>
+  <li><b>Alleen jij kunt erbij.</b> De beveiligingsregels van de database (Firestore Security Rules) laten je gegevens alleen lezen en
+    schrijven door jouw eigen ingelogde account en door accounts die je zelf koppelt of uitnodigt. Een e-mailadres telt daarbij alleen als
+    het door de inlogdienst is gecontroleerd.</li>
+  <li><b>Toegangssleutels van Google.</b> De gewone toegangssleutel (access token, ongeveer een uur geldig) staat alleen in de browser op je
+    eigen apparaat; hij wordt niet in de Tijdkompas-cloud of op een server van Tijdkompas bewaard. Kies je "blijvend verbinden", dan wordt de
+    vernieuwsleutel (refresh token) versleuteld met AES-GCM-256; alleen de Worker <i>tijdkompas-agenda</i> kan hem openen, alleen na
+    controle van jouw Tijdkompas-inlog. De Worker haalt daarmee een nieuwe toegangssleutel bij Google en geeft die meteen door aan je
+    browser; hij bewaart zelf geen van beide.</li>
+  <li><b>Versleutelde AI-link.</b> Taken die je aan een AI-agent toewijst, staan in de cloud alleen versleuteld (AES-GCM-256, met een sleutel
+    die uit de geheime AI-link volgt en die niet in de database staat). Alleen wie de link heeft, kan ze lezen. Wat de agent terugmeldt staat
+    ook versleuteld klaar en wordt gewist zodra de app het heeft opgehaald.</li>
+  <li><b>Sleutelkluis.</b> Koppellinks en API-sleutels die je in de sleutelkluis zet, worden in je browser versleuteld (AES-GCM-256) voordat
+    ze in je eigen Drive of OneDrive komen; met een kluiswachtwoord erbij wordt de sleutel afgeleid met PBKDF2-SHA-256 (600.000 rondes).</li>
+  <li><b>Zo min mogelijk toegang.</b> Tijdkompas vraagt alleen de toestemmingen uit punt 2, en alleen voor wat je zelf aanzet. In Drive kan
+    de app alleen bij bestanden die hij zelf maakte (<code>drive.file</code>, <code>drive.appdata</code>), niet bij je andere bestanden.
+    Van afspraken haalt hij de beschrijving niet op.</li>
+  <li><b>Beperkte toegang voor beheer.</b> Alleen de beheerder van Tijdkompas heeft beheerderstoegang tot Firebase, Cloudflare en de servers.
+    Hij bekijkt je gegevens niet en gebruikt ze nergens voor. De webservers bij Hetzner tonen alleen de website en bewaren geen gegevens uit
+    je Google-account; beheer gaat via SSH (inloggen als root met een wachtwoord kan niet), en herhaalde mislukte inlogpogingen worden geblokkeerd.</li>
+  <li><b>Bewaren en verwijderen.</b> Gegevens blijven zolang je Tijdkompas gebruikt (zie punt 6). Afspraken worden bij elke verversing
+    vervangen; ontkoppel je een account, dan gaan de afspraken van dat account weg. Je kunt alles zelf wissen en je inlogaccount laten
+    verwijderen (zie punt 7 en 8).</li>
+  <li><b>Bij een datalek.</b> Merken we dat gegevens mogelijk in verkeerde handen zijn gekomen, dan dichten we het lek zo snel mogelijk,
+    trekken we de betrokken sleutels in, melden we het waar dat moet binnen 72 uur bij de Autoriteit Persoonsgegevens en laten we het
+    jou zonder onnodige vertraging weten als het risico voor jou hoog is.</li>
+</ul>
+
 <h2>5. Delen</h2>
 <p>Tijdkompas deelt je gegevens alleen met anderen als jij daar uitdrukkelijk voor kiest:</p>
 <ul>
@@ -186,7 +221,7 @@ links doorgeeft en alleen bewaart wat hierboven bij punt 4 staat) en Hetzner (ei
 
 <section id="english" lang="en">
 <h2 style="font-size:30px">Privacy policy (English)</h2>
-<p class="datum">Last updated: 28 December 2026</p>
+<p class="datum">Last updated: 30 December 2026</p>
 <div class="kaart eigen" id="own-storage"><b>As little as possible with Tijdkompas, as much as possible with you.</b> Tijdkompas aims to store as
 little data itself as possible. To work properly it uses your own storage: Tijdkompas creates a folder <i>Tijdkompas</i> in your own Google Drive
 (in OneDrive: <i>Apps › Tijdkompas</i>), in your own account. There you can see and check for yourself what is stored about you, and you decide
@@ -286,6 +321,37 @@ points on your device, a clear message), but never keeps a copy with the adminis
     are off until you turn them on per feature. What was in the cloud before that choice stays there (for now).</li>
 </ul>
 <p>The website itself runs on our own server at Hetzner in Nuremberg (Germany), with a standby server in Helsinki (Finland); no Google account data goes there. The source code is on GitHub.</p>
+
+<h3 id="data-protection">Data protection: how Tijdkompas protects your data</h3>
+<p>This applies to all data, and in particular to data from your Google account (Calendar, Tasks, Drive).</p>
+<ul>
+  <li><b>Encrypted in transit.</b> All traffic between the app, Google, Microsoft, Firebase and the Worker <i>tijdkompas-agenda</i> uses
+    HTTPS (TLS). tijdkompas.nl redirects plain http requests to https and uses HSTS so browsers only connect over https.
+    A strict Content Security Policy limits where the app may load code from.</li>
+  <li><b>Encrypted at rest.</b> The Tijdkompas cloud (Google Firebase/Firestore) and the file storage on Cloudflare (Workers KV)
+    encrypt everything they store by default (encryption at rest by Google and Cloudflare).</li>
+  <li><b>Only you have access.</b> The database security rules (Firestore Security Rules) only let your own signed-in account, and accounts you
+    link or invite yourself, read and write your data. An email address only counts if the sign-in provider has verified it.</li>
+  <li><b>Google tokens.</b> The regular access token (valid for about one hour) is kept only in the browser on your own device; it is not
+    stored in the Tijdkompas cloud or on a Tijdkompas server. If you choose "persistent connection", the refresh token is encrypted with
+    AES-GCM-256; only the Worker <i>tijdkompas-agenda</i> can decrypt it, and only after verifying your Tijdkompas sign-in. The Worker uses it to
+    get a new access token from Google and passes that straight to your browser; it stores neither.</li>
+  <li><b>Encrypted AI link.</b> Tasks you assign to an AI agent are stored in the cloud only in encrypted form (AES-GCM-256, with a key derived
+    from the secret AI link, which is not stored in the database). Only someone with the link can read them. Replies from the agent are also
+    stored encrypted and are deleted as soon as the app has collected them.</li>
+  <li><b>Key vault.</b> Links and API keys you put in the key vault are encrypted in your browser (AES-GCM-256) before they are saved in your
+    own Drive or OneDrive; with an optional vault password the key is derived with PBKDF2-SHA-256 (600,000 iterations).</li>
+  <li><b>Minimal access.</b> Tijdkompas only requests the permissions listed under 2, and only for features you turn on. In Drive the app can
+    only access files it created itself (<code>drive.file</code>, <code>drive.appdata</code>), not your other files. It does not fetch the
+    description of calendar events.</li>
+  <li><b>Restricted administrative access.</b> Only the administrator of Tijdkompas has administrative access to Firebase, Cloudflare and the
+    servers. He does not look at your data and does not use it for anything. The web servers at Hetzner only serve the website and store no
+    Google account data; administration is done over SSH (root login with a password is not possible), and repeated failed login attempts are blocked.</li>
+  <li><b>Retention and deletion.</b> Data is kept as long as you use Tijdkompas (see 6). Appointments are replaced on every refresh; when you
+    unlink an account, its appointments are removed. You can erase everything yourself and have your sign-in account deleted (see 7 and 8).</li>
+  <li><b>In case of a data breach.</b> If we find that data may have been exposed, we close the leak as quickly as possible, revoke the affected
+    keys, report it to the Dutch Data Protection Authority within 72 hours where required, and inform you without undue delay if the risk to you is high.</li>
+</ul>
 
 <h3>5. Sharing</h3>
 <p>Data is only shared with other people when you explicitly choose to: a task list you share (invited people see its tasks); a subscription link to
