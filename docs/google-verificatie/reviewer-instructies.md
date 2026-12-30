@@ -4,7 +4,7 @@ Tijdkompas is a personal planner (tasks, projects and calendar) that runs entire
 below, each button is given with its Dutch label and an English translation.
 
 - App: https://tijdkompas.nl (staging with identical code: https://test.tijdkompas.nl)
-- Privacy policy: https://tijdkompas.nl/privacy.html (English section below the Dutch one)
+- Privacy policy: https://tijdkompas.nl/privacy.html (the Dutch text prevails; the English translation is below the Dutch text)
 - Test account: **test@tijdkompas.nl**, password: [[PASSWORD]]
   (no 2-Step Verification, no phone verification). Please use this account in Google Calendar, Google Tasks and Google Drive
   in the same browser to check the results.

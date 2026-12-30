@@ -1,6 +1,11 @@
 {
   "uitleg": "Wijzigingen per versie van Tijdkompas, nieuwste bovenaan. De app toont dit bij 'Update beschikbaar'. Bij elke nieuwe versie (sw.js) hier een regel bij (tests/update.mjs controleert dat).",
   "versies": [
+    { "v": 256, "datum": "2026-12-30", "wijzigingen": [
+      "Privacyverklaring: AI werkt met jouw eigen AI-dienst, door jou aangestuurd. Er gaat alleen iets naar de AI die jij koppelt, alleen wat jij aan een agent geeft; Tijdkompas zelf traint niets en verkoopt niets.",
+      "De Nederlandse tekst van de privacyverklaring en de AI-verklaring is leidend; de Engelse vertaling is alleen voor begrip. Nieuw kopje 9: Taal en toepasselijk recht (Nederlands recht).",
+      "Bij de AI-agenten staat nu kort wat er naar je AI-dienst gaat en dat de voorwaarden van die dienst gelden."
+    ] },
     { "v": 255, "datum": "2026-12-30", "wijzigingen": [
       "Privacybeleid: nieuw kopje Gegevensbescherming (NL en EN): hoe je gegevens versleuteld en afgeschermd worden, waar de sleutels van Google staan, bewaren en verwijderen, en wat er gebeurt bij een datalek."
     ] },

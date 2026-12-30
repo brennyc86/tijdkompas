@@ -63,8 +63,9 @@ verwijderactie echt in het Google-account terechtkomt. Met het testaccount **tes
     (hidden app data) laten zien. Tekstvak: "drive.appdata: hidden app folder, key of the user's encrypted vault".
 14. **Toegang intrekken**: in Tijdkompas **Instellingen → Agenda's & accounts → Ontkoppelen** bij test@tijdkompas.nl laten zien
     (hoeft niet echt te klikken), en https://myaccount.google.com/permissions met Tijdkompas erin.
-15. **Einde**: tekstvak "No Google user data is sent to AI services or used for training. See privacy policy section
-    'AI and data from your Google account'." (alleen als dat klopt; zie de keuze A/B in antwoord-google.md).
+15. **Einde** (variant D, zie antwoord-google.md): tekstvak "Tijdkompas never uses Google user data to train AI models and never
+    sells or shares it. Google Calendar data is never sent to an AI. Only a task the user assigns to their own AI agent is sent, to the
+    AI service the user connected. See privacy policy section 'AI and data from your Google account'."
 
 Niet in beeld: de AI-pagina, je eigen account, wachtwoorden, mails.
 
